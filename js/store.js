@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '2.2.0',
+  version: '2.3.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -12,6 +12,17 @@ export const APP = {
 const K = 'qd_';
 const read = (k, d) => { try { const v = localStorage.getItem(K + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const write = (k, v) => localStorage.setItem(K + k, JSON.stringify(v));
+
+// ---------------------------------------------------------------- mức chất lượng video
+export const QUALITY_PRESETS = {
+  tiny: {label: 'Siêu nhẹ', hint: 'Mạng rất yếu · vẫn đọc rõ mã trên tem', quality: '480', fps: 12, bitrate: 400},
+  light: {label: 'Nhẹ', hint: 'Mạng 4G hoặc wifi yếu', quality: '480', fps: 15, bitrate: 650},
+  balanced: {label: 'Cân bằng', hint: 'Khuyên dùng · đủ rõ khi khiếu nại', quality: '720', fps: 15, bitrate: 1000},
+  sharp: {label: 'Nét', hint: 'Wifi mạnh', quality: '720', fps: 24, bitrate: 1600},
+  max: {label: 'Rất nét', hint: 'Cáp quang mạnh · tốn dung lượng', quality: '1080', fps: 24, bitrate: 3000},
+};
+/** Ước tính MB cho mỗi phút video */
+export const mbPerMin = kbps => kbps * 60 / 8 / 1000 + 0.3;
 
 // ---------------------------------------------------------------- phiên đăng nhập cửa hàng
 export const session = {
@@ -24,8 +35,10 @@ export const session = {
 // ---------------------------------------------------------------- cài đặt của thiết bị này
 const DEF = {
   deviceName: '',
-  quality: '720',        // 480 | 720 | 1080
-  fps: 24,
+  qualityPreset: 'balanced', // xem QUALITY_PRESETS
+  quality: '720',        // độ phân giải video lưu: 360 | 480 | 720 | 1080
+  fps: 15,
+  bitrate: 1000,         // kbps
   audio: false,
   maxMin: 15,            // tự kết thúc đơn sau N phút
   beep: true,

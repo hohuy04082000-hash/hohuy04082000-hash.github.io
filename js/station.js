@@ -7,10 +7,13 @@ import {uploader} from './uploader.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, beep, typeLabel} from './util.js';
 
 const QUALITY = {
-  '480': {w: 854, h: 480, bps: 900000},
-  '720': {w: 1280, h: 720, bps: 1600000},
-  '1080': {w: 1920, h: 1080, bps: 3200000},
+  '360': {w: 640, h: 360},
+  '480': {w: 854, h: 480},
+  '720': {w: 1280, h: 720},
+  '1080': {w: 1920, h: 1080},
 };
+// camera luôn mở tối thiểu 720p để đọc mã vạch rõ; video lưu được thu nhỏ theo cài đặt
+const camQ = quality => (+quality >= 1080 ? QUALITY['1080'] : QUALITY['720']);
 
 export function pickMime() {
   const list = ['video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
@@ -21,7 +24,7 @@ export function pickMime() {
 class DeviceSource {
   constructor(src) { this.src = src; this.video = null; this.stream = null; }
   async open({quality, fps, audio}) {
-    const q = QUALITY[quality] || QUALITY['720'];
+    const q = camQ(quality);
     const video = {width: {ideal: q.w}, height: {ideal: q.h}, frameRate: {ideal: Math.max(fps, 24)}};
     if (this.src.deviceId) video.deviceId = {exact: this.src.deviceId};
     else video.facingMode = {ideal: this.src.facing || 'environment'};
@@ -56,7 +59,7 @@ class DeviceSource {
 class IpSource {
   constructor(src, helper) { this.src = src; this.helper = helper.replace(/\/+$/, ''); this.frame = null; this.w = 0; this.h = 0; this.closed = false; this.err = ''; this.lastFrame = 0; }
   async open({quality, fps}) {
-    const q = QUALITY[quality] || QUALITY['720'];
+    const q = camQ(quality);
     this.params = `w=${q.w}&fps=${Math.min(fps, 25)}`;
     this.loop();
     for (let i = 0; i < 150 && !this.frame && !this.closed; i++) {
@@ -164,13 +167,18 @@ export class Station extends EventTarget {
   tick(now) {
     const src = this.src;
     if (!src || (this.state !== 'ready' && this.state !== 'recording')) return;
-    const w = src.width, h = src.height;
-    if (!w) return;
+    const sw = src.width, sh = src.height;
+    if (!sw) return;
+    // thu nhỏ khung hình lưu theo độ phân giải đã chọn (cạnh ngắn = 360/480/720/1080)
+    const target = (QUALITY[settings.get('quality')] || QUALITY['720']).h;
+    const k = Math.min(1, target / Math.min(sw, sh));
+    const w = Math.round(sw * k / 2) * 2, h = Math.round(sh * k / 2) * 2;
     const c = this.canvas, x = this.ctx;
-    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    try { x.drawImage(src.drawable, 0, 0, w, h); } catch { return; }
+    // không đổi kích thước khi đang quay (video đang ghi sẽ hỏng)
+    if ((c.width !== w || c.height !== h) && !this.order) { c.width = w; c.height = h; }
+    try { x.drawImage(src.drawable, 0, 0, c.width, c.height); } catch { return; }
     const o = this.order;
-    if (o && settings.get('overlay')) this.drawOverlay(o, now, w, h);
+    if (o && settings.get('overlay')) this.drawOverlay(o, now, c.width, c.height);
     if (o) {
       if (now - o.start > settings.get('maxMin') * 60000) this.closeOrder('timeout');
     }
@@ -272,7 +280,7 @@ export class Station extends EventTarget {
     if (at) tracks.push(at);
     const ms = new MediaStream(tracks);
     const mime = pickMime();
-    const q = QUALITY[settings.get('quality')] || QUALITY['720'];
+    const q = {bps: Math.max(150, +settings.get('bitrate') || 1000) * 1000};
     this.chunks = [];
     let rec;
     try { rec = new MediaRecorder(ms, {...(mime ? {mimeType: mime} : {}), videoBitsPerSecond: q.bps}); }

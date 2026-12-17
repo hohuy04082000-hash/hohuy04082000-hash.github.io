@@ -2,7 +2,7 @@
 import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, passKey} from '../api.js';
-import {APP, session, settings, stations, saveStations, deviceName, isForced} from '../store.js';
+import {APP, session, settings, stations, saveStations, deviceName, isForced, QUALITY_PRESETS, mbPerMin} from '../store.js';
 import {license} from '../license.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
@@ -349,9 +349,7 @@ async function editStation(st, done) {
 
 // ---------------------------------------------------------------- ghi hình
 function ghihinh(el) {
-  el.innerHTML = card('Chất lượng video', `<div class="form">
-      ${sel('quality', 'Độ phân giải', [['480', '480p · nhẹ nhất (~7 MB/phút)'], ['720', '720p · khuyên dùng (~12 MB/phút)'], ['1080', '1080p · nét nhất (~24 MB/phút)']], 'Áp dụng khi bật lại camera.')}
-      ${sel('fps', 'Số khung hình / giây', [[15, '15 · nhẹ, đủ xem'], [24, '24 · khuyên dùng'], [30, '30 · mượt']])}
+  el.innerHTML = card('Chất lượng video', qualityBox(), `<span class="small muted" id="qEst"></span>`) + card('Thời lượng', `<div class="form">
       ${sel('maxMin', 'Tự kết thúc đơn sau', [[5, '5 phút'], [10, '10 phút'], [15, '15 phút'], [20, '20 phút'], [30, '30 phút'], [60, '60 phút']], 'Phòng khi quên kết thúc đơn cuối cùng trong ngày.')}
       </div>`) +
     card('Trên video', `
@@ -363,6 +361,73 @@ function ghihinh(el) {
       ${sw('vibrate', 'Rung khi nhận mã (điện thoại Android)')}`) +
     card('Mặc định', `${sel('defaultType', 'Loại đơn mặc định cho bàn mới', Object.entries(TYPES).map(([k, t]) => [k, t.label]))}`);
   bindSettings(el, k => { if (k === 'fps' && rig.running) rig.ensureLoop(); });
+  bindQuality(el);
+}
+
+// ---------------------------------------------------------------- khung chất lượng video
+const RES = [['360', '360p'], ['480', '480p'], ['720', '720p (HD)'], ['1080', '1080p (Full HD)']];
+const FPS = [10, 12, 15, 20, 24, 30];
+function currentPreset() {
+  const q = String(settings.get('quality')), f = +settings.get('fps'), br = +settings.get('bitrate');
+  const hit = Object.entries(QUALITY_PRESETS).find(([, p]) => p.quality === q && p.fps === f && p.bitrate === br);
+  return hit ? hit[0] : 'custom';
+}
+function qualityBox() {
+  const locked = ['quality', 'fps', 'bitrate'].some(isForced);
+  const cur = currentPreset();
+  return `${locked ? `<div class="alert mb">${icon('lock')}<div class="small">Chất lượng video do nhà cung cấp đặt.</div></div>` : ''}
+    <div class="qgrid" id="qgrid">
+      ${Object.entries(QUALITY_PRESETS).map(([k, p]) => `<button type="button" class="qopt ${cur === k ? 'on' : ''}" data-p="${k}" ${locked ? 'disabled' : ''}>
+        <b>${p.label}</b><span class="xs muted">${p.hint}</span>
+        <span class="xs mono">${p.quality}p · ${p.fps} hình/giây</span><span class="qmb">~${mbPerMin(p.bitrate).toFixed(1)} MB/phút</span></button>`).join('')}
+      <button type="button" class="qopt ${cur === 'custom' ? 'on' : ''}" data-p="custom" ${locked ? 'disabled' : ''}><b>Tùy chỉnh</b><span class="xs muted">Tự chọn từng thông số</span></button>
+    </div>
+    <div class="form mt ${cur === 'custom' ? '' : 'hide'}" id="qcustom">
+      <div class="grid grid-2">
+        <div class="field"><label>Độ phân giải</label><select class="input" id="qRes" ${locked ? 'disabled' : ''}>${RES.map(([v, t]) => `<option value="${v}" ${settings.get('quality') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field"><label>Khung hình / giây</label><select class="input" id="qFps" ${locked ? 'disabled' : ''}>${FPS.map(v => `<option value="${v}" ${+settings.get('fps') === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      </div>
+      <div class="field"><label>Mức nén (bitrate): <b id="qBrV"></b></label>
+        <input type="range" id="qBr" min="200" max="4000" step="50" value="${settings.get('bitrate')}" ${locked ? 'disabled' : ''} style="width:100%">
+        <div class="row between xs faint"><span>Nhẹ, mờ hơn</span><span>Nặng, nét hơn</span></div></div>
+    </div>
+    <div class="qinfo mt" id="qinfo"></div>
+    <p class="hint mt-s">Mã vạch vẫn được đọc ở độ nét cao, chỉ video lưu lên Drive là nhẹ đi. Áp dụng cho đơn quay tiếp theo; đổi độ phân giải thì tắt camera rồi bật lại.</p>`;
+}
+function bindQuality(el) {
+  const info = () => {
+    const br = +settings.get('bitrate'), mpm = mbPerMin(br);
+    const per = mpm * 2, month = mpm * 2 * 2000 / 1024;
+    const up = per * 8 / 5; // giây, mạng tải lên 5 Mbps
+    $('#qBrV', el) && ($('#qBrV', el).textContent = `${(br / 1000).toFixed(2)} Mbps`);
+    $('#qinfo', el).innerHTML = `<div class="qstat"><span class="xs muted">Mỗi phút video</span><b>~${mpm.toFixed(1)} MB</b></div>
+      <div class="qstat"><span class="xs muted">Đơn 2 phút</span><b>~${per.toFixed(0)} MB</b></div>
+      <div class="qstat"><span class="xs muted">Tải lên (mạng 5 Mbps)</span><b>~${up < 60 ? Math.max(1, Math.round(up)) + ' giây' : (up / 60).toFixed(1) + ' phút'}</b></div>
+      <div class="qstat"><span class="xs muted">2.000 đơn / tháng</span><b>~${month.toFixed(0)} GB</b></div>`;
+    $('#qEst', el).textContent = `${settings.get('quality')}p · ${settings.get('fps')} hình/giây`;
+  };
+  const apply = (k, v) => {
+    if (isForced(k)) return;
+    settings.set(k, v);
+    if (k === 'fps' && rig.running) rig.ensureLoop();
+  };
+  $$('[data-p]', el).forEach(b => b.onclick = () => {
+    const k = b.dataset.p;
+    settings.set('qualityPreset', k);
+    $$('[data-p]', el).forEach(x => x.classList.toggle('on', x === b));
+    $('#qcustom', el).classList.toggle('hide', k !== 'custom');
+    if (k !== 'custom') {
+      const p = QUALITY_PRESETS[k];
+      apply('quality', p.quality); apply('fps', p.fps); apply('bitrate', p.bitrate);
+      $('#qRes', el).value = settings.get('quality'); $('#qFps', el).value = String(settings.get('fps')); $('#qBr', el).value = settings.get('bitrate');
+    }
+    info();
+    toast(rig.running ? 'Đã lưu · áp dụng từ đơn tiếp theo' : 'Đã lưu');
+  });
+  $('#qRes', el).onchange = e => { apply('quality', e.target.value); info(); };
+  $('#qFps', el).onchange = e => { apply('fps', +e.target.value); info(); };
+  $('#qBr', el).oninput = e => { apply('bitrate', +e.target.value); info(); };
+  info();
 }
 
 // ---------------------------------------------------------------- quét mã

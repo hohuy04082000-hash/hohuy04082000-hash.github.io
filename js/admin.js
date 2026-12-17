@@ -42,8 +42,9 @@ const card = (title, body, extra = '') => `<div class="card mb"><div class="card
 
 // Các cài đặt của ứng dụng cửa hàng mà nhà cung cấp có thể ép từ xa
 const SETTING_KEYS = {
-  quality: {label: 'Độ phân giải video', opts: [['480', '480p'], ['720', '720p'], ['1080', '1080p']]},
-  fps: {label: 'Khung hình / giây', opts: [[15, '15'], [24, '24'], [30, '30']], num: true},
+  quality: {label: 'Độ phân giải video', opts: [['360', '360p'], ['480', '480p'], ['720', '720p'], ['1080', '1080p']]},
+  fps: {label: 'Khung hình / giây', opts: [[10, '10'], [12, '12'], [15, '15'], [20, '20'], [24, '24'], [30, '30']], num: true},
+  bitrate: {label: 'Mức nén video (kbps)', opts: [[400, '400 · siêu nhẹ'], [650, '650 · nhẹ'], [1000, '1000 · cân bằng'], [1600, '1600 · nét'], [3000, '3000 · rất nét']], num: true},
   maxMin: {label: 'Tự kết thúc đơn sau (phút)', opts: [[5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30'], [60, '60']], num: true},
   overlay: {label: 'In mã đơn, bàn, giờ lên video', bool: true},
   overlayShop: {label: 'In tên cửa hàng lên video', bool: true},
