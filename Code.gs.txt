@@ -173,10 +173,11 @@ function setupShop_(req) {
     const name = String(req.shopName || '').trim();
     if (!name) throw new Error('Thiếu tên cửa hàng');
     if (!req.key || String(req.key).length < 32) throw new Error('Mật khẩu không hợp lệ');
-    const salt = Utilities.getUuid();
-    p.setProperties({ shopName: name.slice(0, 80), salt: salt, pwHash: hash_(salt + ':' + req.key) });
+    // tạo thư mục và Sheet trước: nếu thiếu quyền thì báo lỗi mà chưa khóa mật khẩu, cài lại được
     rootFolder_();
     sheet_();
+    const salt = Utilities.getUuid();
+    p.setProperties({ shopName: name.slice(0, 80), salt: salt, pwHash: hash_(salt + ':' + req.key) });
     try { ensureTrigger_(); } catch (e) { /* chưa có quyền tạo lịch, bỏ qua */ }
     shopId_();
     return login_();
