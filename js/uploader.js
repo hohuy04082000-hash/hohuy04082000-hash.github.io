@@ -117,6 +117,7 @@ class Uploader extends EventTarget {
     const m = it.meta;
     recent.add({id: r.id, link: r.link, code: m.code, aliases: m.aliases, start: m.start, end: m.end, type: m.type,
       station: m.station, device: m.device, seconds: Math.round((m.end - m.start) / 1000), mb: +(it.blob.size / 1048576).toFixed(1)});
+    if (m.note) call('update', {id: r.id, note: m.note}).catch(() => {});
     this.dispatchEvent(new CustomEvent('uploaded', {detail: r}));
   }
 }

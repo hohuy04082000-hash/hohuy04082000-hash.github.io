@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '2.1.2',
+  version: '2.2.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -36,7 +36,8 @@ const DEF = {
   confirmHits: 2,        // số lần đọc mã liên tiếp mới nhận
   minLen: 6,
   ignoreProduct: true,   // bỏ qua mã vạch sản phẩm EAN/UPC
-  recentMin: 10,         // bỏ qua mã của đơn vừa xong trong N phút
+  recentMin: 10,         // mã của đơn vừa xong trong N phút: không tự quay, hỏi "Quay lại đơn này?"
+  dupWarn: true,         // báo khi quay mã đã từng quay (đơn trùng)
   aliasSec: 6,           // các mã khác trên cùng tem trong N giây đầu = cùng đơn
   keyboardScanner: true, // nhận máy quét cầm tay (USB/Bluetooth)
   helperUrl: 'http://127.0.0.1:8787',
@@ -86,6 +87,21 @@ export function saveStations(list) { settings.set('stations', list); }
 export const recent = {
   list() { return read('recent_done', []); },
   add(it) { const l = this.list(); l.unshift(it); write('recent_done', l.slice(0, 50)); },
+};
+
+// mã đã quay trên thiết bị này trong 60 ngày (để báo đơn trùng ngay, không cần mạng)
+export const doneCodes = {
+  get() { return read('done_codes', {}); },
+  add(codes, t = Date.now()) {
+    const m = this.get();
+    codes.forEach(c => { m[c] = t; });
+    const keys = Object.keys(m);
+    const cut = t - 60 * 864e5;
+    for (const k of keys) if (m[k] < cut) delete m[k];
+    const left = Object.keys(m);
+    if (left.length > 8000) left.sort((a, b) => m[a] - m[b]).slice(0, left.length - 8000).forEach(k => delete m[k]);
+    write('done_codes', m);
+  },
 };
 
 // mã của các đơn vừa xong (để không tạo đơn mới khi tem cũ còn trên bàn)

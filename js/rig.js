@@ -31,7 +31,8 @@ class Rig extends EventTarget {
       if (st) st.cfg = cfg;
       else {
         st = new Station(cfg);
-        ['state', 'open', 'close', 'seen'].forEach(ev => st.addEventListener(ev, () => this.emit()));
+        ['state', 'open', 'close', 'seen', 'offer', 'dup'].forEach(ev => st.addEventListener(ev, () => this.emit()));
+        st.addEventListener('dup', e => toast(`ĐƠN TRÙNG: ${e.detail.code} đã được quay trước đó. Đang quay lại.`, 'warn', 6000));
         st.addEventListener('warn', e => toast(e.detail, 'warn', 5000));
       }
       keep.push(st);

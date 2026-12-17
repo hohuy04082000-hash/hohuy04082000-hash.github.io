@@ -54,8 +54,9 @@ const SETTING_KEYS = {
   keyboardScanner: {label: 'Nhận máy quét cầm tay', bool: true},
   confirmHits: {label: 'Số lần đọc mã liên tiếp', opts: [[1, '1'], [2, '2'], [3, '3']], num: true},
   minLen: {label: 'Độ dài mã tối thiểu', opts: [[4, '4'], [6, '6'], [8, '8'], [10, '10']], num: true},
-  recentMin: {label: 'Bỏ qua tem đơn vừa đóng (phút)', opts: [[2, '2'], [5, '5'], [10, '10'], [30, '30'], [60, '60']], num: true},
+  recentMin: {label: 'Hỏi trước khi quay lại tem đơn vừa đóng (phút)', opts: [[0, 'Tắt'], [2, '2'], [5, '5'], [10, '10'], [30, '30'], [60, '60']], num: true},
   aliasSec: {label: 'Gộp mã cùng tem (giây đầu)', opts: [[3, '3'], [6, '6'], [10, '10']], num: true},
+  dupWarn: {label: 'Báo đơn trùng', bool: true},
 };
 
 /** Bộ chỉnh "cấu hình ép buộc": mỗi dòng chọn Không ép / giá trị */

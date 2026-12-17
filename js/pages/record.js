@@ -1,5 +1,5 @@
 // Trang Quay đơn: các bàn quay, camera, trạng thái
-import {$, esc, fmtDur, fmtTimeS, TYPES} from '../util.js';
+import {$, esc, fmtDur, fmtTimeS, fmtTime, fmtDate, TYPES} from '../util.js';
 import {icon, toast, promptBox} from '../ui.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
@@ -54,6 +54,7 @@ export function render(page, {topRight, go}) {
           <div class="aim" data-aim></div>
           <div class="rec-chip"><span class="dot pulse"></span><span data-timer>0:00</span></div>
           <div class="seen hide" data-seen></div>
+          <div class="offer hide" data-offer></div>
           <div class="flash" data-flash></div>
         </div>
         <div class="tile-order" data-order></div>
@@ -118,11 +119,25 @@ export function render(page, {topRight, go}) {
     el.querySelector('[data-power]').classList.toggle('on', on);
     el.querySelector('[data-type]').value = st.type;
     el.querySelector('[data-order]').innerHTML = o
-      ? `<div class="grow"><div class="xs faint">Đang quay đơn · từ ${fmtTimeS(o.start)}${o.codes.size > 1 ? ` · ${o.codes.size} mã` : ''}</div><div class="code ellipsis">${esc(o.code)}</div></div>`
+      ? `<div class="grow" style="min-width:0"><div class="xs faint">Đang quay đơn · từ ${fmtTimeS(o.start)}${o.codes.size > 1 ? ` · ${o.codes.size} mã` : ''}</div><div class="code ellipsis">${esc(o.code)}</div>
+         ${o.dup ? `<span class="pill bad dup-pill mt-s" title="Mã này đã được quay trước đó">${icon('alert', 's')}Đơn trùng · đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at).slice(0, 5)}</span>` : ''}</div>`
       : `<div class="grow muted small">${on ? 'Đưa <b>tem vận đơn</b> vào khung để bắt đầu quay. Quét đơn tiếp theo thì đơn này tự lưu.' : 'Bật camera để bắt đầu.'}</div>`;
     tickTile(st, el);
   }
+  function renderOffer(st, el) {
+    const box = el.querySelector('[data-offer]');
+    const of = st.offer && Date.now() < st.offer.until ? st.offer : null;
+    box.classList.toggle('hide', !of);
+    if (!of) { box.dataset.code = ''; return; }
+    if (box.dataset.code === of.code) return;
+    box.dataset.code = of.code;
+    box.innerHTML = `<div class="grow small"><b>${icon('alert', 's')} Mã đã quay lúc ${fmtTime(of.at)}</b><div class="mono ellipsis">${esc(of.code)}</div></div>
+      <button class="btn sm pri" data-redo>${icon('refresh', 's')}Quay lại đơn này</button><button class="btn sm icon ghost" data-no title="Bỏ qua">${icon('x', 's')}</button>`;
+    box.querySelector('[data-redo]').onclick = () => st.redo(of.code).catch(e => toast(e.message, 'bad'));
+    box.querySelector('[data-no]').onclick = () => st.dismissOffer();
+  }
   function tickTile(st, el) {
+    renderOffer(st, el);
     if (st.order) el.querySelector('[data-timer]').textContent = fmtDur((Date.now() - st.order.start) / 1000);
     const seen = el.querySelector('[data-seen]');
     const show = st.seen?.length && Date.now() - st.seenAt < 1500 && !st.order;

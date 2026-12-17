@@ -1,9 +1,10 @@
 // Một "bàn quay": nguồn camera -> vẽ khung hình + chữ -> đọc mã -> ghi video từng đơn
 import {license} from './license.js';
-import {settings, recentCodes, deviceName, session} from './store.js';
+import {settings, recentCodes, doneCodes, deviceName, session} from './store.js';
+import {call} from './api.js';
 import {decode} from './scanner.js';
 import {uploader} from './uploader.js';
-import {fmtClock, safeName, sleep, beep, typeLabel} from './util.js';
+import {fmtClock, fmtTime, fmtDate, safeName, sleep, beep, typeLabel} from './util.js';
 
 const QUALITY = {
   '480': {w: 854, h: 480, bps: 900000},
@@ -182,6 +183,7 @@ export class Station extends EventTarget {
     if (settings.get('overlayShop')) lines.push([session.get()?.shopName || '', .8]);
     lines.push([`Mã đơn: ${o.code}`, 1]);
     lines.push([`${typeLabel(o.type)} · ${this.cfg.name}`, .85]);
+    if (o.dup) lines.push([`QUAY LẠI · đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)}`, .8]);
     lines.push([fmtClock(now), 1]);
     const rows = lines.filter(l => l[0]);
     let bw = 0;
@@ -216,7 +218,7 @@ export class Station extends EventTarget {
     for (const code of codes) {
       if (cur && cur.codes.has(code)) continue;
       if (cur && now - cur.start < s.aliasSec * 1000) { cur.codes.add(code); continue; } // mã khác trên cùng tem
-      if (recent[code] && now - recent[code] < s.recentMin * 60000) continue;
+      if (recent[code] && now - recent[code] < s.recentMin * 60000) { this.offerRedo(code, recent[code], now); continue; }
       const h = this.hits[code];
       const n = h && now - h.t < 1800 ? h.n + 1 : 1;
       this.hits[code] = {n, t: now};
@@ -225,7 +227,27 @@ export class Station extends EventTarget {
     return null;
   }
 
-  /** Nhập mã từ máy quét cầm tay hoặc gõ tay: nhận ngay */
+  /** Mã của đơn vừa đóng lại hiện trước camera: không tự quay (tránh tem cũ còn trên bàn), mà hỏi "Quay lại?" */
+  offerRedo(code, at, now) {
+    if (this.order && now - this.order.start < 15000) return; // tem đơn trước còn nằm trên bàn lúc vừa sang đơn mới
+    if (this.offer?.code === code && now < this.offer.until) return;
+    if (this.offerSkip?.[code] && now - this.offerSkip[code] < 30000) return;
+    this.offer = {code, at, until: now + 10000};
+    this.emit('offer', this.offer);
+  }
+  dismissOffer() {
+    if (this.offer) (this.offerSkip ||= {})[this.offer.code] = Date.now();
+    this.offer = null;
+    this.emit('offer', null);
+  }
+  /** Quay lại một đơn đã quay (đóng nhầm, đóng lại) */
+  async redo(code) {
+    this.offer = null;
+    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Bàn này chưa bật camera');
+    await this.switchTo(code, [], 'redo');
+  }
+
+  /** Nhập mã từ máy quét cầm tay hoặc gõ tay: nhận ngay (kể cả mã đã quay -> báo trùng) */
   async manual(code) {
     code = String(code || '').trim();
     if (!code) return;
@@ -243,6 +265,8 @@ export class Station extends EventTarget {
     if (!this.stream) { this.setState('error', 'Trình duyệt này không hỗ trợ ghi hình. Hãy dùng Chrome, Edge hoặc Safari mới.'); return; }
     const now = Date.now();
     this.order = {code, codes: new Set([code, ...others]), start: now, type: this.type, via};
+    this.offer = null;
+    this.checkDup(this.order);
     const tracks = [...this.stream.getVideoTracks()];
     const at = this.src?.audioTrack;
     if (at) tracks.push(at);
@@ -270,6 +294,7 @@ export class Station extends EventTarget {
     const rc = recentCodes.get();
     const now = Date.now();
     o.codes.forEach(c => rc[c] = now);
+    doneCodes.add([...o.codes], o.start);
     for (const k in rc) if (now - rc[k] > 6 * 3600e3) delete rc[k];
     recentCodes.save(rc);
     if (this.state === 'recording') this.setState('ready');
@@ -284,7 +309,8 @@ export class Station extends EventTarget {
             await uploader.add({
               id: `${o.start}_${safeName(o.code)}`, blob, mime: type.split(';')[0],
               meta: {code: o.code, aliases: [...o.codes].filter(c => c !== o.code).join(' '), type: o.type,
-                station: this.cfg.name, device: deviceName(), start: o.start, end, reason},
+                station: this.cfg.name, device: deviceName(), start: o.start, end, reason,
+                ...(o.dup ? {note: `Quay lại (đơn trùng, đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)})`} : {})},
             });
           } catch (e) {
             this.emit('warn', 'Không lưu được video vào máy (bộ nhớ đầy?): ' + e.message);
@@ -296,6 +322,28 @@ export class Station extends EventTarget {
       };
       try { rec.stop(); } catch { resolve(); }
     });
+  }
+
+  /** Báo đơn trùng: mã đã quay trên máy này, hoặc đã có trong dữ liệu cửa hàng */
+  async checkDup(o) {
+    if (!settings.get('dupWarn')) return;
+    const local = doneCodes.get();
+    let at = 0;
+    for (const c of o.codes) if (local[c] && local[c] < o.start) at = Math.max(at, local[c]);
+    if (!at && navigator.onLine) {
+      try {
+        const d = await call('list', {q: o.code, limit: 10}, {timeout: 20000});
+        const hit = (d.items || []).find(it => it.start < o.start - 1000 &&
+          (it.code === o.code || String(it.aliases || '').split(/\s+/).includes(o.code)));
+        if (hit) at = hit.start;
+      } catch { /* mất mạng: bỏ qua */ }
+    }
+    if (!at || this.order !== o) return;
+    o.dup = {at};
+    beep(660, .12); setTimeout(() => beep(660, .12), 180); setTimeout(() => beep(520, .3), 360);
+    navigator.vibrate?.([120, 80, 120, 80, 300]);
+    this.emit('dup', o);
+    this.emit('state');
   }
 
   setType(t) {
