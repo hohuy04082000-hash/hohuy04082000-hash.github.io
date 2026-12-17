@@ -29,13 +29,19 @@ function doPost(e) {
     const secured = {
       login: login_, init: init_, chunk: chunk_, status: status_, list: list_, get: get_, stats: stats_,
       update: update_, remove: remove_, settings: settings_, password: password_,
-      managerCheck: managerCheck_, managerSet: managerSet_, staffSet: staffSet_
+      accounts: accounts_, accountSave: accountSave_, accountDelete: accountDelete_
     };
+    // chỉ chủ cửa hàng (đăng nhập bằng mật khẩu cửa hàng) mới được làm
+    const ownerOnly = { remove: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1 };
     let fn = open[req.action];
     if (!fn) {
       fn = secured[req.action];
       if (!fn) throw new Error('Yêu cầu không hợp lệ');
-      auth_(req.key);
+      req.who = auth_(req.key);
+      if (req.who.role !== 'owner' && (ownerOnly[req.action] ||
+        (req.action === 'settings' && (req.shopName != null || req.retentionMonths != null)))) {
+        throw new Error('Chỉ quản lý cửa hàng mới làm được việc này');
+      }
     }
     return json_(Object.assign({ ok: true }, fn(req)));
   } catch (err) {
@@ -53,12 +59,6 @@ function setup() {
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }
   });
   Logger.log('Xong. Thư mục: ' + rootFolder_().getUrl());
-}
-
-/** Quên mật khẩu quản lý: chạy hàm này 1 lần trong trình soạn thảo để xóa, rồi đặt lại trong ứng dụng. */
-function resetManager() {
-  props_().deleteProperty('mgrHash');
-  Logger.log('Đã xóa mật khẩu quản lý. Mở ứng dụng → Cài đặt → Nhân viên để đặt lại.');
 }
 
 // ================================================================ tiện ích
@@ -83,10 +83,11 @@ function auth_(key) {
   const cache = CacheService.getScriptCache();
   const fails = Number(cache.get('fails') || 0);
   if (fails >= 30) throw new Error('Mật khẩu: nhập sai quá nhiều lần, thử lại sau 10 phút');
-  if (!key || hash_(p.getProperty('salt') + ':' + key) !== stored) {
-    cache.put('fails', String(fails + 1), 600);
-    throw new Error('Mật khẩu không đúng hoặc đã được đổi');
-  }
+  if (key && hash_(p.getProperty('salt') + ':' + key) === stored) return { role: 'owner' };
+  const acc = key ? findAccount_(key) : null;
+  if (acc) return { role: 'staff', id: acc.id, name: acc.name, station: acc.station };
+  cache.put('fails', String(fails + 1), 600);
+  throw new Error('Mật khẩu không đúng hoặc đã được đổi');
 }
 
 function rootFolder_() {
@@ -177,8 +178,6 @@ function shopInfo_() {
     folderUrl: rootFolder_().getUrl(),
     sheetUrl: sheet_().getParent().getUrl(),
     version: APP_VERSION,
-    hasManager: !!p.getProperty('mgrHash'),
-    staffList: staffList_()
   };
 }
 
@@ -202,7 +201,7 @@ function setupShop_(req) {
     p.setProperties({ shopName: name.slice(0, 80), salt: salt, pwHash: hash_(salt + ':' + req.key) });
     try { ensureTrigger_(); } catch (e) { /* chưa có quyền tạo lịch, bỏ qua */ }
     shopId_();
-    return login_();
+    return login_({ who: { role: 'owner' } });
   });
 }
 
@@ -214,8 +213,14 @@ function shopId_() {
 }
 
 /** Đăng nhập: thông tin cửa hàng + số liệu ngắn để báo bản quyền */
-function login_() {
+function login_(req) {
   const info = shopInfo_();
+  const who = (req && req.who) || { role: 'owner' };
+  if (req && req.account != null && norm_(req.account) !== norm_(info.shopName)) {
+    throw new Error('Tài khoản không đúng. Tài khoản là tên cửa hàng: ' + info.shopName);
+  }
+  info.role = who.role;
+  if (who.role === 'staff') info.account = { name: who.name, station: who.station };
   info.shopId = shopId_();
   try { info.ownerEmail = Session.getEffectiveUser().getEmail(); } catch (e) { info.ownerEmail = ''; }
   const sh = sheet_();
@@ -234,7 +239,6 @@ function login_() {
 
 function settings_(req) {
   const p = props_();
-  if (req.shopName != null || req.retentionMonths != null) needManager_(req);
   if (req.shopName != null) {
     const n = String(req.shopName).trim();
     if (!n) throw new Error('Thiếu tên cửa hàng');
@@ -253,54 +257,67 @@ function settings_(req) {
 }
 
 function password_(req) {
-  needManager_(req);
   if (!req.newKey || String(req.newKey).length < 32) throw new Error('Mật khẩu mới không hợp lệ');
   const salt = Utilities.getUuid();
   props_().setProperties({ salt: salt, pwHash: hash_(salt + ':' + req.newKey) });
   return {};
 }
 
-// ================================================================ quản lý & nhân viên
-// Mật khẩu quản lý: chỉ người quản lý mới gán người đóng hàng, sửa danh sách nhân viên,
-// xóa video, đổi tên / mật khẩu cửa hàng. Chưa đặt thì ai có mật khẩu cửa hàng cũng làm được.
-function managerOk_(mgrKey) {
-  const p = props_();
-  const stored = p.getProperty('mgrHash');
-  if (!stored) return true;
-  const cache = CacheService.getScriptCache();
-  const fails = Number(cache.get('mgrFails') || 0);
-  if (fails >= 10) throw new Error('Nhập sai mật khẩu quản lý quá nhiều lần, thử lại sau 10 phút');
-  if (mgrKey && hash_(p.getProperty('mgrSalt') + ':' + mgrKey) === stored) return true;
-  cache.put('mgrFails', String(fails + 1), 600);
-  return false;
+// ================================================================ tài khoản nhân viên
+// Mỗi nhân viên có mật khẩu riêng do quản lý cấp, gắn cố định với tên người đóng và một bàn.
+function norm_(v) { return String(v || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+function accountsRaw_() {
+  try { return JSON.parse(props_().getProperty('accounts') || '[]'); } catch (e) { return []; }
 }
-function needManager_(req) {
-  if (!managerOk_(req.mgrKey)) throw new Error('Cần mật khẩu quản lý (mật khẩu sai hoặc đã được đổi)');
+function accountsPublic_(list) {
+  return list.map(function (a) { return { id: a.id, name: a.name, station: a.station, disabled: !!a.disabled, created: a.created || 0 }; });
 }
-function managerCheck_(req) {
-  needManager_(req);
-  return { hasManager: !!props_().getProperty('mgrHash') };
+function findAccount_(key) {
+  const list = accountsRaw_();
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    if (!a.disabled && hash_(a.salt + ':' + key) === a.hash) return a;
+  }
+  return null;
 }
-function managerSet_(req) {
-  needManager_(req);
-  if (req.newMgrKey === '') { props_().deleteProperty('mgrHash'); return { hasManager: false }; }
-  if (!req.newMgrKey || String(req.newMgrKey).length < 32) throw new Error('Mật khẩu quản lý không hợp lệ');
-  if (req.newMgrKey === req.key) throw new Error('Mật khẩu quản lý phải khác mật khẩu cửa hàng');
-  const p = props_();
-  const salt = Utilities.getUuid();
-  p.setProperties({ mgrSalt: salt, mgrHash: hash_(salt + ':' + req.newMgrKey) });
-  return { hasManager: true };
+function accounts_() { return { accounts: accountsPublic_(accountsRaw_()) }; }
+function accountSave_(req) {
+  return withLock_(function () {
+    const p = props_();
+    const list = accountsRaw_();
+    const name = String(req.name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    const station = String(req.station || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!name) throw new Error('Nhập tên nhân viên');
+    if (!station) throw new Error('Nhập tên bàn');
+    let a = req.id ? list.filter(function (x) { return x.id === req.id; })[0] : null;
+    if (req.id && !a) throw new Error('Không tìm thấy tài khoản');
+    list.forEach(function (x) {
+      if (a && x.id === a.id) return;
+      if (norm_(x.name) === norm_(name)) throw new Error('Đã có nhân viên tên "' + x.name + '"');
+      if (norm_(x.station) === norm_(station)) throw new Error('"' + x.station + '" đã giao cho ' + x.name + '. Mỗi tài khoản một bàn riêng.');
+    });
+    if (req.newKey) {
+      if (String(req.newKey).length < 32) throw new Error('Mật khẩu không hợp lệ');
+      if (hash_(p.getProperty('salt') + ':' + req.newKey) === p.getProperty('pwHash')) throw new Error('Mật khẩu nhân viên phải khác mật khẩu quản lý');
+      list.forEach(function (x) {
+        if ((!a || x.id !== a.id) && hash_(x.salt + ':' + req.newKey) === x.hash) throw new Error('Mật khẩu này đã dùng cho ' + x.name + '. Hãy đặt mật khẩu khác.');
+      });
+    } else if (!a) throw new Error('Đặt mật khẩu cho nhân viên');
+    if (!a) { a = { id: Utilities.getUuid(), created: Date.now() }; list.push(a); }
+    a.name = name; a.station = station;
+    if (req.disabled != null) a.disabled = !!req.disabled;
+    if (req.newKey) { a.salt = Utilities.getUuid(); a.hash = hash_(a.salt + ':' + req.newKey); }
+    if (list.length > 100) throw new Error('Tối đa 100 tài khoản');
+    p.setProperty('accounts', JSON.stringify(list));
+    return { accounts: accountsPublic_(list) };
+  });
 }
-function staffList_() {
-  try { return JSON.parse(props_().getProperty('staff') || '[]'); } catch (e) { return []; }
-}
-function staffSet_(req) {
-  needManager_(req);
-  const seen = {};
-  const list = (Array.isArray(req.staff) ? req.staff : []).map(function (n) { return String(n || '').trim().slice(0, 60); })
-    .filter(function (n) { if (!n || seen[n.toUpperCase()]) return false; seen[n.toUpperCase()] = 1; return true; }).slice(0, 200);
-  props_().setProperty('staff', JSON.stringify(list));
-  return { staffList: list };
+function accountDelete_(req) {
+  return withLock_(function () {
+    const list = accountsRaw_().filter(function (x) { return x.id !== req.id; });
+    props_().setProperty('accounts', JSON.stringify(list));
+    return { accounts: accountsPublic_(list) };
+  });
 }
 
 // ================================================================ tải video lên
@@ -356,12 +373,15 @@ function handleUpload_(res, req) {
   }
   if (code === 200 || code === 201) {
     const file = JSON.parse(res.getContentText());
-    return Object.assign({ done: true }, finalize_(file.id, req.meta, Number(file.size || req.total)));
+    return Object.assign({ done: true }, finalize_(file.id, req.meta, Number(file.size || req.total), req.who));
   }
   throw new Error('Google Drive báo lỗi ' + code + ': ' + res.getContentText().slice(0, 200));
 }
 
-function finalize_(fileId, m, size) {
+function finalize_(fileId, m, size, who) {
+  // tài khoản nhân viên: tên người đóng và bàn lấy từ tài khoản, không tin dữ liệu gửi lên
+  if (who && who.role === 'staff') { m.staff = who.name; m.station = who.station; }
+  else if (!m.staff) m.staff = 'Quản lý';
   try {
     // ai có link đều xem được -> mở video trên mọi thiết bị, gửi cho khách/sàn khi khiếu nại
     DriveApp.getFileById(fileId).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
@@ -471,7 +491,6 @@ function update_(req) {
 }
 
 function remove_(req) {
-  needManager_(req);
   return withLock_(function () {
     const r = findRow_(req.id);
     try { DriveApp.getFileById(req.id).setTrashed(true); } catch (e) { /* file đã bị xóa */ }

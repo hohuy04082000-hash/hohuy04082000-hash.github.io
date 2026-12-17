@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '2.4.0',
+  version: '2.5.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -86,8 +86,22 @@ export function deviceId() {
   return id;
 }
 
+/** Đăng nhập bằng tài khoản nhân viên (không phải mật khẩu quản lý) */
+export const isStaff = () => session.get()?.role === 'staff';
+export const isOwner = () => !isStaff();
+
 export function stations() {
   let s = settings.get('stations');
+  const acc = isStaff() ? session.get().account : null;
+  if (acc) {
+    // tài khoản nhân viên: đúng 1 bàn, tên bàn và người đóng do quản lý đặt
+    const base = Array.isArray(s) && s[0] ? s[0] : null;
+    const one = {id: base?.id || uid(), type: base?.type || settings.get('defaultType'),
+      source: base?.source || {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'},
+      name: acc.station, staff: acc.name, enabled: true};
+    if (!Array.isArray(s) || s.length !== 1 || JSON.stringify(s[0]) !== JSON.stringify(one)) settings.set('stations', [one]);
+    return [one];
+  }
   if (!Array.isArray(s) || !s.length) {
     s = [{id: uid(), name: 'Bàn 1', enabled: true, type: settings.get('defaultType'), source: {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'}}];
     settings.set('stations', s);

@@ -33,7 +33,7 @@ function welcome(box, show, onDone, {message} = {}) {
     <h1>Bắt đầu</h1>
     <p class="muted mt-s mb">Chọn cách bạn dùng ứng dụng trên thiết bị này.</p>
     <div class="choice">
-      <button data-v="login"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đăng nhập cửa hàng</b><div class="small muted">Nhân viên, hoặc thiết bị thứ hai của cửa hàng đã cài đặt</div></div>${icon('chevron')}</button>
+      <button data-v="login"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đăng nhập cửa hàng</b><div class="small muted">Quản lý hoặc nhân viên của cửa hàng đã cài đặt</div></div>${icon('chevron')}</button>
       <button data-v="setup"><div class="ico-box">${icon('store')}</div><div class="grow"><b>Cài đặt cửa hàng mới</b><div class="small muted">Chủ cửa hàng làm một lần, khoảng 3 phút</div></div>${icon('chevron')}</button>
     </div>
     <p class="small faint mt">Bằng việc sử dụng, bạn đồng ý rằng video và dữ liệu đơn hàng được lưu trong Google Drive của chính cửa hàng.</p>
@@ -59,12 +59,12 @@ function setup(box, show, onDone) {
     </ol>
     <form class="form mt" id="f">
       <div class="field"><label>URL ứng dụng web</label><input class="input" name="url" placeholder="https://script.google.com/macros/s/…/exec" required autocomplete="off"></div>
-      <div class="field"><label>Tên cửa hàng</label><input class="input" name="shop" placeholder="Ví dụ: Shop Mẹ Bắp" required maxlength="80"><div class="hint">Hiện trên ứng dụng và in lên video</div></div>
+      <div class="field"><label>Tên cửa hàng</label><input class="input" name="shop" placeholder="Ví dụ: Shop Mẹ Bắp" required maxlength="80"><div class="hint">Hiện trên ứng dụng, in lên video, và là <b>tài khoản đăng nhập</b> của cửa hàng</div></div>
       <div class="grid grid-2">
         <div class="field"><label>Mật khẩu cửa hàng</label><input class="input" name="pw" type="password" minlength="6" required autocomplete="new-password"></div>
         <div class="field"><label>Nhập lại mật khẩu</label><input class="input" name="pw2" type="password" minlength="6" required autocomplete="new-password"></div>
       </div>
-      <div class="hint" style="margin-top:-8px">Nhân viên dùng mật khẩu này để đăng nhập. Tối thiểu 6 ký tự.</div>
+      <div class="hint" style="margin-top:-8px">Đây là <b>mật khẩu quản lý</b>, không đưa cho nhân viên. Sau khi cài xong, vào <b>Cài đặt → Nhân viên</b> để tạo mật khẩu riêng cho từng nhân viên. Tối thiểu 6 ký tự.</div>
       <div id="err"></div>
       <button class="btn pri lg block" type="submit">${icon('check')}Hoàn tất cài đặt</button>
     </form>`;
@@ -95,7 +95,8 @@ function setup(box, show, onDone) {
       }
       const key = await passKey(f.pw.value);
       const d = await call('setup', {shopName: f.shop.value.trim()}, {url, key, timeout: 90000});
-      session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, hasManager: !!d.hasManager, staffList: d.staffList || []});
+      localStorage.setItem('qd_last_url', url);
+      session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null});
       toast('Cài đặt cửa hàng thành công');
       onDone();
     } catch (ex) {
@@ -104,14 +105,18 @@ function setup(box, show, onDone) {
   };
 }
 
+const norm = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
 function login(box, show, onDone, {url = ''} = {}) {
+  url = url || localStorage.getItem('qd_last_url') || '';
   box.innerHTML = `
     <button class="btn ghost sm" data-back style="margin-left:-10px">${icon('chevron', 's')} Quay lại</button>
     <h1 class="mt-s" id="lt">Đăng nhập cửa hàng</h1>
-    <p class="muted mt-s mb" id="ls">Dán link cửa hàng (chủ cửa hàng gửi cho bạn) và nhập mật khẩu.</p>
+    <p class="muted mt-s mb" id="ls">Nhập tài khoản (tên cửa hàng) và mật khẩu quản lý cấp cho bạn.</p>
     <form class="form" id="f">
       <div class="field ${url ? 'hide' : ''}" id="urlField"><label>Link cửa hàng</label><input class="input" name="url" value="${esc(url)}" placeholder="Link mời hoặc https://script.google.com/…/exec" required autocomplete="off"></div>
-      <div class="field"><label>Mật khẩu cửa hàng</label><input class="input" name="pw" type="password" required autocomplete="current-password" ${url ? 'autofocus' : ''}></div>
+      <div class="field"><label>Tài khoản</label><input class="input" name="acc" required autocomplete="username" placeholder="Tên cửa hàng" ${url ? 'autofocus' : ''}><div class="hint">Tài khoản là <b>tên cửa hàng</b>, mọi người dùng chung.</div></div>
+      <div class="field"><label>Mật khẩu</label><input class="input" name="pw" type="password" required autocomplete="current-password"><div class="hint">Nhân viên: mật khẩu riêng do quản lý cấp. Quản lý: mật khẩu cửa hàng.</div></div>
       <div id="err"></div>
       <button class="btn pri lg block" type="submit">${icon('lock')}Đăng nhập</button>
       ${url ? '<button class="btn ghost sm" type="button" id="otherLink">Dùng link khác</button>' : ''}
@@ -121,7 +126,7 @@ function login(box, show, onDone, {url = ''} = {}) {
   $('#otherLink', box)?.addEventListener('click', () => { $('#urlField', box).classList.remove('hide'); f.url.value = ''; f.url.focus(); });
   if (url) {
     call('info', {}, {url, key: ''}).then(i => {
-      if (i.shopName) { $('#lt', box).textContent = i.shopName; $('#ls', box).textContent = 'Nhập mật khẩu cửa hàng để bắt đầu.'; }
+      if (i.shopName) $('#lt', box).textContent = i.shopName;
     }).catch(() => {});
   }
   f.onsubmit = async e => {
@@ -133,10 +138,16 @@ function login(box, show, onDone, {url = ''} = {}) {
     const btn = f.querySelector('[type=submit]');
     setBusy(btn, true, 'Đang đăng nhập…');
     try {
+      const i = await call('info', {}, {url: u, key: '', timeout: 45000});
+      if (i.shopName && norm(f.acc.value) !== norm(i.shopName)) {
+        fail('Tài khoản không đúng. Tài khoản là tên cửa hàng (hỏi quản lý nếu chưa biết).');
+        return;
+      }
       const key = await passKey(f.pw.value);
-      const d = await call('login', {}, {url: u, key, timeout: 45000});
-      session.set({url: u, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, hasManager: !!d.hasManager, staffList: d.staffList || []});
-      toast(`Xin chào ${d.shopName}`);
+      const d = await call('login', {account: f.acc.value}, {url: u, key, timeout: 45000});
+      localStorage.setItem('qd_last_url', u);
+      session.set({url: u, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null});
+      toast(d.role === 'staff' && d.account ? `Xin chào ${d.account.name} · ${d.account.station}` : `Xin chào ${d.shopName}`);
       onDone();
     } catch (ex) {
       showError(err, ex.message || '');

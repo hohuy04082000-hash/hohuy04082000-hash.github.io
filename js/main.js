@@ -1,7 +1,7 @@
 // Khung ứng dụng: đăng nhập, menu, chuyển trang, cập nhật phiên bản
 import {$, $$, esc, initials, isMobile} from './util.js';
 import {icon, toast} from './ui.js';
-import {APP, session, settings} from './store.js';
+import {APP, session, settings, isStaff} from './store.js';
 import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
@@ -21,7 +21,7 @@ const ROUTES = {
   'cai-dat': {title: 'Cài đặt', icon: 'settings', mod: settingsPage},
 };
 
-let cleanup = null;
+let cleanup = null, refreshTimer = null;
 const root = document.getElementById('app');
 
 // ---------------------------------------------------------------- giao diện sáng / tối
@@ -36,15 +36,15 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 // ---------------------------------------------------------------- khung
 function shell() {
   const s = session.get();
-  const nav = Object.entries(ROUTES).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span>${k === 'don-hang' ? '<span class="badge hide" data-qbadge></span>' : ''}</a>`).join('');
+  const nav = Object.entries(ROUTES).filter(([k]) => !(isStaff() && k === 'tong-quan')).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span>${k === 'don-hang' ? '<span class="badge hide" data-qbadge></span>' : ''}</a>`).join('');
   root.innerHTML = `<div class="app">
     <aside class="side">
       <div class="brand">${LOGO}<div><div class="brand-name">Quay & Quản lý đơn</div><div class="brand-sub">Phiên bản ${APP.version}</div></div></div>
       <nav class="menu">${nav}</nav>
       <div class="side-foot">
         <div id="upStatus" class="mb"></div>
-        <div class="shop-chip"><div class="avatar">${esc(initials(s.shopName))}</div>
-          <div class="grow"><div class="ellipsis" style="font-weight:650">${esc(s.shopName)}</div><div class="xs faint ellipsis" id="devName"></div></div></div>
+        <div class="shop-chip"><div class="avatar">${esc(initials(s.account?.name || s.shopName))}</div>
+          <div class="grow"><div class="ellipsis" style="font-weight:650">${esc(s.account ? `${s.account.name} · ${s.account.station}` : s.shopName)}</div><div class="xs faint ellipsis" id="devName"></div></div></div>
       </div>
     </aside>
     <div class="main">
@@ -149,7 +149,7 @@ window.addEventListener('offline', renderStatus);
 async function route() {
   if (!session.get()?.key) return;
   let key = (location.hash.match(/^#\/([\w-]+)/) || [])[1];
-  if (!ROUTES[key]) { location.replace('#/quay'); return; }
+  if (!ROUTES[key] || (key === 'tong-quan' && isStaff())) { location.replace('#/quay'); return; }
   if (!$('#page')) shell();
   const r = ROUTES[key];
   if (cleanup) { try { cleanup(); } catch { /* bỏ qua */ } cleanup = null; }
@@ -168,8 +168,11 @@ window.addEventListener('hashchange', route);
 // ---------------------------------------------------------------- đăng nhập / đăng xuất
 export function onLoggedIn() {
   root.innerHTML = '';
+  rig.reload(); // bàn theo tài khoản vừa đăng nhập
   uploader.kick();
   refreshShop().then(() => license.check());
+  // kiểm tra lại tài khoản định kỳ: quản lý đổi bàn / khóa tài khoản thì áp dụng ngay
+  if (!refreshTimer) refreshTimer = setInterval(() => { if (session.get()?.key && navigator.onLine) refreshShop(); }, 5 * 60e3);
   if (!location.hash || location.hash === '#/') location.hash = '#/quay'; // hashchange -> route()
   else route();
 }
@@ -184,11 +187,18 @@ export async function logout(msg) {
 
 async function refreshShop() {
   try {
+    const before = JSON.stringify([session.get()?.role, session.get()?.account]);
     const d = await call('login', {}, {timeout: 30000});
     session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
-      shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, hasManager: !!d.hasManager, staffList: d.staffList || []});
+      shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null});
+    if (JSON.stringify([session.get().role, session.get().account]) !== before) {
+      // quản lý vừa đổi tên / bàn của tài khoản này
+      rig.reload();
+      root.innerHTML = '';
+      route();
+    }
   } catch (e) {
-    if (e.auth) logout('Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
+    if (e.auth) logout(isStaff() ? 'Mật khẩu của bạn đã được quản lý đổi hoặc tài khoản bị khóa. Hãy đăng nhập lại.' : 'Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
   }
 }
 

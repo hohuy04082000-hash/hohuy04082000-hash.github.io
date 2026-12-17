@@ -4,10 +4,9 @@ import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call} from '../api.js';
 import {uploader} from '../uploader.js';
 import {queue} from '../db.js';
-import {recent, session} from '../store.js';
+import {recent, session, isStaff} from '../store.js';
 import {license} from '../license.js';
 import {scanOnce} from './scan.js';
-import {manager} from '../manager.js';
 
 const PAGE = 50;
 let stationNames = null, staffNames = null;
@@ -89,7 +88,7 @@ export function render(page, {topRight}) {
     }
     const sf = $('#staff', page);
     if (sf) {
-      const names = [...new Set([...(session.get()?.staffList || []), ...(staffNames || [])])];
+      const names = staffNames || [];
       sf.innerHTML = '<option value="">Tất cả người đóng</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
       sf.value = f.staff;
       sf.classList.toggle('hide', !names.length);
@@ -154,7 +153,7 @@ export function render(page, {topRight}) {
           <div class="xs faint">${fmtDateTime(it.start)} · ${esc(it.station || '')} · ${fmtBytes(it.size)}</div>
           ${uploader.current?.id === it.id ? `<div class="progress mt-s"><i style="width:${uploader.current.pct}%"></i></div>` : ''}</div>
           <button class="btn sm" data-play="${esc(it.id)}">${icon('play', 's')}</button>
-          <button class="btn sm danger" data-del="${esc(it.id)}">${icon('trash', 's')}</button></div>`).join('')}</div></div></div>`;
+          ${isStaff() ? '' : `<button class="btn sm danger" data-del="${esc(it.id)}">${icon('trash', 's')}</button>`}</div>`).join('')}</div></div></div>`;
     $('#retryUp', el).onclick = () => uploader.kick();
     $$('[data-del]', el).forEach(b => b.onclick = async () => {
       if (await confirmBox('Video này chưa được tải lên. Xóa sẽ mất hẳn video. Bạn chắc chắn?', {danger: true, ok: 'Xóa video'})) uploader.remove(b.dataset.del);
@@ -259,7 +258,7 @@ export function openDetail(it, onChange) {
           <button class="btn pri" data-save>${icon('check')}Lưu</button>
         </div>
         <div class="grow"></div>
-        <button class="btn danger mt" data-del>${icon('trash')}Xóa video</button>
+        ${isStaff() ? '' : `<button class="btn danger mt" data-del>${icon('trash')}Xóa video</button>`}
       </div></div>`,
   });
   const b = d.body;
@@ -292,12 +291,10 @@ export function openDetail(it, onChange) {
       onChange?.(r.item);
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
   };
-  $('[data-del]', b).onclick = async () => {
-    const mgrKey = await manager.ask('Xóa video cần mật khẩu quản lý.');
-    if (mgrKey == null) return;
+  if ($('[data-del]', b)) $('[data-del]', b).onclick = async () => {
     if (!await confirmBox(`Xóa video đơn <b>${esc(it.code)}</b>? Video được chuyển vào Thùng rác của Google Drive (khôi phục được trong 30 ngày).`, {danger: true, ok: 'Xóa'})) return;
     try {
-      await call('remove', {id: it.id, mgrKey});
+      await call('remove', {id: it.id});
       toast('Đã xóa video');
       d.close();
       onChange?.(null);

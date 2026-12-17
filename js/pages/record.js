@@ -3,7 +3,7 @@ import {$, esc, fmtDur, fmtTimeS, fmtTime, fmtDate, TYPES} from '../util.js';
 import {icon, toast, promptBox} from '../ui.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
-import {settings} from '../store.js';
+import {settings, isStaff} from '../store.js';
 import {license} from '../license.js';
 
 export function render(page, {topRight, go}) {
@@ -11,7 +11,7 @@ export function render(page, {topRight, go}) {
   page.innerHTML = `
     <div class="rec-bar">
       <div class="grow" id="recHint"></div>
-      <button class="btn" id="addSt">${icon('plus')}<span class="hide-m">Bàn / camera</span></button>
+      <button class="btn" id="addSt">${icon(isStaff() ? 'camera' : 'plus')}<span class="hide-m">${isStaff() ? 'Camera' : 'Bàn / camera'}</span></button>
       <button class="btn pri" id="toggleAll"></button>
     </div>
     <div class="stations" id="stations"></div>`;
@@ -66,7 +66,7 @@ export function render(page, {topRight, go}) {
         </div>`;
       el.querySelector('.tile-view').prepend(st.canvas);
       el.addEventListener('pointerdown', () => { if (rig.activeId !== st.cfg.id) rig.setActive(st.cfg.id); });
-      el.querySelector('[data-staff]').onclick = () => go('cai-dat?tab=nhanvien');
+      el.querySelector('[data-staff]').onclick = () => go(isStaff() ? 'cai-dat?tab=ban' : 'cai-dat?tab=nhanvien');
       el.querySelector('[data-type]').value = st.type;
       el.querySelector('[data-type]').onchange = e => st.setType(e.target.value);
       el.querySelector('[data-end]').onclick = () => st.closeOrder('stopped');
@@ -103,9 +103,9 @@ export function render(page, {topRight, go}) {
     el.querySelector('[data-pill]').innerHTML = pill;
     const who = st.order ? st.order.staff : st.cfg.staff;
     const sEl = el.querySelector('[data-staff]');
-    sEl.className = 'tile-staff ellipsis' + (who ? '' : ' none');
-    sEl.title = 'Người đóng hàng (quản lý đổi trong Cài đặt → Nhân viên)';
-    sEl.innerHTML = `${icon('user', 's')}${who ? esc(who) : 'Chưa gán người đóng'}`;
+    sEl.className = 'tile-staff ellipsis';
+    sEl.title = 'Người đóng hàng (quản lý đặt trong Cài đặt → Nhân viên)';
+    sEl.innerHTML = `${icon('user', 's')}${who ? esc(who) : 'Quản lý'}`;
     const ph = el.querySelector('[data-ph]');
     ph.classList.toggle('hide', on);
     st.canvas.style.visibility = on ? 'visible' : 'hidden';
