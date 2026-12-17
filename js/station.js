@@ -15,7 +15,8 @@ const QUALITY = {
 // lỗi tiếng Anh của FFmpeg -> tiếng Việt (Trạm camera bản cũ chưa dịch)
 const camErr = m => /invalid argument|invalid data/i.test(m || '')
   ? 'Địa chỉ camera không đúng. Vào Cài đặt → Bàn & camera → Sửa: ô Địa chỉ IP phải có dạng 192.168.1.25 (không phải địa chỉ MAC).'
-  : /401|unauthorized/i.test(m || '') ? 'Sai tên đăng nhập hoặc mật khẩu camera (Imou: dùng Safety Code dưới đáy camera)' : m;
+  : /401|unauthorized/i.test(m || '') ? 'Sai tên đăng nhập hoặc mật khẩu camera (Imou: dùng Safety Code dưới đáy camera)'
+  : /403|forbidden|access denied/i.test(m || '') ? 'Camera từ chối đăng nhập: sai mật khẩu, hoặc camera tạm khóa do nhập sai nhiều lần (rút điện camera 1 phút rồi thử lại), hoặc chưa bật RTSP trong app Imou Life.' : m;
 // camera luôn mở tối thiểu 720p để đọc mã vạch rõ; video lưu được thu nhỏ theo cài đặt
 const camQ = quality => (+quality >= 1080 ? QUALITY['1080'] : QUALITY['720']);
 

@@ -320,7 +320,7 @@ async function editStation(st, done) {
     const ctl = prevCtl = new AbortController();
     try {
       const r = await fetch(`${settings.get('helperUrl').replace(/\/+$/, '')}/snapshot?url=${encodeURIComponent(url)}&w=960`, {signal: ctl.signal, cache: 'no-store'});
-      if (!r.ok) { const t = await r.text(); throw new Error(/invalid argument|invalid data/i.test(t) ? 'Địa chỉ camera không đúng, kiểm tra lại ô Địa chỉ IP' : /401|unauthorized/i.test(t) ? 'Sai tên đăng nhập hoặc mật khẩu camera' : t); }
+      if (!r.ok) { const t = await r.text(); throw new Error(/invalid argument|invalid data/i.test(t) ? 'Địa chỉ camera không đúng, kiểm tra lại ô Địa chỉ IP' : /401|unauthorized/i.test(t) ? 'Sai tên đăng nhập hoặc mật khẩu camera' : /403|forbidden|access denied/i.test(t) ? 'Camera từ chối đăng nhập: sai mật khẩu, camera tạm khóa do nhập sai nhiều lần (rút điện 1 phút), hoặc chưa bật RTSP' : t); }
       const bmp = await createImageBitmap(await r.blob());
       const c = $('#prev canvas', b); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0);
       $('#prev', b).classList.remove('hide');
