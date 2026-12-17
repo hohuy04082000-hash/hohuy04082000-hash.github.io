@@ -1,0 +1,106 @@
+// Bản quyền: báo về máy chủ quản lý của nhà cung cấp, nhận trạng thái, gói, tính năng, cấu hình
+import {APP, session, settings, deviceName, deviceId, setForced} from './store.js';
+
+const KEY = 'qd_license';
+let serverUrl = '';
+
+export async function loadAppConfig() {
+  let c = {};
+  try {
+    const r = await fetch('config.json', {cache: 'no-store'});
+    c = await r.json();
+    localStorage.setItem('qd_appcfg', JSON.stringify(c));
+  } catch {
+    try { c = JSON.parse(localStorage.getItem('qd_appcfg') || '{}'); } catch { c = {}; }
+  }
+  serverUrl = c.licenseServer || '';
+  return c;
+}
+
+export function cmpVersion(a, b) {
+  const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+  for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  return 0;
+}
+
+const DEFAULT_FEATURES = {maxStations: 20, maxDevices: 99, ipCamera: true, dashboard: true, export: true, share: true, audio: true};
+
+class License extends EventTarget {
+  constructor() {
+    super();
+    try { this.data = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { this.data = null; }
+    this.error = '';
+    this.apply();
+  }
+  get enabled() { return !!serverUrl; }
+  emit() { this.dispatchEvent(new Event('change')); }
+
+  apply() { setForced(this.enabled && this.data?.config ? this.data.config : {}); }
+
+  async check() {
+    if (!this.enabled) { this.data = null; this.apply(); this.emit(); return; }
+    const s = session.get();
+    if (!s?.shopId) { this.emit(); return; }
+    try {
+      const ua = navigator.userAgent;
+      const platform = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : 'Khác';
+      const r = await fetch(serverUrl, {
+        method: 'POST', redirect: 'follow', cache: 'no-store', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+        body: JSON.stringify({action: 'checkin', shopId: s.shopId, shopName: s.shopName, ownerEmail: s.ownerEmail || '',
+          appVersion: APP.version, scriptVersion: s.scriptVersion || 0, month: s.month || 0, total: s.total || 0,
+          deviceId: deviceId(), deviceName: deviceName(), platform}),
+      });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Máy chủ quản lý báo lỗi');
+      this.data = {...d.license, shopId: s.shopId};
+      localStorage.setItem(KEY, JSON.stringify(this.data));
+      this.error = '';
+    } catch (e) {
+      this.error = e.message || String(e);
+    }
+    this.apply();
+    this.emit();
+  }
+
+  get lic() { return this.enabled && this.data && this.data.shopId === session.get()?.shopId ? this.data : null; }
+
+  /** Trạng thái: free | unknown | trial | active | expired | locked | pending | device | offline | script | update */
+  get state() {
+    if (!this.enabled) return 'free';
+    const s = session.get();
+    if (s && !s.shopId) return 'script';           // mã Google cũ, chưa có mã cửa hàng
+    const l = this.lic;
+    if (!l) return 'unknown';
+    if (l.minVersion && cmpVersion(APP.version, l.minVersion) < 0) return 'update';
+    if (l.status === 'locked') return 'locked';
+    if (l.status === 'pending') return 'pending';
+    if (l.deviceBlocked) return 'device';
+    if (Date.now() - l.checkedAt > (l.graceDays || 7) * 864e5) return 'offline';
+    if (l.status === 'expired' || (l.expires && Date.now() > l.expires)) return 'expired';
+    return l.status;
+  }
+  /** Chặn toàn bộ ứng dụng? */
+  get blocked() {
+    const st = this.state;
+    return ['locked', 'pending', 'device', 'update', 'script'].includes(st) || (st === 'expired' && this.lic?.expiredMode === 'lock') || st === 'offline';
+  }
+  /** Được quay video mới? */
+  get canRecord() { return !this.blocked && this.state !== 'expired'; }
+  feature(k) {
+    const l = this.lic;
+    if (!l) return DEFAULT_FEATURES[k];
+    return l.features?.[k] ?? DEFAULT_FEATURES[k];
+  }
+  get vendor() {
+    const v = this.lic?.vendor;
+    return v && Object.values(v).some(Boolean) ? v : APP.vendor;
+  }
+  get daysLeft() {
+    const l = this.lic;
+    return l?.expires ? Math.ceil((l.expires - Date.now()) / 864e5) : null;
+  }
+}
+
+export const license = new License();
+setInterval(() => { if (session.get()?.key) license.check(); }, 30 * 60000);
+window.addEventListener('online', () => { if (session.get()?.key) license.check(); });

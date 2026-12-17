@@ -4,6 +4,7 @@ import {icon, toast, promptBox} from '../ui.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
 import {settings} from '../store.js';
+import {license} from '../license.js';
 
 export function render(page, {topRight, go}) {
   topRight.innerHTML = `<span id="upMini"></span>`;
@@ -137,7 +138,9 @@ export function render(page, {topRight, go}) {
     for (const [st, el] of tiles) updateTile(st, el);
     const hint = $('#recHint', page);
     const kb = settings.get('keyboardScanner');
-    hint.innerHTML = rig.list.length > 1 && kb
+    hint.innerHTML = !license.canRecord
+      ? `<span class="pill bad">${icon('lock', 's')}${license.state === 'expired' ? 'Hết hạn · không quay được' : 'Chưa được phép quay'}</span>`
+      : rig.list.length > 1 && kb
       ? `<span class="small muted">${icon('scan', 's')} Máy quét cầm tay đang nhận cho: <b>${esc(rig.active?.cfg.name || '')}</b> (bấm vào bàn để đổi)</span>`
       : '';
     upMini();

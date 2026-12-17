@@ -8,7 +8,7 @@
  * KHÔNG CẦN SỬA GÌ TRONG FILE NÀY. Làm theo hướng dẫn cài đặt trong ứng dụng.
  */
 
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 const FOLDER_NAME = 'QuayQuanLyDon';
 const SHEET_TITLE = 'Quay & Quản lý đơn - Dữ liệu';
 const COLS = ['File ID', 'Bắt đầu', 'Kết thúc', 'Mã đơn', 'Mã khác', 'Loại', 'Bàn', 'Thiết bị',
@@ -178,11 +178,36 @@ function setupShop_(req) {
     rootFolder_();
     sheet_();
     try { ensureTrigger_(); } catch (e) { /* chưa có quyền tạo lịch, bỏ qua */ }
-    return shopInfo_();
+    shopId_();
+    return login_();
   });
 }
 
-function login_() { return shopInfo_(); }
+function shopId_() {
+  const p = props_();
+  let id = p.getProperty('shopId');
+  if (!id) { id = Utilities.getUuid(); p.setProperty('shopId', id); }
+  return id;
+}
+
+/** Đăng nhập: thông tin cửa hàng + số liệu ngắn để báo bản quyền */
+function login_() {
+  const info = shopInfo_();
+  info.shopId = shopId_();
+  try { info.ownerEmail = Session.getEffectiveUser().getEmail(); } catch (e) { info.ownerEmail = ''; }
+  const sh = sheet_();
+  const last = sh.getLastRow();
+  info.total = Math.max(0, last - 1);
+  info.month = 0;
+  if (last >= 2) {
+    const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+    const start = Math.max(2, last - 5000);
+    sh.getRange(start, C.start + 1, last - start + 1, 1).getValues().forEach(function (r) {
+      if (r[0] instanceof Date && r[0].getTime() >= m0.getTime()) info.month++;
+    });
+  }
+  return info;
+}
 
 function settings_(req) {
   const p = props_();

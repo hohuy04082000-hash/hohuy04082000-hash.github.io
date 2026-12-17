@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '2.0.0',
+  version: '2.1.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -44,10 +44,15 @@ const DEF = {
   stations: null,        // [{id, name, enabled, source:{kind:'device'|'ip', ...}}]
 };
 
+// cấu hình do nhà cung cấp đặt từ xa (ghi đè cài đặt trên thiết bị)
+let forced = {};
+export function setForced(c) { forced = c && typeof c === 'object' ? c : {}; }
+export const isForced = k => k in forced;
+
 export const settings = {
-  get(k) { const all = read('settings', {}); return k in all ? all[k] : DEF[k]; },
+  get(k) { if (k in forced) return forced[k]; const all = read('settings', {}); return k in all ? all[k] : DEF[k]; },
   set(k, v) { const all = read('settings', {}); all[k] = v; write('settings', all); },
-  all() { return {...DEF, ...read('settings', {})}; },
+  all() { return {...DEF, ...read('settings', {}), ...forced}; },
 };
 
 export function deviceName() {
@@ -59,6 +64,12 @@ export function deviceName() {
     settings.set('deviceName', n);
   }
   return n;
+}
+
+export function deviceId() {
+  let id = localStorage.getItem(K + 'device_id');
+  if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : uid() + uid() + uid()); localStorage.setItem(K + 'device_id', id); }
+  return id;
 }
 
 export function stations() {

@@ -4,6 +4,7 @@ import {stations as loadStations, settings} from './store.js';
 import {initScanner} from './scanner.js';
 import {makeTicker, beep} from './util.js';
 import {toast} from './ui.js';
+import {license} from './license.js';
 
 class Rig extends EventTarget {
   constructor() {
@@ -20,7 +21,9 @@ class Rig extends EventTarget {
   emit() { this.dispatchEvent(new Event('change')); }
 
   reload() {
-    const cfgs = loadStations().filter(c => c.enabled !== false);
+    const cfgs = loadStations().filter(c => c.enabled !== false)
+      .filter(c => license.feature('ipCamera') || c.source?.kind !== 'ip')
+      .slice(0, Math.max(1, +license.feature('maxStations') || 1));
     const keep = [];
     for (const cfg of cfgs) {
       let st = this.list.find(s => s.cfg.id === cfg.id);
@@ -44,7 +47,13 @@ class Rig extends EventTarget {
   get running() { return this.list.some(s => s.state === 'ready' || s.state === 'recording'); }
   get recordingCount() { return this.list.filter(s => s.state === 'recording').length; }
 
+  allowed() {
+    if (license.canRecord) return true;
+    toast(license.state === 'expired' ? 'Đã hết hạn sử dụng — không quay được đơn mới. Liên hệ nhà cung cấp để gia hạn.' : 'Chưa được phép quay trên thiết bị này.', 'bad', 5000);
+    return false;
+  }
   async startAll() {
+    if (!this.allowed()) return;
     await initScanner().catch(e => toast(e.message, 'bad'));
     // mở lần lượt để trình duyệt hỏi quyền camera một lần
     for (const s of this.list) await s.start();
@@ -52,6 +61,7 @@ class Rig extends EventTarget {
     this.keepAwake();
   }
   async startOne(st) {
+    if (!this.allowed()) return;
     await initScanner().catch(() => {});
     await st.start();
     this.ensureLoop();

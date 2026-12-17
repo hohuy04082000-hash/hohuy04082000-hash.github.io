@@ -5,6 +5,7 @@ import {APP, session, settings} from './store.js';
 import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
+import {license, loadAppConfig} from './license.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
 import * as ordersPage from './pages/orders.js';
@@ -48,13 +49,85 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
+      <div id="licBar"></div>
       <main class="content" id="page"></main>
     </div>
     <nav class="bottom-nav">${nav}</nav>
   </div>`;
   window.addEventListener('scroll', () => $('#top')?.classList.toggle('scrolled', scrollY > 4), {passive: true});
   renderStatus();
+  renderLicense();
 }
+
+// ---------------------------------------------------------------- bản quyền: thanh thông báo + màn hình khóa
+export function vendorButtons(v = license.vendor) {
+  return [v.phone && `<a class="btn" href="tel:${esc(v.phone)}">${icon('phone')}${esc(v.phone)}</a>`,
+    v.zalo && `<a class="btn" href="https://zalo.me/${esc(v.zalo)}" target="_blank" rel="noopener">Zalo</a>`,
+    v.email && `<a class="btn" href="mailto:${esc(v.email)}">Email</a>`,
+    v.web && `<a class="btn" href="${esc(v.web)}" target="_blank" rel="noopener">${icon('external')}Website</a>`].filter(Boolean).join('');
+}
+
+function renderLicense() {
+  const st = license.state, l = license.lic, s = session.get();
+  // màn hình khóa
+  let lock = document.getElementById('licLock');
+  if (license.blocked && s?.key) {
+    if (rig.running) rig.stopAll();
+    const days = l?.graceDays || 7;
+    const T = {
+      locked: ['lock', 'Cửa hàng đang bị tạm khóa', 'Vui lòng liên hệ nhà cung cấp để được hỗ trợ.'],
+      pending: ['clock', 'Đang chờ kích hoạt', `Cửa hàng của bạn đã được ghi nhận và đang chờ nhà cung cấp kích hoạt. Mã cửa hàng: <b class="mono">${esc((s.shopId || '').slice(0, 8).toUpperCase())}</b>`],
+      device: ['phone', 'Đã đủ số thiết bị của gói', `Gói hiện tại cho phép tối đa ${esc(l?.features?.maxDevices)} thiết bị. Hãy liên hệ nhà cung cấp để nâng gói hoặc gỡ thiết bị cũ.`],
+      update: ['refresh', 'Cần cập nhật ứng dụng', 'Đã có phiên bản mới bắt buộc. Bấm Cập nhật để tiếp tục sử dụng.'],
+      script: ['drive', 'Chủ cửa hàng cần cập nhật mã Google', 'Mã Google của cửa hàng đã cũ. Chủ cửa hàng mở Apps Script, dán mã mới và triển khai phiên bản mới (xem hướng dẫn bên dưới).'],
+      expired: ['alert', 'Đã hết hạn sử dụng', 'Liên hệ nhà cung cấp để gia hạn. Video đã lưu vẫn còn nguyên trong Google Drive của bạn.'],
+      offline: ['wifi-off', 'Không kiểm tra được bản quyền', `Thiết bị chưa kết nối được máy chủ bản quyền quá ${days} ngày. Hãy kiểm tra mạng rồi bấm Kiểm tra lại.`],
+    }[st] || ['alert', 'Không dùng được', ''];
+    if (!lock) { lock = document.createElement('div'); lock.id = 'licLock'; lock.className = 'overlay'; lock.style.zIndex = 150; document.body.appendChild(lock); }
+    lock.innerHTML = `<div class="dialog mid"><div class="dialog-body" style="padding:28px">
+      <div class="empty" style="padding:8px 0 16px">${icon(T[0], 'xl')}<h2 class="mt-s">${T[1]}</h2><p class="mt-s">${T[2]}</p>
+      ${l?.message ? `<div class="alert warn" style="text-align:left">${icon('info')}<div>${esc(l.message)}</div></div>` : ''}</div>
+      ${st === 'script' ? `<ol class="steps small"><li><div>Bấm <b>Sao chép mã mới</b>.</div></li><li><div>Mở <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → dự án của cửa hàng → xóa hết mã cũ, dán mã mới, Lưu.</div></li><li><div><b>Triển khai → Quản lý các bản triển khai</b> → ✏️ → Phiên bản: <b>Phiên bản mới</b> → Triển khai.</div></li><li><div>Quay lại đây bấm <b>Kiểm tra lại</b>.</div></li></ol>` : ''}
+      <div class="row" style="justify-content:center">
+        ${st === 'update' ? `<button class="btn pri lg" data-upd>${icon('refresh')}Cập nhật</button>` : `<button class="btn pri" data-retry>${icon('refresh')}Kiểm tra lại</button>`}
+        ${st === 'script' ? `<button class="btn" data-code>${icon('copy')}Sao chép mã mới</button>` : ''}
+        ${vendorButtons()}
+      </div>
+      <div class="center mt"><button class="btn ghost sm" data-out>${icon('logout', 's')}Đăng xuất</button></div></div></div>`;
+    lock.querySelector('[data-retry]')?.addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; await refreshShop(); await license.check(); b.disabled = false; if (license.blocked) toast('Vẫn chưa dùng được', 'warn'); });
+    lock.querySelector('[data-upd]')?.addEventListener('click', async () => {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      await reg?.update().catch(() => {});
+      if (reg?.waiting) reg.waiting.postMessage('skip'); else location.reload();
+    });
+    lock.querySelector('[data-code]')?.addEventListener('click', async () => {
+      const code = await (await fetch('Code.gs.txt', {cache: 'no-store'})).text();
+      await navigator.clipboard.writeText(code).then(() => toast('Đã sao chép mã mới'), () => window.open('Code.gs.txt', '_blank'));
+    });
+    lock.querySelector('[data-out]').onclick = () => logout();
+  } else if (lock) lock.remove();
+  // thanh thông báo
+  const bar = document.getElementById('licBar');
+  if (!bar) return;
+  const msgs = [];
+  const dl = license.daysLeft;
+  if (st === 'trial') msgs.push(['info', `Đang dùng thử${dl != null ? ` · còn <b>${Math.max(0, dl)} ngày</b>` : ''}. Liên hệ nhà cung cấp để mua bản quyền.`]);
+  if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>. Liên hệ nhà cung cấp để gia hạn.']);
+  if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.`]);
+  if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
+  if (l?.latestScriptVersion && s?.scriptVersion && s.scriptVersion < l.latestScriptVersion) msgs.push(['info', 'Có bản cập nhật mã Google cho cửa hàng. Chủ cửa hàng vào <a href="#/cai-dat?tab=cuahang">Cài đặt → Cửa hàng</a> để cập nhật.']);
+  bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
+}
+const licSigOf = () => JSON.stringify([license.state, license.lic?.features, license.lic?.config]);
+let licSig = licSigOf();
+license.addEventListener('change', () => {
+  renderLicense();
+  const sig = licSigOf();
+  if (sig === licSig) return;
+  licSig = sig;
+  rig.reload();
+  if (document.getElementById('page')) route();
+});
 
 function renderStatus() {
   const n = uploader.count;
@@ -96,6 +169,7 @@ window.addEventListener('hashchange', route);
 export function onLoggedIn() {
   root.innerHTML = '';
   uploader.kick();
+  refreshShop().then(() => license.check());
   if (!location.hash || location.hash === '#/') location.hash = '#/quay'; // hashchange -> route()
   else route();
 }
@@ -111,7 +185,8 @@ export async function logout(msg) {
 async function refreshShop() {
   try {
     const d = await call('login', {}, {timeout: 30000});
-    session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths});
+    session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
+      shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0});
   } catch (e) {
     if (e.auth) logout('Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
   }
@@ -149,8 +224,9 @@ function watchUpdates() {
 }
 
 // ---------------------------------------------------------------- khởi động
-function boot() {
+async function boot() {
   applyTheme();
+  await loadAppConfig();
   watchUpdates();
   const p = new URLSearchParams(location.search);
   const invite = p.get('s');
@@ -158,7 +234,6 @@ function boot() {
   const s = session.get();
   if (s?.key && (!invite || invite === s.url)) {
     onLoggedIn();
-    refreshShop();
   } else {
     authPage.render(root, {onDone: onLoggedIn, invite});
   }

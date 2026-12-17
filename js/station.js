@@ -1,4 +1,5 @@
 // Một "bàn quay": nguồn camera -> vẽ khung hình + chữ -> đọc mã -> ghi video từng đơn
+import {license} from './license.js';
 import {settings, recentCodes, deviceName, session} from './store.js';
 import {decode} from './scanner.js';
 import {uploader} from './uploader.js';
@@ -134,7 +135,7 @@ export class Station extends EventTarget {
     const s = settings.all();
     this.src = this.cfg.source.kind === 'ip' ? new IpSource(this.cfg.source, s.helperUrl) : new DeviceSource(this.cfg.source);
     try {
-      await this.src.open({quality: s.quality, fps: s.fps, audio: s.audio && this.cfg.source.kind !== 'ip'});
+      await this.src.open({quality: s.quality, fps: s.fps, audio: s.audio && license.feature('audio') && this.cfg.source.kind !== 'ip'});
       this.fps = s.fps;
       this.stream = this.canvas.captureStream ? this.canvas.captureStream(this.fps) : null;
       this.setState('ready');

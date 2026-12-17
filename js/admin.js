@@ -1,0 +1,595 @@
+// Bảng quản trị của nhà cung cấp: quản lý cửa hàng, gói, tính năng, cấu hình từ xa
+import {$, $$, esc, fmtNum, fmtDate, fmtDateTime, relDay, copyText, debounce} from './util.js';
+import {icon, toast, dialog, confirmBox, promptBox, setBusy} from './ui.js';
+import {call, sha256} from './api.js';
+import {APP} from './store.js';
+
+const root = document.getElementById('app');
+const LOGO = `<img class="brand-logo" src="img/icon-192.png" alt="">`;
+const AK = 'qd_admin';
+const adm = {
+  get() { try { return JSON.parse(localStorage.getItem(AK) || '{}'); } catch { return {}; } },
+  set(v) { localStorage.setItem(AK, JSON.stringify(v)); },
+  patch(p) { this.set({...this.get(), ...p}); },
+};
+const adminKey = pw => sha256('quaydon-admin:v1:' + pw);
+
+let defaultUrl = '';
+let FEATURES = {};
+let CFG = null; // cấu hình chung đang tải
+
+async function api(action, body = {}, opt = {}) {
+  const a = adm.get();
+  try {
+    return await call(action, body, {url: opt.url || a.url, key: opt.key ?? a.key, timeout: 60000});
+  } catch (e) {
+    if (e.auth && a.key && !opt.key) { adm.patch({key: ''}); toast(e.message, 'bad', 5000); boot(); }
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------- nhãn
+const STATUS = {
+  trial: ['Dùng thử', 'warn'], active: ['Đang dùng', 'ok'], expired: ['Hết hạn', 'bad'],
+  locked: ['Bị khóa', 'bad'], pending: ['Chờ duyệt', 'blue'],
+};
+const pill = st => { const [t, k] = STATUS[st] || [st, '']; return `<span class="pill ${k}">${t}</span>`; };
+const money = n => (+n || 0).toLocaleString('vi-VN') + ' đ';
+const daysTxt = d => d == null ? 'Không thời hạn' : d < 0 ? `Quá hạn ${-d} ngày` : d === 0 ? 'Hết hạn hôm nay' : `Còn ${d} ngày`;
+const seenTxt = ms => !ms ? 'Chưa từng' : Date.now() - ms < 15 * 60000 ? 'Vừa xong' : Date.now() - ms < 864e5 ? `${Math.round((Date.now() - ms) / 36e5) || 1} giờ trước` : relDay(ms);
+const dateInput = ms => { if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const card = (title, body, extra = '') => `<div class="card mb"><div class="card-head"><h3 class="grow">${title}</h3>${extra}</div><div class="card-body">${body}</div></div>`;
+
+// Các cài đặt của ứng dụng cửa hàng mà nhà cung cấp có thể ép từ xa
+const SETTING_KEYS = {
+  quality: {label: 'Độ phân giải video', opts: [['480', '480p'], ['720', '720p'], ['1080', '1080p']]},
+  fps: {label: 'Khung hình / giây', opts: [[15, '15'], [24, '24'], [30, '30']], num: true},
+  maxMin: {label: 'Tự kết thúc đơn sau (phút)', opts: [[5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30'], [60, '60']], num: true},
+  overlay: {label: 'In mã đơn, bàn, giờ lên video', bool: true},
+  overlayShop: {label: 'In tên cửa hàng lên video', bool: true},
+  audio: {label: 'Ghi âm thanh', bool: true},
+  beep: {label: 'Âm báo', bool: true},
+  vibrate: {label: 'Rung khi nhận mã', bool: true},
+  ignoreProduct: {label: 'Bỏ qua mã vạch sản phẩm', bool: true},
+  keyboardScanner: {label: 'Nhận máy quét cầm tay', bool: true},
+  confirmHits: {label: 'Số lần đọc mã liên tiếp', opts: [[1, '1'], [2, '2'], [3, '3']], num: true},
+  minLen: {label: 'Độ dài mã tối thiểu', opts: [[4, '4'], [6, '6'], [8, '8'], [10, '10']], num: true},
+  recentMin: {label: 'Bỏ qua tem đơn vừa đóng (phút)', opts: [[2, '2'], [5, '5'], [10, '10'], [30, '30'], [60, '60']], num: true},
+  aliasSec: {label: 'Gộp mã cùng tem (giây đầu)', opts: [[3, '3'], [6, '6'], [10, '10']], num: true},
+};
+
+/** Bộ chỉnh "cấu hình ép buộc": mỗi dòng chọn Không ép / giá trị */
+function configEditor(cfg = {}) {
+  return `<div class="cfg-ed">${Object.entries(SETTING_KEYS).map(([k, d]) => {
+    const has = k in cfg;
+    const opts = d.bool ? [['true', 'Bật'], ['false', 'Tắt']] : d.opts;
+    return `<div class="cfg-row"><span class="grow small">${d.label}</span>
+      <select class="input sm" data-cfg="${k}"><option value="">Thiết bị tự chọn</option>${opts.map(([v, t]) => `<option value="${v}" ${has && String(cfg[k]) === String(v) ? 'selected' : ''}>${d.bool ? '' : 'Ép: '}${t}</option>`).join('')}</select></div>`;
+  }).join('')}</div>`;
+}
+function readConfigEditor(el) {
+  const out = {};
+  $$('[data-cfg]', el).forEach(s => {
+    if (s.value === '') return;
+    const d = SETTING_KEYS[s.dataset.cfg];
+    out[s.dataset.cfg] = d.bool ? s.value === 'true' : d.num ? Number(s.value) : s.value;
+  });
+  return out;
+}
+
+/** Bộ chỉnh tính năng. base = giá trị của gói; override = ghi đè riêng (null: theo gói) */
+function featureEditor(values = {}, {base = null} = {}) {
+  return `<div class="cfg-ed">${Object.entries(FEATURES).map(([k, f]) => {
+    const v = values[k];
+    if (f.type === 'bool') {
+      const bv = base ? (base[k] ? 'Bật' : 'Tắt') : '';
+      return `<div class="cfg-row"><span class="grow small">${esc(f.label)}</span><select class="input sm" data-feat="${k}">
+        ${base ? `<option value="" ${v == null ? 'selected' : ''}>Theo gói (${bv})</option>` : ''}
+        <option value="true" ${v === true ? 'selected' : ''}>Bật</option><option value="false" ${v === false ? 'selected' : ''}>Tắt</option></select></div>`;
+    }
+    return `<div class="cfg-row"><span class="grow small">${esc(f.label)}</span><input class="input sm" style="width:130px" type="number" min="0" max="999" data-feat="${k}" value="${v ?? ''}" placeholder="${base ? `Theo gói (${base[k] ?? '—'})` : ''}"></div>`;
+  }).join('')}</div>`;
+}
+function readFeatureEditor(el) {
+  const out = {};
+  $$('[data-feat]', el).forEach(i => {
+    if (i.value === '') return;
+    out[i.dataset.feat] = FEATURES[i.dataset.feat].type === 'bool' ? i.value === 'true' : Number(i.value);
+  });
+  return out;
+}
+
+// ================================================================ đăng nhập / cài đặt máy chủ
+function authScreen(msg) {
+  const a = adm.get();
+  root.innerHTML = `<div class="auth">
+    <section class="auth-hero">
+      <div class="brand" style="padding:0">${LOGO}<div><div class="brand-name">Quay & Quản lý đơn</div><div class="brand-sub" style="color:#bfdbfe">Bảng quản trị nhà cung cấp</div></div></div>
+      <h1>Quản lý mọi cửa hàng dùng ứng dụng của bạn.</h1>
+      <p>Kích hoạt, gia hạn, khóa tài khoản. Cấp tính năng theo gói. Đổi cấu hình và gửi thông báo tới ứng dụng của khách từ xa.</p>
+      <ul class="feat">
+        <li>${icon('store')}<div><b>Danh sách cửa hàng</b><br><span style="opacity:.85">Tự ghi nhận khi khách cài đặt, xem thiết bị và số đơn</span></div></li>
+        <li>${icon('shield')}<div><b>Bản quyền & gói</b><br><span style="opacity:.85">Dùng thử, gia hạn, khóa, giới hạn số bàn và thiết bị</span></div></li>
+        <li>${icon('sliders')}<div><b>Cấu hình từ xa</b><br><span style="opacity:.85">Ép cài đặt, thông báo, bắt buộc cập nhật phiên bản</span></div></li>
+      </ul>
+    </section>
+    <section class="auth-form"><div class="auth-box" id="box"></div></section></div>`;
+  const box = $('#box');
+  box.innerHTML = `
+    ${msg ? `<div class="alert warn mb">${icon('alert')}<div>${esc(msg)}</div></div>` : ''}
+    <h1>Máy chủ quản lý</h1>
+    <p class="muted mt-s">Máy chủ quản lý là một Google Apps Script chạy trong tài khoản Google <b>của bạn</b> (nhà cung cấp), lưu danh sách cửa hàng trong Google Sheet.</p>
+    <form class="form mt" id="f">
+      <div class="field"><label>URL máy chủ quản lý</label><input class="input" id="url" value="${esc(a.url || defaultUrl)}" placeholder="https://script.google.com/macros/s/…/exec" required autocomplete="off"></div>
+      <button class="btn pri lg block" id="go">Tiếp tục</button>
+    </form>
+    <details class="mt"><summary class="small" style="cursor:pointer;font-weight:600">Chưa có máy chủ? Cách tạo (làm một lần, khoảng 3 phút)</summary>
+      <ol class="steps mt small">
+        <li><div>Mở <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Google Apps Script</a> bằng tài khoản Google của bạn.</div></li>
+        <li><div>Xóa hết nội dung có sẵn, dán mã máy chủ, bấm Lưu.<div class="mt-s"><button type="button" class="btn sm" id="copySrv">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></li>
+        <li><div><b>Triển khai → Tùy chọn triển khai mới → Ứng dụng web</b>. Thực thi dưới dạng: <b>Tôi</b>. Quyền truy cập: <b>Bất kỳ ai</b>. Cấp quyền khi được hỏi.</div></li>
+        <li><div>Dán <b>URL ứng dụng web</b> vào ô trên. Để ứng dụng của khách tự báo về máy chủ này, URL cũng phải được đặt trong tệp <code>config.json</code> của ứng dụng.</div></li>
+      </ol></details>`;
+  $('#copySrv').onclick = async () => {
+    const code = await (await fetch('Server.gs.txt', {cache: 'no-store'})).text();
+    await copyText(code); toast('Đã sao chép mã máy chủ');
+  };
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const url = $('#url').value.trim();
+    const btn = $('#go');
+    setBusy(btn, true);
+    try {
+      const info = await call('adminInfo', {}, {url, key: ''});
+      adm.set({url});
+      passwordStep(box, url, info.initialized);
+    } catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
+  };
+}
+
+function passwordStep(box, url, initialized) {
+  box.innerHTML = `
+    <button class="btn ghost sm" data-back style="margin-left:-10px">${icon('chevron', 's')} Quay lại</button>
+    <h1 class="mt-s">${initialized ? 'Đăng nhập quản trị' : 'Tạo mật khẩu quản trị'}</h1>
+    <p class="muted mt-s">${initialized ? 'Nhập mật khẩu quản trị của máy chủ.' : 'Máy chủ mới. Đặt mật khẩu quản trị (tối thiểu 8 ký tự). Chỉ bạn biết mật khẩu này.'}</p>
+    <form class="form mt" id="f">
+      <div class="field"><label>Mật khẩu</label><input class="input" type="password" id="p1" required minlength="${initialized ? 1 : 8}" autocomplete="${initialized ? 'current-password' : 'new-password'}" autofocus></div>
+      ${initialized ? '' : '<div class="field"><label>Nhập lại</label><input class="input" type="password" id="p2" required autocomplete="new-password"></div>'}
+      <button class="btn pri lg block" id="go">${initialized ? 'Đăng nhập' : 'Tạo và đăng nhập'}</button>
+    </form>`;
+  $('[data-back]', box).onclick = () => authScreen();
+  setTimeout(() => $('#p1')?.focus(), 50);
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const p1 = $('#p1').value;
+    if (!initialized) {
+      if (p1.length < 8) return toast('Mật khẩu tối thiểu 8 ký tự', 'bad');
+      if (p1 !== $('#p2').value) return toast('Hai mật khẩu không giống nhau', 'bad');
+    }
+    const btn = $('#go');
+    setBusy(btn, true);
+    try {
+      const key = await adminKey(p1);
+      const d = await call(initialized ? 'adminLogin' : 'adminSetup', {key}, {url, key});
+      adm.set({url, key, sheetUrl: d.sheetUrl});
+      FEATURES = d.features || {};
+      shell();
+    } catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
+  };
+}
+
+// ================================================================ khung
+const ROUTES = {
+  'tong-quan': {title: 'Tổng quan', icon: 'chart', render: pOverview},
+  'cua-hang': {title: 'Cửa hàng', icon: 'store', render: pShops},
+  'goi': {title: 'Gói & tính năng', icon: 'package', render: pPlans},
+  'cau-hinh': {title: 'Cấu hình chung', icon: 'sliders', render: pConfig},
+  'nhat-ky': {title: 'Nhật ký', icon: 'file', render: pLogs},
+  'tai-khoan': {title: 'Tài khoản', icon: 'user', render: pAccount},
+};
+
+function shell() {
+  const nav = Object.entries(ROUTES).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span></a>`).join('');
+  const navM = Object.entries(ROUTES).filter(([k]) => k !== 'nhat-ky').map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
+  root.innerHTML = `<div class="app">
+    <aside class="side">
+      <div class="brand">${LOGO}<div><div class="brand-name">Quản trị</div><div class="brand-sub">Nhà cung cấp · ${esc(APP.short)}</div></div></div>
+      <nav class="menu">${nav}</nav>
+      <div class="side-foot"><div class="shop-chip"><div class="avatar">${icon('shield', 's')}</div>
+        <div class="grow"><div class="ellipsis" style="font-weight:650">Nhà cung cấp</div><div class="xs faint ellipsis">Máy chủ quản lý</div></div></div></div>
+    </aside>
+    <div class="main">
+      <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
+      <main class="content" id="page"></main>
+    </div>
+    <nav class="bottom-nav">${navM}</nav>
+  </div>`;
+  window.addEventListener('scroll', () => $('#top')?.classList.toggle('scrolled', scrollY > 4), {passive: true});
+  route();
+}
+
+async function route() {
+  if (!$('#page')) return;
+  const key = (location.hash.match(/^#\/([\w-]+)/) || [])[1];
+  if (!ROUTES[key]) { location.replace('#/tong-quan'); return; }
+  const r = ROUTES[key];
+  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === key));
+  $('#pageTitle').textContent = r.title;
+  document.title = `${r.title} · Quản trị`;
+  $('#topRight').innerHTML = '';
+  const page = $('#page');
+  page.innerHTML = '';
+  scrollTo(0, 0);
+  try { await r.render(page, $('#topRight')); }
+  catch (e) { if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
+}
+window.addEventListener('hashchange', route);
+
+const refreshBtn = (top, fn) => {
+  top.innerHTML = `<button class="btn icon" id="refresh" title="Làm mới">${icon('refresh')}</button>`;
+  $('#refresh').onclick = e => fn(e.currentTarget);
+};
+const skeleton = n => `<div class="grid grid-4 mb">${'<div class="card kpi"><div class="skel" style="height:14px;width:60%"></div><div class="skel mt" style="height:30px;width:40%"></div></div>'.repeat(4)}</div>` + `<div class="card"><div class="card-body">${'<div class="skel mb" style="height:16px"></div>'.repeat(n || 6)}</div></div>`;
+
+// ================================================================ tổng quan
+async function pOverview(page, top) {
+  refreshBtn(top, btn => load(btn));
+  page.innerHTML = skeleton();
+  async function load(btn) {
+    setBusy(btn, true);
+    try {
+      const o = await api('overview');
+      if (!page.isConnected) return;
+      const kpi = (ic, label, val, sub, href) => `<a class="card kpi" ${href ? `href="${href}"` : ''} style="text-decoration:none;color:inherit"><div class="label small muted">${icon(ic, 's')}${label}</div><div class="val">${val}</div><div class="sub">${sub}</div></a>`;
+      page.innerHTML = `
+        ${o.pending ? `<div class="alert mb">${icon('clock')}<div class="grow"><b>${o.pending} cửa hàng đang chờ duyệt.</b> <a href="#/cua-hang?st=pending">Xem và kích hoạt</a></div></div>` : ''}
+        ${o.outdatedScript ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">${o.outdatedScript} cửa hàng đang dùng mã Google cũ. Ứng dụng của họ sẽ hiện hướng dẫn cập nhật.</div></div>` : ''}
+        <div class="grid grid-4 mb">
+          ${kpi('store', 'Tổng cửa hàng', fmtNum(o.total), `+${o.newThisMonth} trong tháng này`, '#/cua-hang')}
+          ${kpi('shield', 'Đang dùng (trả phí)', fmtNum(o.active), `${o.trial} đang dùng thử`, '#/cua-hang?st=active')}
+          ${kpi('alert', 'Hết hạn / bị khóa', fmtNum((o.expired || 0) + (o.locked || 0)), `${o.expiring.length} sắp hết hạn trong 7 ngày`, '#/cua-hang?st=expired')}
+          ${kpi('wifi', 'Hoạt động 24 giờ', fmtNum(o.online24h), `${fmtNum(o.devices)} thiết bị · ${fmtNum(o.ordersMonth)} đơn tháng này`)}
+        </div>
+        <div class="grid grid-11">
+          ${card('Sắp hết hạn', o.expiring.length ? miniList(o.expiring, s => `<span class="pill ${s.daysLeft <= 2 ? 'bad' : 'warn'}">${daysTxt(s.daysLeft)}</span>`) : '<p class="small muted">Không có cửa hàng nào sắp hết hạn.</p>')}
+          ${card('Mới đăng ký', o.newest.length ? miniList(o.newest, s => `${pill(s.effStatus)}<div class="xs faint mt-s">${relDay(s.created)}</div>`) : '<p class="small muted">Chưa có cửa hàng nào. Khi khách cài đặt ứng dụng, cửa hàng sẽ tự xuất hiện ở đây.</p>')}
+        </div>`;
+      $$('[data-shop]', page).forEach(el => el.onclick = () => openShop(el.dataset.shop, () => load()));
+    } catch (e) { if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
+    finally { setBusy(btn, false); }
+  }
+  await load();
+}
+const miniList = (list, right) => `<div class="list">${list.map(s => `
+  <div class="list-item" data-shop="${esc(s.id)}" style="cursor:pointer"><div class="avatar">${esc(initialsOf(s.name))}</div>
+    <div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(s.name || 'Chưa đặt tên')}</b><div class="xs faint ellipsis">${esc(s.email || s.id)}</div></div>
+    <div style="text-align:right">${right(s)}</div></div>`).join('')}</div>`;
+const initialsOf = n => String(n || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase();
+
+// ================================================================ cửa hàng
+async function pShops(page, top) {
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  let st = params.get('st') || '', q = '', shops = [];
+  refreshBtn(top, btn => load(btn));
+  const FILTERS = [['', 'Tất cả'], ['trial', 'Dùng thử'], ['active', 'Đang dùng'], ['expired', 'Hết hạn'], ['locked', 'Bị khóa'], ['pending', 'Chờ duyệt']];
+  page.innerHTML = `
+    <div class="toolbar"><div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm tên, email, mã cửa hàng, ghi chú…" autocomplete="off"></div></div>
+    <div class="tabs mb" id="ft">${FILTERS.map(([k, t]) => `<button data-st="${k}">${t} <span class="xs faint" data-n="${k}"></span></button>`).join('')}</div>
+    <div id="res"></div>`;
+  $('#res').innerHTML = `<div class="card"><div class="card-body">${'<div class="skel mb" style="height:18px"></div>'.repeat(8)}</div></div>`;
+  $('#q').oninput = debounce(e => { q = e.target.value.trim().toLowerCase(); draw(); }, 150);
+  $$('#ft [data-st]').forEach(b => b.onclick = () => { st = b.dataset.st; draw(); });
+
+  function draw() {
+    $$('#ft [data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === st));
+    FILTERS.forEach(([k]) => { const el = $(`[data-n="${k}"]`); if (el) el.textContent = k ? shops.filter(s => s.effStatus === k).length : shops.length; });
+    const list = shops.filter(s => (!st || s.effStatus === st) &&
+      (!q || [s.name, s.email, s.id, s.note, s.contact].join(' ').toLowerCase().includes(q)));
+    const res = $('#res');
+    if (!res) return;
+    if (!list.length) { res.innerHTML = `<div class="card empty">${icon('store', 'xl')}<h3>${shops.length ? 'Không có cửa hàng phù hợp' : 'Chưa có cửa hàng nào'}</h3><p>${shops.length ? 'Thử bỏ bộ lọc hoặc từ khóa.' : 'Cửa hàng tự xuất hiện khi khách cài đặt và mở ứng dụng.'}</p></div>`; return; }
+    res.innerHTML = `<div class="card adm-table shop-table"><table class="table"><thead><tr>
+      <th>Cửa hàng</th><th>Gói</th><th>Trạng thái</th><th>Hạn dùng</th><th class="num">Thiết bị</th><th class="num">Đơn tháng</th><th>Hoạt động</th></tr></thead><tbody>
+      ${list.map(s => `<tr data-shop="${esc(s.id)}">
+        <td><div class="row nowrap" style="gap:10px"><div class="avatar">${esc(initialsOf(s.name))}</div><div style="min-width:0"><b>${esc(s.name || 'Chưa đặt tên')}</b><div class="xs faint">${esc(s.email || s.id.slice(0, 8))}</div></div></div></td>
+        <td>${esc(s.planName || s.plan)}</td><td>${pill(s.effStatus)}</td>
+        <td><div class="small">${s.expires ? fmtDate(s.expires) : '—'}</div><div class="xs ${s.daysLeft != null && s.daysLeft <= 7 ? '' : 'faint'}" style="${s.daysLeft != null && s.daysLeft <= 7 ? 'color:var(--bad)' : ''}">${daysTxt(s.daysLeft)}</div></td>
+        <td class="num">${s.devices}</td><td class="num">${fmtNum(s.month)}</td><td class="small muted">${seenTxt(s.seen)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+    $$('[data-shop]', res).forEach(tr => tr.onclick = () => openShop(tr.dataset.shop, () => load()));
+  }
+  async function load(btn) {
+    setBusy(btn, true);
+    try { shops = (await api('shops')).shops; draw(); }
+    catch (e) { $('#res').innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
+    finally { setBusy(btn, false); }
+  }
+  draw();
+  await load();
+}
+
+async function ensureConfig() {
+  if (!CFG) { const d = await api('configGet'); CFG = d.config; FEATURES = d.features || FEATURES; }
+  return CFG;
+}
+
+async function openShop(id, onChange) {
+  const d = dialog({title: 'Cửa hàng', size: 'wide', body: `<div class="center" style="padding:40px"><span class="spin"></span></div>`});
+  let data;
+  try { await ensureConfig(); data = await api('shopGet', {shopId: id}); }
+  catch (e) { d.body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  const changed = () => onChange?.();
+
+  function draw() {
+    const s = data.shop, L = s.license, devs = data.devices;
+    const plan = CFG.plans[s.plan] || {features: {}};
+    d.el.querySelector('.dialog-head h2').innerHTML = `${esc(s.name || 'Chưa đặt tên')} ${pill(L.status)}`;
+    d.body.innerHTML = `<div class="grid grid-2 adm-detail">
+      <div>
+        ${card('Bản quyền', `
+          <div class="form">
+            <div class="grid grid-2">
+              <div class="field"><label>Gói</label><select class="input" id="plan">${Object.entries(CFG.plans).map(([k, p]) => `<option value="${esc(k)}" ${k === s.plan ? 'selected' : ''}>${esc(p.name)} · ${money(p.price)}</option>`).join('')}</select></div>
+              <div class="field"><label>Trạng thái</label><select class="input" id="status">
+                ${[['trial', 'Dùng thử'], ['active', 'Đang dùng'], ['locked', 'Khóa'], ['pending', 'Chờ duyệt']].map(([k, t]) => `<option value="${k}" ${k === s.status ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+            </div>
+            <div class="field"><label>Hạn dùng</label><div class="row nowrap"><input class="input" type="date" id="expires" value="${dateInput(s.expires)}"><button class="btn sm" id="noExp" title="Không thời hạn">∞</button></div>
+              <div class="hint">${daysTxt(L.daysLeft)}. Để trống = không thời hạn.</div></div>
+            <div class="row">${[30, 90, 180, 365].map(n => `<button class="btn sm" data-ext="${n}">${icon('plus', 's')}${n === 365 ? '1 năm' : n + ' ngày'}</button>`).join('')}</div>
+            <div class="hint">Gia hạn cộng thêm từ hạn hiện tại (hoặc từ hôm nay nếu đã hết hạn) và chuyển sang "Đang dùng".</div>
+            <div class="row">
+              <button class="btn pri" id="saveLic">${icon('check')}Lưu bản quyền</button>
+              ${s.status === 'locked' ? `<button class="btn" id="unlock">${icon('lock')}Mở khóa</button>` : `<button class="btn danger" id="lock">${icon('lock')}Khóa ngay</button>`}
+            </div>
+          </div>`)}
+        ${card('Tính năng riêng cho cửa hàng này', `<p class="small muted">Để "Theo gói" thì dùng tính năng của gói <b>${esc(plan.name || s.plan)}</b>. Chọn giá trị khác để ghi đè riêng.</p>
+          <div id="feat">${featureEditor(s.features, {base: plan.features})}</div>
+          <button class="btn mt" id="saveFeat">${icon('check')}Lưu tính năng</button>`)}
+        ${card('Cấu hình ép buộc riêng', `<p class="small muted">Áp dụng cho mọi thiết bị của cửa hàng này, ghi đè cấu hình chung. Nhân viên không đổi được.</p>
+          <div id="cfg">${configEditor(s.config)}</div><button class="btn mt" id="saveCfg">${icon('check')}Lưu cấu hình</button>`)}
+      </div>
+      <div>
+        ${card('Thông tin', `<dl class="kv">
+          <dt>Mã cửa hàng</dt><dd class="mono small">${esc(s.id)}</dd>
+          <dt>Email Google</dt><dd>${esc(s.email || '—')}</dd>
+          <dt>Đăng ký</dt><dd>${s.created ? fmtDateTime(s.created) : '—'}</dd>
+          <dt>Hoạt động</dt><dd>${seenTxt(s.seen)}</dd>
+          <dt>Phiên bản</dt><dd>Ứng dụng ${esc(s.appVer || '—')} · mã Google v${s.scriptVer || '?'}${s.scriptVer && s.scriptVer < CFG.latestScriptVersion ? ' <span class="pill warn">cũ</span>' : ''}</dd>
+          <dt>Số đơn</dt><dd>${fmtNum(s.month)} tháng này · ${fmtNum(s.total)} tổng</dd>
+        </dl>
+        <div class="form mt">
+          <div class="field"><label>Tên cửa hàng</label><input class="input" id="name" value="${esc(s.name)}" maxlength="80"></div>
+          <div class="field"><label>Liên hệ khách (SĐT, Zalo…)</label><input class="input" id="contact" value="${esc(s.contact)}" maxlength="200"></div>
+          <div class="field"><label>Ghi chú nội bộ</label><textarea class="input" id="note" maxlength="1000" placeholder="Chỉ bạn thấy. Ví dụ: đã chuyển khoản 12/2, gói 1 năm">${esc(s.note)}</textarea></div>
+          <button class="btn" id="saveInfo">${icon('check')}Lưu thông tin</button>
+        </div>`)}
+        ${card('Thông báo riêng cho cửa hàng', `<div class="field"><textarea class="input" id="message" maxlength="500" placeholder="Hiện trên đầu ứng dụng của cửa hàng này. Ví dụ: Bản quyền hết hạn ngày 30/12, vui lòng gia hạn.">${esc(s.message)}</textarea></div>
+          <div class="row mt-s"><button class="btn" id="saveMsg">${icon('check')}Gửi thông báo</button>${s.message ? `<button class="btn ghost" id="clearMsg">Xóa thông báo</button>` : ''}</div>`)}
+        ${card(`Thiết bị (${devs.length})`, devs.length ? `<div class="list">${devs.map(x => `
+          <div class="list-item"><div class="ico-box">${icon(/iOS|Android/.test(x.platform) ? 'phone' : 'monitor')}</div>
+            <div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(x.name || 'Thiết bị')}</b><div class="xs faint">${esc(x.platform)} · dùng gần nhất ${seenTxt(x.last)}</div></div>
+            <button class="btn sm ghost" data-rmdev="${esc(x.id)}" title="Gỡ thiết bị">${icon('trash', 's')}</button></div>`).join('')}</div>
+          <p class="hint mt-s">Gỡ thiết bị cũ để giải phóng chỗ khi khách đổi máy. Thiết bị không hoạt động quá 30 ngày tự không được tính.</p>` : '<p class="small muted">Chưa có thiết bị.</p>')}
+        <div class="row"><button class="btn danger" id="del">${icon('trash')}Xóa cửa hàng khỏi danh sách</button></div>
+      </div></div>`;
+
+    const b = d.body;
+    const run = async (btn, fn, ok) => {
+      setBusy(btn, true);
+      try { data = await fn(); toast(ok); draw(); changed(); }
+      catch (e) { toast(e.message, 'bad', 5000); setBusy(btn, false); }
+    };
+    const upd = (btn, patch, ok = 'Đã lưu') => run(btn, () => api('shopUpdate', {shopId: id, patch}), ok);
+    $('#noExp', b).onclick = () => { $('#expires', b).value = ''; };
+    $('#saveLic', b).onclick = e => {
+      const v = $('#expires', b).value;
+      upd(e.currentTarget, {plan: $('#plan', b).value, status: $('#status', b).value, expires: v ? new Date(v + 'T23:59:59').getTime() : 0}, 'Đã lưu bản quyền');
+    };
+    $$('[data-ext]', b).forEach(x => x.onclick = e => run(e.currentTarget, () => api('shopExtend', {shopId: id, days: +x.dataset.ext, plan: $('#plan', b).value}), `Đã gia hạn ${x.dataset.ext} ngày`));
+    $('#lock', b)?.addEventListener('click', async e => {
+      if (!await confirmBox(`Khóa <b>${esc(s.name)}</b>? Mọi thiết bị của cửa hàng sẽ không dùng được ứng dụng (trong tối đa 30 phút). Video trên Drive của họ không bị ảnh hưởng.`, {danger: true, ok: 'Khóa'})) return;
+      upd(e.target.closest('button'), {status: 'locked'}, 'Đã khóa cửa hàng');
+    });
+    $('#unlock', b)?.addEventListener('click', e => upd(e.currentTarget, {status: 'active'}, 'Đã mở khóa'));
+    $('#saveFeat', b).onclick = e => upd(e.currentTarget, {features: readFeatureEditor($('#feat', b))}, 'Đã lưu tính năng');
+    $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: readConfigEditor($('#cfg', b))}, 'Đã lưu cấu hình');
+    $('#saveInfo', b).onclick = e => upd(e.currentTarget, {name: $('#name', b).value.trim(), contact: $('#contact', b).value.trim(), note: $('#note', b).value}, 'Đã lưu thông tin');
+    $('#saveMsg', b).onclick = e => upd(e.currentTarget, {message: $('#message', b).value.trim()}, 'Đã gửi thông báo');
+    $('#clearMsg', b)?.addEventListener('click', e => upd(e.currentTarget, {message: ''}, 'Đã xóa thông báo'));
+    $$('[data-rmdev]', b).forEach(x => x.onclick = async e => {
+      if (!await confirmBox('Gỡ thiết bị này khỏi cửa hàng? Nếu thiết bị vẫn dùng, nó sẽ tự đăng ký lại khi còn chỗ.', {ok: 'Gỡ'})) return;
+      run(e.target.closest('button') || x, async () => { await api('deviceRemove', {shopId: id, deviceId: x.dataset.rmdev}); return api('shopGet', {shopId: id}); }, 'Đã gỡ thiết bị');
+    });
+    $('#del', b).onclick = async () => {
+      if (!await confirmBox(`Xóa <b>${esc(s.name)}</b> khỏi danh sách? Nếu cửa hàng vẫn dùng ứng dụng, họ sẽ tự đăng ký lại như cửa hàng mới (dùng thử). Muốn chặn hẳn, hãy dùng <b>Khóa</b>.`, {danger: true, ok: 'Xóa'})) return;
+      try { await api('shopDelete', {shopId: id}); toast('Đã xóa cửa hàng'); d.close(); changed(); } catch (e) { toast(e.message, 'bad'); }
+    };
+  }
+  draw();
+}
+
+// ================================================================ gói & tính năng
+async function pPlans(page, top) {
+  refreshBtn(top, async () => { CFG = null; await pPlans(page, top); });
+  page.innerHTML = skeleton(4);
+  await ensureConfig();
+  let plans = JSON.parse(JSON.stringify(CFG.plans));
+  function draw() {
+    page.innerHTML = `
+      <div class="alert mb">${icon('info')}<div class="small grow">Mỗi gói quy định tính năng cửa hàng được dùng. Đổi tính năng của gói sẽ áp dụng cho <b>mọi cửa hàng</b> đang dùng gói đó (trong tối đa 30 phút). Muốn ngoại lệ cho một cửa hàng, mở cửa hàng đó và ghi đè riêng.</div></div>
+      <div class="plans">${Object.entries(plans).map(([k, p]) => `
+        <div class="card" data-plan="${esc(k)}"><div class="card-head"><div class="grow"><h3>${esc(p.name)}</h3><div class="xs faint mono">${esc(k)}${k === CFG.defaultPlan ? ' · gói cho cửa hàng mới' : ''}</div></div>
+          ${k === CFG.defaultPlan ? '' : `<button class="btn icon sm ghost" data-del="${esc(k)}" title="Xóa gói">${icon('trash', 's')}</button>`}</div>
+          <div class="card-body form">
+            <div class="grid grid-2"><div class="field"><label>Tên gói</label><input class="input" data-f="name" value="${esc(p.name)}"></div>
+              <div class="field"><label>Giá / tháng (đ)</label><input class="input" type="number" min="0" step="1000" data-f="price" value="${+p.price || 0}"></div></div>
+            ${featureEditor(p.features)}
+          </div></div>`).join('')}</div>
+      <div class="row mt"><button class="btn" id="addPlan">${icon('plus')}Thêm gói</button><span class="grow"></span><button class="btn pri lg" id="save">${icon('check')}Lưu các gói</button></div>`;
+    $$('[data-del]', page).forEach(b => b.onclick = async () => {
+      if (!await confirmBox(`Xóa gói "${esc(plans[b.dataset.del].name)}"? Cửa hàng đang dùng gói này sẽ chuyển về tính năng của gói mặc định.`, {danger: true, ok: 'Xóa'})) return;
+      collect(); delete plans[b.dataset.del]; draw();
+    });
+    $('#addPlan').onclick = async () => {
+      const name = await promptBox('Thêm gói mới', {label: 'Tên gói', placeholder: 'Ví dụ: Doanh nghiệp', ok: 'Thêm'});
+      if (!name) return;
+      collect();
+      let k = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'goi';
+      while (plans[k]) k += '-2';
+      plans[k] = {name, price: 0, features: {...(plans[CFG.defaultPlan]?.features || {})}};
+      draw();
+    };
+    $('#save').onclick = async e => {
+      const btn = e.currentTarget;
+      collect();
+      setBusy(btn, true);
+      try { CFG = (await api('configSet', {config: {plans}})).config; plans = JSON.parse(JSON.stringify(CFG.plans)); toast('Đã lưu các gói'); draw(); }
+      catch (ex) { toast(ex.message, 'bad', 5000); setBusy(btn, false); }
+    };
+  }
+  function collect() {
+    $$('[data-plan]', page).forEach(c => {
+      const k = c.dataset.plan;
+      if (!plans[k]) return;
+      plans[k].name = $('[data-f="name"]', c).value.trim() || k;
+      plans[k].price = +$('[data-f="price"]', c).value || 0;
+      plans[k].features = readFeatureEditor(c);
+    });
+  }
+  draw();
+}
+
+// ================================================================ cấu hình chung
+async function pConfig(page, top) {
+  refreshBtn(top, async () => { CFG = null; await pConfig(page, top); });
+  page.innerHTML = skeleton(4);
+  const c = await ensureConfig();
+  const v = c.vendor || {}, an = c.announcement || {};
+  page.innerHTML = `<div class="grid grid-11">
+    <div>
+      ${card('Khách hàng mới', `<div class="form">
+        <div class="grid grid-2">
+          <div class="field"><label>Số ngày dùng thử</label><input class="input" type="number" min="0" max="365" id="trialDays" value="${c.trialDays}"></div>
+          <div class="field"><label>Gói khi đăng ký</label><select class="input" id="defaultPlan">${Object.entries(c.plans).map(([k, p]) => `<option value="${esc(k)}" ${k === c.defaultPlan ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+        </div>
+        <label class="switch"><div><div style="font-weight:600">Tự động cho dùng thử</div><div class="hint">Tắt: cửa hàng mới phải chờ bạn duyệt mới dùng được</div></div><input type="checkbox" id="autoApprove" ${c.autoApprove ? 'checked' : ''}></label>
+      </div>`)}
+      ${card('Khi hết hạn và mất mạng', `<div class="form">
+        <div class="field"><label>Khi hết hạn</label><select class="input" id="expiredMode">
+          <option value="readonly" ${c.expiredMode === 'readonly' ? 'selected' : ''}>Chỉ xem, tìm video cũ · không quay mới (khuyên dùng)</option>
+          <option value="lock" ${c.expiredMode === 'lock' ? 'selected' : ''}>Khóa toàn bộ ứng dụng</option></select></div>
+        <div class="field"><label>Cho dùng khi không kết nối được máy chủ quản lý</label><select class="input" id="offlineGraceDays">${[1, 3, 7, 14, 30].map(n => `<option value="${n}" ${+c.offlineGraceDays === n ? 'selected' : ''}>${n} ngày</option>`).join('')}</select>
+          <div class="hint">Quá thời gian này ứng dụng của khách tạm khóa đến khi kiểm tra được bản quyền.</div></div>
+      </div>`)}
+      ${card('Cập nhật phiên bản', `<div class="form">
+        <div class="field"><label>Phiên bản ứng dụng tối thiểu</label><input class="input" id="minVersion" value="${esc(c.minVersion)}" placeholder="Ví dụ: ${esc(APP.version)}">
+          <div class="hint">Thiết bị dùng bản cũ hơn sẽ bị yêu cầu cập nhật mới dùng tiếp. Bản hiện tại: <b>${esc(APP.version)}</b>. Để trống nếu không bắt buộc.</div></div>
+        <div class="field"><label>Phiên bản mã Google mới nhất</label><input class="input" type="number" min="1" id="latestScriptVersion" value="${c.latestScriptVersion}">
+          <div class="hint">Cửa hàng có mã cũ hơn sẽ thấy nhắc cập nhật (kèm nút sao chép mã mới).</div></div>
+      </div>`)}
+    </div>
+    <div>
+      ${card('Thông báo tới mọi cửa hàng', `<div class="form">
+        <div class="field"><textarea class="input" id="annText" maxlength="500" placeholder="Ví dụ: Tối nay 23h bảo trì 15 phút. Liên hệ Zalo để được hỗ trợ.">${esc(an.text || '')}</textarea></div>
+        <div class="field"><label>Mức độ</label><select class="input" id="annLevel">${[['info', 'Thông tin (xanh)'], ['warn', 'Lưu ý (vàng)'], ['bad', 'Quan trọng (đỏ)']].map(([k, t]) => `<option value="${k}" ${an.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="hint">Thông báo riêng của từng cửa hàng (nếu có) sẽ hiện thay cho thông báo chung.</div>
+      </div>`)}
+      ${card('Thông tin nhà cung cấp', `<p class="small muted">Hiện ở mục Hỗ trợ và màn hình khóa trong ứng dụng của khách.</p><div class="form">
+        <div class="field"><label>Tên / thương hiệu</label><input class="input" id="vName" value="${esc(v.name)}"></div>
+        <div class="grid grid-2"><div class="field"><label>Số điện thoại</label><input class="input" id="vPhone" value="${esc(v.phone)}" inputmode="tel"></div>
+          <div class="field"><label>Zalo (số điện thoại)</label><input class="input" id="vZalo" value="${esc(v.zalo)}" inputmode="tel"></div></div>
+        <div class="grid grid-2"><div class="field"><label>Email</label><input class="input" id="vEmail" value="${esc(v.email)}" type="email"></div>
+          <div class="field"><label>Website</label><input class="input" id="vWeb" value="${esc(v.web)}" placeholder="https://"></div></div>
+      </div>`)}
+      ${card('Cấu hình ép buộc cho mọi cửa hàng', `<p class="small muted">Ghi đè cài đặt trên thiết bị của khách. Cấu hình riêng của từng cửa hàng được ưu tiên hơn.</p><div id="gcfg">${configEditor(c.config)}</div>`)}
+    </div></div>
+    <div class="save-bar"><span class="small muted grow">Thay đổi đến ứng dụng của khách trong tối đa 30 phút (hoặc khi họ mở lại ứng dụng).</span><button class="btn pri lg" id="save">${icon('check')}Lưu cấu hình</button></div>`;
+  $('#save').onclick = async e => {
+    const btn = e.currentTarget;
+    const config = {
+      trialDays: +$('#trialDays').value || 0, defaultPlan: $('#defaultPlan').value, autoApprove: $('#autoApprove').checked,
+      expiredMode: $('#expiredMode').value, offlineGraceDays: +$('#offlineGraceDays').value,
+      minVersion: $('#minVersion').value.trim(), latestScriptVersion: +$('#latestScriptVersion').value || 1,
+      announcement: {text: $('#annText').value.trim(), level: $('#annLevel').value},
+      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim()},
+      config: readConfigEditor($('#gcfg')),
+    };
+    if (config.minVersion && !/^\d+(\.\d+){0,2}$/.test(config.minVersion)) return toast('Phiên bản tối thiểu dạng 2.1.0', 'bad');
+    setBusy(btn, true);
+    try { CFG = (await api('configSet', {config})).config; toast('Đã lưu cấu hình'); }
+    catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
+  };
+}
+
+// ================================================================ nhật ký
+async function pLogs(page, top) {
+  refreshBtn(top, btn => load(btn));
+  page.innerHTML = `<div class="card"><div class="card-body">${'<div class="skel mb" style="height:16px"></div>'.repeat(10)}</div></div>`;
+  async function load(btn) {
+    setBusy(btn, true);
+    try {
+      const {logs} = await api('logs', {limit: 300});
+      page.innerHTML = logs.length ? `<div class="card adm-table"><table class="table"><thead><tr><th>Thời gian</th><th>Hoạt động</th><th>Cửa hàng</th><th>Chi tiết</th></tr></thead><tbody>
+        ${logs.map(l => `<tr style="cursor:default"><td class="small muted" style="white-space:nowrap">${fmtDateTime(l.time)}</td><td><b>${esc(l.action)}</b></td><td>${esc(l.shop)}</td><td class="small muted">${esc(l.detail)}</td></tr>`).join('')}
+        </tbody></table></div>` : `<div class="card empty">${icon('file', 'xl')}<h3>Chưa có nhật ký</h3></div>`;
+    } catch (e) { page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
+    finally { setBusy(btn, false); }
+  }
+  await load();
+}
+
+// ================================================================ tài khoản
+async function pAccount(page) {
+  const a = adm.get();
+  const appUrl = new URL('./', location.href).href;
+  page.innerHTML = `<div style="max-width:760px">
+    ${card('Máy chủ quản lý', `<dl class="kv"><dt>URL</dt><dd class="mono small">${esc(a.url)}</dd>
+      <dt>Trong ứng dụng</dt><dd>${defaultUrl === a.url ? '<span class="pill ok">Đã gắn vào config.json</span>' : '<span class="pill warn">Chưa gắn vào config.json</span>'}</dd></dl>
+      ${defaultUrl === a.url ? '' : `<div class="alert warn mt">${icon('alert')}<div class="small">Ứng dụng của khách chỉ báo về máy chủ có URL trong tệp <code>config.json</code> của trang web ứng dụng. Hãy đặt <code>"licenseServer"</code> bằng URL trên rồi đăng lại trang web.</div></div>`}
+      <div class="row mt">${a.sheetUrl ? `<a class="btn" href="${esc(a.sheetUrl)}" target="_blank" rel="noopener">${icon('table')}Mở Google Sheet dữ liệu</a>` : ''}
+        <button class="btn" id="copySrv">${icon('copy')}Sao chép mã máy chủ mới nhất</button></div>`)}
+    ${card('Ứng dụng của khách', `<p class="small muted">Gửi link này cho khách để họ cài ứng dụng và tạo cửa hàng.</p>
+      <div class="row nowrap"><input class="input mono" readonly value="${esc(appUrl)}"><button class="btn" id="copyApp">${icon('copy')}Sao chép</button></div>
+      <div class="row mt-s"><button class="btn sm" id="copyCode">${icon('copy', 's')}Sao chép mã Google của cửa hàng</button></div>`)}
+    ${card('Bảo mật', `<div class="list">
+      <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu quản trị</b><div class="small muted">Các trình duyệt khác đang đăng nhập sẽ phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
+      <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất</b><div class="small muted">Trên trình duyệt này</div></div><button class="btn danger" id="out">Đăng xuất</button></div></div>`)}
+    <p class="center xs faint">Bảng quản trị · ứng dụng phiên bản ${esc(APP.version)}</p></div>`;
+  const copyFile = async f => { const t = await (await fetch(f, {cache: 'no-store'})).text(); await copyText(t); toast('Đã sao chép'); };
+  $('#copySrv').onclick = () => copyFile('Server.gs.txt');
+  $('#copyCode').onclick = () => copyFile('Code.gs.txt');
+  $('#copyApp').onclick = () => copyText(appUrl).then(() => toast('Đã sao chép link'));
+  $('#out').onclick = async () => { if (await confirmBox('Đăng xuất khỏi bảng quản trị?', {ok: 'Đăng xuất'})) { adm.patch({key: ''}); boot(); } };
+  $('#chPw').onclick = () => {
+    const d = dialog({
+      title: 'Đổi mật khẩu quản trị',
+      body: `<div class="form"><div class="field"><label>Mật khẩu mới</label><input class="input" type="password" id="p1" autocomplete="new-password" autofocus></div>
+        <div class="field"><label>Nhập lại</label><input class="input" type="password" id="p2" autocomplete="new-password"></div><div class="hint">Tối thiểu 8 ký tự.</div></div>`,
+      actions: [{label: 'Hủy'}, {label: 'Đổi mật khẩu', kind: 'pri', onClick: async () => {
+        const p1 = $('#p1', d.body).value;
+        if (p1.length < 8) { toast('Tối thiểu 8 ký tự', 'bad'); return false; }
+        if (p1 !== $('#p2', d.body).value) { toast('Hai mật khẩu không giống nhau', 'bad'); return false; }
+        try { const newKey = await adminKey(p1); await api('adminPassword', {newKey}); adm.patch({key: newKey}); toast('Đã đổi mật khẩu'); }
+        catch (e) { toast(e.message, 'bad'); return false; }
+      }}],
+    });
+  };
+}
+
+// ================================================================ khởi động
+async function boot() {
+  try { defaultUrl = (await (await fetch('config.json', {cache: 'no-store'})).json()).licenseServer || ''; } catch { defaultUrl = ''; }
+  const a = adm.get();
+  if (!a.url && defaultUrl) adm.patch({url: defaultUrl});
+  if (!a.key || !a.url) return authScreen();
+  root.innerHTML = `<div style="min-height:100vh;display:grid;place-items:center"><span class="spin" style="color:#2563eb;width:28px;height:28px"></span></div>`;
+  try {
+    const d = await call('adminLogin', {}, {url: a.url, key: a.key, timeout: 60000});
+    FEATURES = d.features || {};
+    adm.patch({sheetUrl: d.sheetUrl});
+    shell();
+  } catch (e) {
+    if (e.auth) { adm.patch({key: ''}); authScreen(e.message); } else authScreen(e.message);
+  }
+}
+boot();

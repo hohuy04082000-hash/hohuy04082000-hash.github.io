@@ -36,7 +36,8 @@ function welcome(box, show, onDone, {message} = {}) {
       <button data-v="login"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đăng nhập cửa hàng</b><div class="small muted">Nhân viên, hoặc thiết bị thứ hai của cửa hàng đã cài đặt</div></div>${icon('chevron')}</button>
       <button data-v="setup"><div class="ico-box">${icon('store')}</div><div class="grow"><b>Cài đặt cửa hàng mới</b><div class="small muted">Chủ cửa hàng làm một lần, khoảng 3 phút</div></div>${icon('chevron')}</button>
     </div>
-    <p class="small faint mt">Bằng việc sử dụng, bạn đồng ý rằng video và dữ liệu đơn hàng được lưu trong Google Drive của chính cửa hàng.</p>`;
+    <p class="small faint mt">Bằng việc sử dụng, bạn đồng ý rằng video và dữ liệu đơn hàng được lưu trong Google Drive của chính cửa hàng.</p>
+    <p class="xs faint mt center"><a href="admin.html" style="color:inherit">${icon('shield', 's')} Dành cho nhà cung cấp</a></p>`;
   box.querySelectorAll('[data-v]').forEach(b => b.onclick = () => show(b.dataset.v));
 }
 
@@ -94,7 +95,7 @@ function setup(box, show, onDone) {
       }
       const key = await passKey(f.pw.value);
       const d = await call('setup', {shopName: f.shop.value.trim()}, {url, key, timeout: 90000});
-      session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths});
+      session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0});
       toast('Cài đặt cửa hàng thành công');
       onDone();
     } catch (ex) {
@@ -134,7 +135,7 @@ function login(box, show, onDone, {url = ''} = {}) {
     try {
       const key = await passKey(f.pw.value);
       const d = await call('login', {}, {url: u, key, timeout: 45000});
-      session.set({url: u, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths});
+      session.set({url: u, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0});
       toast(`Xin chào ${d.shopName}`);
       onDone();
     } catch (ex) {

@@ -2,10 +2,11 @@
 import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, passKey} from '../api.js';
-import {APP, session, settings, stations, saveStations, deviceName} from '../store.js';
+import {APP, session, settings, stations, saveStations, deviceName, isForced} from '../store.js';
+import {license} from '../license.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
-import {logout, applyTheme} from '../main.js';
+import {logout, applyTheme, vendorButtons} from '../main.js';
 
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -39,8 +40,10 @@ export function render(page) {
 
 // ---------------------------------------------------------------- tiện ích form
 const card = (title, body, extra = '') => `<div class="card mb"><div class="card-head"><h3 class="grow">${title}</h3>${extra}</div><div class="card-body">${body}</div></div>`;
-const sw = (k, label, hint = '') => `<label class="switch"><div><div style="font-weight:600">${label}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div><input type="checkbox" data-k="${k}" ${settings.get(k) ? 'checked' : ''}></label>`;
-const sel = (k, label, opts, hint = '') => `<div class="field"><label>${label}</label><select class="input" data-k="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(settings.get(k)) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+const LOCK = k => isForced(k) ? ` <span class="lockpill">${icon('lock', 's')}do nhà cung cấp đặt</span>` : '';
+const DIS = k => isForced(k) ? 'disabled' : '';
+const sw = (k, label, hint = '') => `<label class="switch"><div><div style="font-weight:600">${label}${LOCK(k)}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div><input type="checkbox" data-k="${k}" ${settings.get(k) ? 'checked' : ''} ${DIS(k)}></label>`;
+const sel = (k, label, opts, hint = '') => `<div class="field"><label>${label}${LOCK(k)}</label><select class="input" data-k="${k}" ${DIS(k)}>${opts.map(([v, t]) => `<option value="${v}" ${String(settings.get(k)) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
 function bindSettings(el, after) {
   $$('[data-k]', el).forEach(i => i.onchange = () => {
     const k = i.dataset.k;
@@ -52,10 +55,38 @@ function bindSettings(el, after) {
   });
 }
 
+// ---------------------------------------------------------------- bản quyền
+const STATE_TXT = {trial: ['Dùng thử', 'warn'], active: ['Đang hoạt động', 'ok'], expired: ['Hết hạn', 'bad'], locked: ['Bị khóa', 'bad'], pending: ['Chờ kích hoạt', 'warn'], device: ['Quá số thiết bị', 'bad'], offline: ['Chưa kiểm tra được', 'warn'], script: ['Cần cập nhật mã Google', 'warn'], update: ['Cần cập nhật ứng dụng', 'warn'], unknown: ['Đang kiểm tra…', '']};
+function licenseCard(s) {
+  if (!license.enabled) return '';
+  const l = license.lic, [txt, k] = STATE_TXT[license.state] || ['—', ''];
+  const f = k2 => license.feature(k2);
+  const scriptOld = l?.latestScriptVersion && (s.scriptVersion || 0) < l.latestScriptVersion;
+  return card('Bản quyền', `
+    <div class="list">
+      <div class="list-item"><div class="ico-box">${icon('shield')}</div><div class="grow"><b>${esc(l?.planName || 'Gói')}</b> <span class="pill ${k}">${txt}</span>
+        <div class="small muted">${l?.expires ? `Hạn dùng đến ${new Date(l.expires).toLocaleDateString('vi-VN')}${license.daysLeft != null ? ` · còn ${Math.max(0, license.daysLeft)} ngày` : ''}` : 'Không giới hạn thời gian'}</div></div></div>
+      <div class="list-item"><div class="ico-box">${icon('grid')}</div><div class="grow small">
+        Tối đa <b>${esc(f('maxStations'))}</b> bàn mỗi thiết bị · <b>${esc(f('maxDevices'))}</b> thiết bị
+        <div class="muted">${[['ipCamera', 'Camera IP'], ['dashboard', 'Tổng quan'], ['export', 'Xuất Excel'], ['share', 'Chia sẻ link'], ['audio', 'Ghi âm']].map(([x, t]) => `${f(x) ? '✓' : '✗'} ${t}`).join(' · ')}</div></div></div>
+      <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
+    </div>
+    ${scriptOld ? `<div class="alert warn mt">${icon('alert')}<div class="grow small">Có bản mới của <b>mã Google</b> cho cửa hàng (phiên bản ${l.latestScriptVersion}, bạn đang dùng ${s.scriptVersion || 1}). Bấm <b>Sao chép mã mới</b> → mở <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → dự án cửa hàng → dán đè mã cũ, Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản mới → Triển khai</b>.<div class="mt-s"><button class="btn sm" id="copyCode">${icon('copy', 's')}Sao chép mã mới</button></div></div></div>` : ''}
+    <div class="row mt"><button class="btn sm" id="reLic">${icon('refresh', 's')}Kiểm tra lại bản quyền</button></div>`);
+}
+function bindLicense(el) {
+  $('#copyId', el)?.addEventListener('click', () => copyText(session.get().shopId).then(() => toast('Đã sao chép mã cửa hàng')));
+  $('#copyCode', el)?.addEventListener('click', async () => {
+    const code = await (await fetch('Code.gs.txt', {cache: 'no-store'})).text();
+    copyText(code).then(() => toast('Đã sao chép mã mới'));
+  });
+  $('#reLic', el)?.addEventListener('click', async e => { setBusy(e.currentTarget, true); await license.check(); cuahang(el); toast('Đã kiểm tra'); });
+}
+
 // ---------------------------------------------------------------- cửa hàng
 function cuahang(el) {
   const s = session.get();
-  el.innerHTML = card('Thông tin cửa hàng', `
+  el.innerHTML = licenseCard(s) + card('Thông tin cửa hàng', `
       <div class="form">
         <div class="field"><label>Tên cửa hàng</label><div class="row nowrap"><input class="input" id="shopName" value="${esc(s.shopName)}" maxlength="80"><button class="btn" id="saveName">Lưu</button></div>
           <div class="hint">Hiện trên ứng dụng của mọi thiết bị và in lên video.</div></div>
@@ -75,6 +106,7 @@ function cuahang(el) {
         <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu cửa hàng</b><div class="small muted">Mọi thiết bị khác sẽ phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
         <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất trên thiết bị này</b><div class="small muted">Video chưa tải lên vẫn được giữ trên máy</div></div><button class="btn danger" id="logout">Đăng xuất</button></div>
       </div>`);
+  bindLicense(el);
   $('#saveName', el).onclick = async e => {
     const btn = e.currentTarget;
     setBusy(btn, true);
@@ -129,21 +161,24 @@ function changePassword() {
 // ---------------------------------------------------------------- bàn & camera
 function ban(el) {
   const list = stations();
+  const max = Math.max(1, +license.feature('maxStations') || 1), ipOk = license.feature('ipCamera');
+  const full = list.length >= max;
   el.innerHTML = card('Bàn quay trên thiết bị này', `
       <p class="small muted">Mỗi bàn dùng một camera. Máy tính có thể chạy nhiều bàn cùng lúc (nhiều webcam USB hoặc camera IP).</p>
       <div class="list">${list.map((s, i) => `
         <div class="list-item"><div class="ico-box">${icon(s.source.kind === 'ip' ? 'cctv' : 'camera')}</div>
           <div class="grow"><b>${esc(s.name)}</b>${s.enabled === false ? ' <span class="pill">Tắt</span>' : ''}<div class="small muted ellipsis">${s.source.kind === 'ip' ? 'Camera IP · ' + esc(s.source.label || '') : esc(s.source.label || 'Camera của thiết bị')}</div></div>
           <button class="btn sm" data-edit="${i}">${icon('edit', 's')}Sửa</button></div>`).join('')}</div>
-      <button class="btn pri mt" id="add">${icon('plus')}Thêm bàn</button>`) +
-    card('Trạm camera IP (cho máy tính)', `
+      ${full ? `<div class="alert warn mt">${icon('lock')}<div class="small">Gói hiện tại cho phép tối đa <b>${max}</b> bàn trên mỗi thiết bị. Liên hệ nhà cung cấp để nâng gói.</div></div>` : ''}
+      <button class="btn pri mt" id="add" ${full ? 'disabled' : ''}>${icon('plus')}Thêm bàn</button>`) +
+    (!ipOk ? card('Camera IP', `<div class="alert">${icon('lock')}<div class="small">Gói hiện tại chưa có tính năng <b>camera IP / wifi</b> (Imou, Hikvision…). Liên hệ nhà cung cấp để nâng gói.</div></div>`) : card('Trạm camera IP (cho máy tính)', `
       <p class="small muted">Trình duyệt không mở trực tiếp được camera wifi (Imou, Dahua, Hikvision, Ezviz, Tapo…). Cài <b>Trạm camera</b> miễn phí trên máy tính Windows ở kho, rồi thêm bàn loại <b>Camera IP</b> trên chính máy tính đó.</p>
       <div class="row"><a class="btn" href="tram-camera.zip" download>${icon('download')}Tải Trạm camera (Windows)</a><button class="btn" id="checkHelper">${icon('refresh')}Kiểm tra kết nối</button></div>
       <div id="helperState" class="mt-s small"></div>
-      <div class="field mt"><label>Địa chỉ Trạm camera</label><input class="input" data-k="helperUrl" value="${esc(settings.get('helperUrl'))}"><div class="hint">Mặc định http://127.0.0.1:8787 (chạy trên chính máy này)</div></div>`);
+      <div class="field mt"><label>Địa chỉ Trạm camera</label><input class="input" data-k="helperUrl" value="${esc(settings.get('helperUrl'))}"><div class="hint">Mặc định http://127.0.0.1:8787 (chạy trên chính máy này)</div></div>`));
   $$('[data-edit]', el).forEach(b => b.onclick = () => editStation(list[+b.dataset.edit], () => ban(el)));
   $('#add', el).onclick = () => editStation(null, () => ban(el));
-  $('#checkHelper', el).onclick = () => checkHelper($('#helperState', el));
+  if ($('#checkHelper', el)) $('#checkHelper', el).onclick = () => checkHelper($('#helperState', el));
   bindSettings(el);
 }
 
@@ -223,6 +258,7 @@ async function editStation(st, done) {
     $('#ipBox', b).classList.toggle('hide', k !== 'ip');
   };
   $$('#kind button', b).forEach(x => x.onclick = () => setKind(x.dataset.kind));
+  if (!license.feature('ipCamera')) { $('#kind [data-kind="ip"]', b).style.display = 'none'; if (kind === 'ip') kind = 'device'; }
   setKind(kind);
 
   // danh sách camera của thiết bị
@@ -321,7 +357,7 @@ function ghihinh(el) {
     card('Trên video', `
       ${sw('overlay', 'In mã đơn, bàn và giờ lên video', 'Bằng chứng rõ ràng khi khiếu nại với sàn hoặc đơn vị vận chuyển')}
       ${sw('overlayShop', 'In tên cửa hàng lên video')}
-      ${sw('audio', 'Ghi âm thanh', 'Chỉ với camera của thiết bị. Tăng dung lượng video một chút.')}`) +
+      ${license.feature('audio') ? sw('audio', 'Ghi âm thanh', 'Chỉ với camera của thiết bị. Tăng dung lượng video một chút.') : ''}`) +
     card('Thông báo', `
       ${sw('beep', 'Âm báo khi bắt đầu và kết thúc đơn')}
       ${sw('vibrate', 'Rung khi nhận mã (điện thoại Android)')}`) +
@@ -392,8 +428,8 @@ function installGuide() {
 
 // ---------------------------------------------------------------- hỗ trợ
 function gioithieu(el) {
-  const v = APP.vendor;
-  const contact = [v.phone && `<a class="btn" href="tel:${esc(v.phone)}">${icon('phone')}${esc(v.phone)}</a>`, v.zalo && `<a class="btn" href="https://zalo.me/${esc(v.zalo)}" target="_blank" rel="noopener">Zalo</a>`, v.email && `<a class="btn" href="mailto:${esc(v.email)}">Email</a>`, v.web && `<a class="btn" href="${esc(v.web)}" target="_blank" rel="noopener">${icon('external')}Website</a>`].filter(Boolean).join('');
+  const v = license.vendor;
+  const contact = vendorButtons(v);
   el.innerHTML = card('Hướng dẫn nhanh', `<ol class="steps">
       <li><div><b>Đặt camera</b> nhìn từ trên xuống mặt bàn, cách khoảng 50–80 cm, đủ sáng.</div></li>
       <li><div>Vào <b>Quay đơn</b>, bấm <b>Bật camera</b>.</div></li>

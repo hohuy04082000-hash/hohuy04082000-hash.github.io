@@ -5,6 +5,7 @@ import {call} from '../api.js';
 import {uploader} from '../uploader.js';
 import {queue} from '../db.js';
 import {recent, session} from '../store.js';
+import {license} from '../license.js';
 import {scanOnce} from './scan.js';
 
 const PAGE = 50;
@@ -30,7 +31,7 @@ export function render(page, {topRight}) {
   const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', type: '', flag: false};
   let items = [], total = 0, loading = false;
 
-  topRight.innerHTML = `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>`;
+  topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
   page.innerHTML = `
     <div id="pending"></div>
     <div class="toolbar">
@@ -71,7 +72,7 @@ export function render(page, {topRight}) {
     const code = await scanOnce();
     if (code) { $('#q', page).value = code; f.q = code; reload(); }
   };
-  $('#exportBtn').onclick = e => exportCsv(e.currentTarget);
+  if ($('#exportBtn')) $('#exportBtn').onclick = e => exportCsv(e.currentTarget);
 
   const query = () => ({q: f.q, station: f.station, type: f.type, flag: f.flag, ...rangeOf(f.range, f.from, f.to)});
 
@@ -220,8 +221,8 @@ export function openDetail(it, onChange) {
         <div class="player"><iframe src="https://drive.google.com/file/d/${encodeURIComponent(it.id)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
         <p class="xs faint mt-s">Video vừa tải lên có thể cần vài phút để Google Drive xử lý trước khi phát được.</p>
         <div class="row mt-s">
-          <button class="btn" data-share>${icon('share')}Chia sẻ</button>
-          <button class="btn" data-copy>${icon('link')}Sao chép link</button>
+          ${license.feature('share') ? `<button class="btn" data-share>${icon('share')}Chia sẻ</button>
+          <button class="btn" data-copy>${icon('link')}Sao chép link</button>` : ''}
           <a class="btn" href="${dl}" target="_blank" rel="noopener">${icon('download')}Tải về</a>
           <a class="btn" href="${esc(it.link)}" target="_blank" rel="noopener">${icon('external')}Mở Drive</a>
         </div>
@@ -247,11 +248,11 @@ export function openDetail(it, onChange) {
   });
   const b = d.body;
   const shareText = `Video đóng gói đơn ${it.code} (${fmtDateTime(it.start)})${session.get()?.shopName ? ' - ' + session.get().shopName : ''}`;
-  $('[data-share]', b).onclick = async () => {
+  if ($('[data-share]', b)) $('[data-share]', b).onclick = async () => {
     if (navigator.share) navigator.share({title: shareText, text: shareText, url: it.link}).catch(() => {});
     else { await copyText(`${shareText}\n${it.link}`); toast('Đã sao chép link video'); }
   };
-  $('[data-copy]', b).onclick = async () => { await copyText(it.link); toast('Đã sao chép link video'); };
+  if ($('[data-copy]', b)) $('[data-copy]', b).onclick = async () => { await copyText(it.link); toast('Đã sao chép link video'); };
   $('[data-flag]', b).onclick = async e => {
     const btn = e.currentTarget;
     setBusy(btn, true);

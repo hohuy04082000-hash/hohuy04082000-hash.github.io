@@ -3,10 +3,17 @@ import {$, $$, esc, fmtNum, fmtDur, fmtMB, fmtBytes, fmtTime, relDay, TYPES} fro
 import {icon, setBusy} from '../ui.js';
 import {call} from '../api.js';
 import {openDetail} from './orders.js';
+import {license} from '../license.js';
+import {vendorButtons} from '../main.js';
 
 let cache = null; // {at, stats, recent, storage}
 
 export function render(page, {topRight, go}) {
+  if (!license.feature('dashboard')) {
+    page.innerHTML = `<div class="card empty" style="max-width:560px;margin:24px auto">${icon('lock', 'xl')}<h3>Tổng quan chưa có trong gói hiện tại</h3>
+      <p>Biểu đồ số đơn, năng suất từng bàn và dung lượng lưu trữ có ở gói cao hơn. Liên hệ nhà cung cấp để nâng gói.</p><div class="row" style="justify-content:center">${vendorButtons()}</div></div>`;
+    return;
+  }
   topRight.innerHTML = `<select class="input sm" id="days" style="width:auto"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option></select>
     <button class="btn icon" id="refresh" title="Làm mới">${icon('refresh')}</button>`;
   let days = 30;
