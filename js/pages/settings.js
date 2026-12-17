@@ -291,6 +291,16 @@ async function editStation(st, done) {
   };
   $('#brand', b).onchange = brandUi;
   brandUi();
+  // kiểm tra ô địa chỉ IP: hay bị điền nhầm địa chỉ MAC hoặc số serial
+  const ipError = () => {
+    if (!BRANDS[$('#brand', b).value].url) return '';
+    const ip = $('#ip', b).value.trim();
+    if (!ip) return 'Nhập địa chỉ IP camera';
+    if (/^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(ip)) return 'Đây là địa chỉ MAC, không phải địa chỉ IP. Địa chỉ IP có dạng 4 số cách nhau bởi dấu chấm, ví dụ 192.168.1.25 (xem bằng app Fing hoặc trong modem).';
+    const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m || m.slice(1).some(n => +n > 255)) return 'Địa chỉ IP không đúng. Địa chỉ IP có dạng 4 số cách nhau bởi dấu chấm, ví dụ 192.168.1.25.';
+    return '';
+  };
   const ipUrl = () => {
     const br = BRANDS[$('#brand', b).value];
     if (!br.url) return $('#raw', b).value.trim();
@@ -303,12 +313,14 @@ async function editStation(st, done) {
   $('#test', b).onclick = async () => {
     stopPreview();
     const url = ipUrl(), out = $('#testOut', b);
+    const ie = ipError();
+    if (ie) { out.innerHTML = `<span style="color:var(--bad)">${esc(ie)}</span>`; return; }
     if (!url) { out.textContent = 'Nhập địa chỉ camera trước'; return; }
     out.innerHTML = '<span class="spin"></span> Đang kết nối…';
     const ctl = prevCtl = new AbortController();
     try {
       const r = await fetch(`${settings.get('helperUrl').replace(/\/+$/, '')}/snapshot?url=${encodeURIComponent(url)}&w=960`, {signal: ctl.signal, cache: 'no-store'});
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) { const t = await r.text(); throw new Error(/invalid argument|invalid data/i.test(t) ? 'Địa chỉ camera không đúng, kiểm tra lại ô Địa chỉ IP' : /401|unauthorized/i.test(t) ? 'Sai tên đăng nhập hoặc mật khẩu camera' : t); }
       const bmp = await createImageBitmap(await r.blob());
       const c = $('#prev canvas', b); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0);
       $('#prev', b).classList.remove('hide');
@@ -333,6 +345,8 @@ async function editStation(st, done) {
       st.source = v.startsWith('@') ? {kind: 'device', deviceId: '', facing: v.slice(1), label} : {kind: 'device', deviceId: v, label};
     } else {
       const url = ipUrl();
+      const ie = ipError();
+      if (ie) { toast(ie, 'bad', 7000); return false; }
       if (!url) { toast('Nhập địa chỉ camera', 'bad'); return false; }
       const br = $('#brand', b).value;
       st.source = {kind: 'ip', url, label: br === 'other' ? 'RTSP' : `${BRANDS[br].label.split(' ')[0]} · ${$('#ip', b).value.trim()}`,

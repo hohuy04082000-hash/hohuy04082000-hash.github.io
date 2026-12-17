@@ -12,6 +12,10 @@ const QUALITY = {
   '720': {w: 1280, h: 720},
   '1080': {w: 1920, h: 1080},
 };
+// lỗi tiếng Anh của FFmpeg -> tiếng Việt (Trạm camera bản cũ chưa dịch)
+const camErr = m => /invalid argument|invalid data/i.test(m || '')
+  ? 'Địa chỉ camera không đúng. Vào Cài đặt → Bàn & camera → Sửa: ô Địa chỉ IP phải có dạng 192.168.1.25 (không phải địa chỉ MAC).'
+  : /401|unauthorized/i.test(m || '') ? 'Sai tên đăng nhập hoặc mật khẩu camera (Imou: dùng Safety Code dưới đáy camera)' : m;
 // camera luôn mở tối thiểu 720p để đọc mã vạch rõ; video lưu được thu nhỏ theo cài đặt
 const camQ = quality => (+quality >= 1080 ? QUALITY['1080'] : QUALITY['720']);
 
@@ -96,7 +100,7 @@ class IpSource {
         }
       } catch (e) {
         if (this.closed) break;
-        this.err = e.name === 'TypeError' ? 'Không kết nối được Trạm camera trên máy tính này' : e.message;
+        this.err = e.name === 'TypeError' ? 'Không kết nối được Trạm camera trên máy tính này' : camErr(e.message);
       }
       if (this.closed) break;
       await sleep(wait); wait = Math.min(wait * 2, 15000);
