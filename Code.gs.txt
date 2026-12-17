@@ -8,7 +8,7 @@
  * KHÔNG CẦN SỬA GÌ TRONG FILE NÀY. Làm theo hướng dẫn cài đặt trong ứng dụng.
  */
 
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 const FOLDER_NAME = 'QuayQuanLyDon';
 const SHEET_TITLE = 'Quay & Quản lý đơn - Dữ liệu';
 const COLS = ['File ID', 'Bắt đầu', 'Kết thúc', 'Mã đơn', 'Mã khác', 'Loại', 'Bàn', 'Thiết bị',

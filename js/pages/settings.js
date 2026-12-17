@@ -161,7 +161,7 @@ function changePassword() {
 }
 
 // ---------------------------------------------------------------- tài khoản nhân viên
-const ACC_SCRIPT = 4;
+const ACC_SCRIPT = 5;
 function scriptUpdateBox(s) {
   return `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Cần cập nhật mã Google lên bản ${ACC_SCRIPT}</b> để tạo tài khoản nhân viên (cửa hàng đang dùng bản ${s.scriptVersion || 1}).
     <ol class="steps small mt-s"><li><div>Bấm <b>Sao chép mã mới</b> bên dưới.</div></li>
