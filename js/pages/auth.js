@@ -99,7 +99,16 @@ function setup(box, show, onDone) {
       toast('Cài đặt cửa hàng thành công');
       onDone();
     } catch (ex) {
-      fail(ex.message);
+      const m = ex.message || '';
+      if (/quyền thực hiện|permission|authoriz|Authorization/i.test(m)) {
+        err.innerHTML = `<div class="alert bad">${icon('alert')}<div><b>Google chưa được cấp quyền Drive cho mã cửa hàng.</b>
+          <ol style="margin:8px 0 0;padding-left:18px"><li>Mở dự án trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a>.</li>
+          <li>Ở ô chọn hàm cạnh nút <b>▶ Chạy</b>, chọn <b>setup</b> rồi bấm <b>▶ Chạy</b>.</li>
+          <li><b>Xem xét quyền</b> → chọn tài khoản → <b>Nâng cao</b> → <b>Đi tới… (không an toàn)</b> → <b>Cho phép</b>.</li>
+          <li>Thấy dòng "Xong" thì quay lại đây bấm <b>Hoàn tất cài đặt</b>.</li></ol></div></div>`;
+      } else if (/Không kết nối được/.test(m)) {
+        err.innerHTML = `<div class="alert bad">${icon('alert')}<div>${esc(m)}<div class="small mt-s">Mở thử link trên trình duyệt: đúng sẽ thấy <code>{"ok":true,"app":"quay-quan-ly-don"…}</code>. Nếu thấy <b>Script function not found: doGet</b> thì mã chưa được lưu: dán mã, bấm Lưu, rồi <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản mới → Triển khai</b>. Nếu thấy trang đăng nhập Google thì chọn lại quyền truy cập <b>Bất kỳ ai</b>.</div></div></div>`;
+      } else fail(m);
     } finally { setBusy(btn, false); }
   };
 }
