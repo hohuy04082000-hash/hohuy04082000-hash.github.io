@@ -45,7 +45,7 @@ export function render(page, {topRight, go}) {
       const srcLabel = st.cfg.source.kind === 'ip' ? `Camera IP · ${st.cfg.source.label || ''}` : (st.cfg.source.label || 'Camera thiết bị');
       el.innerHTML = `
         <div class="tile-head">
-          <div class="grow"><div class="tile-name ellipsis">${esc(st.cfg.name)}</div><div class="xs faint ellipsis">${esc(srcLabel)}</div></div>
+          <div class="grow"><div class="tile-name ellipsis">${esc(st.cfg.name)}</div><div class="xs faint ellipsis">${esc(srcLabel)}</div><div data-staff></div></div>
           <span data-pill></span>
           <select class="input sm" data-type style="width:auto" title="Loại đơn">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select>
         </div>
@@ -66,6 +66,7 @@ export function render(page, {topRight, go}) {
         </div>`;
       el.querySelector('.tile-view').prepend(st.canvas);
       el.addEventListener('pointerdown', () => { if (rig.activeId !== st.cfg.id) rig.setActive(st.cfg.id); });
+      el.querySelector('[data-staff]').onclick = () => go('cai-dat?tab=nhanvien');
       el.querySelector('[data-type]').value = st.type;
       el.querySelector('[data-type]').onchange = e => st.setType(e.target.value);
       el.querySelector('[data-end]').onclick = () => st.closeOrder('stopped');
@@ -100,6 +101,11 @@ export function render(page, {topRight, go}) {
       error: '<span class="pill bad">Lỗi</span>',
     }[st.state];
     el.querySelector('[data-pill]').innerHTML = pill;
+    const who = st.order ? st.order.staff : st.cfg.staff;
+    const sEl = el.querySelector('[data-staff]');
+    sEl.className = 'tile-staff ellipsis' + (who ? '' : ' none');
+    sEl.title = 'Người đóng hàng (quản lý đổi trong Cài đặt → Nhân viên)';
+    sEl.innerHTML = `${icon('user', 's')}${who ? esc(who) : 'Chưa gán người đóng'}`;
     const ph = el.querySelector('[data-ph]');
     ph.classList.toggle('hide', on);
     st.canvas.style.visibility = on ? 'visible' : 'hidden';

@@ -95,7 +95,7 @@ function setup(box, show, onDone) {
       }
       const key = await passKey(f.pw.value);
       const d = await call('setup', {shopName: f.shop.value.trim()}, {url, key, timeout: 90000});
-      session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0});
+      session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, hasManager: !!d.hasManager, staffList: d.staffList || []});
       toast('Cài đặt cửa hàng thành công');
       onDone();
     } catch (ex) {
@@ -135,7 +135,7 @@ function login(box, show, onDone, {url = ''} = {}) {
     try {
       const key = await passKey(f.pw.value);
       const d = await call('login', {}, {url: u, key, timeout: 45000});
-      session.set({url: u, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0});
+      session.set({url: u, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, hasManager: !!d.hasManager, staffList: d.staffList || []});
       toast(`Xin chào ${d.shopName}`);
       onDone();
     } catch (ex) {

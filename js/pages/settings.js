@@ -7,12 +7,14 @@ import {license} from '../license.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
 import {logout, applyTheme, vendorButtons} from '../main.js';
+import {manager, mgrHash, MANAGER_SCRIPT} from '../manager.js';
 
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 
 const TABS = [
   ['cuahang', 'store', 'Cửa hàng'],
+  ['nhanvien', 'user', 'Nhân viên'],
   ['ban', 'cctv', 'Bàn & camera'],
   ['ghihinh', 'video', 'Ghi hình'],
   ['quetma', 'scan', 'Quét mã'],
@@ -31,7 +33,7 @@ export function render(page) {
     tab = k;
     $$('[data-t]', page).forEach(b => b.classList.toggle('on', b.dataset.t === k));
     pane.innerHTML = '';
-    ({cuahang, ban, ghihinh, quetma, chiase, gioithieu})[k](pane);
+    ({cuahang, nhanvien, ban, ghihinh, quetma, chiase, gioithieu})[k](pane);
     history.replaceState(null, '', `#/cai-dat?tab=${k}`);
   };
   $$('[data-t]', page).forEach(b => b.onclick = () => show(b.dataset.t));
@@ -109,17 +111,21 @@ function cuahang(el) {
   bindLicense(el);
   $('#saveName', el).onclick = async e => {
     const btn = e.currentTarget;
+    const mgrKey = await manager.ask('Đổi tên cửa hàng cần mật khẩu quản lý.');
+    if (mgrKey == null) return;
     setBusy(btn, true);
     try {
-      const d = await call('settings', {shopName: $('#shopName', el).value});
+      const d = await call('settings', {shopName: $('#shopName', el).value, mgrKey});
       session.patch({shopName: d.shopName});
       toast('Đã đổi tên cửa hàng');
       document.querySelectorAll('.shop-chip .ellipsis')[0].textContent = d.shopName;
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
   };
   $('#retention', el).onchange = async e => {
+    const mgrKey = await manager.ask('Đổi thời gian giữ video cần mật khẩu quản lý.');
+    if (mgrKey == null) { e.target.value = String(session.get().retentionMonths || 0); return; }
     try {
-      const d = await call('settings', {retentionMonths: +e.target.value});
+      const d = await call('settings', {retentionMonths: +e.target.value, mgrKey});
       session.patch({retentionMonths: d.retentionMonths});
       toast('Đã lưu');
     } catch (ex) { toast(ex.message, 'bad'); }
@@ -132,13 +138,13 @@ function cuahang(el) {
       ? `<div class="row between small"><span class="muted">Google Drive đã dùng</span><b>${fmtBytes(d.storageUsed)} / ${fmtBytes(d.storageLimit)}</b></div><div class="meter mt-s"><i style="width:${Math.min(100, d.storageUsed / d.storageLimit * 100).toFixed(1)}%"></i></div>`
       : `<div class="small muted">Không đọc được dung lượng Drive.</div>`;
   }).catch(ex => { const b = $('#storage', el); if (b) b.innerHTML = `<div class="small" style="color:var(--bad)">${esc(ex.message)}</div>`; });
-  $('#chPw', el).onclick = () => changePassword();
+  $('#chPw', el).onclick = async () => { const k = await manager.ask('Đổi mật khẩu cửa hàng cần mật khẩu quản lý.'); if (k != null) changePassword(k); };
   $('#logout', el).onclick = async () => {
     if (await confirmBox('Đăng xuất cửa hàng trên thiết bị này?', {ok: 'Đăng xuất'})) logout();
   };
 }
 
-function changePassword() {
+function changePassword(mgrKey = '') {
   const d = dialog({
     title: 'Đổi mật khẩu cửa hàng',
     body: `<div class="form"><div class="field"><label>Mật khẩu mới</label><input class="input" type="password" id="p1" minlength="6" autocomplete="new-password" autofocus></div>
@@ -150,12 +156,169 @@ function changePassword() {
       if (p1 !== p2) { toast('Hai mật khẩu không giống nhau', 'bad'); return false; }
       try {
         const newKey = await passKey(p1);
-        await call('password', {newKey});
+        await call('password', {newKey, mgrKey});
         session.patch({key: newKey});
         toast('Đã đổi mật khẩu');
       } catch (ex) { toast(ex.message, 'bad'); return false; }
     }}],
   });
+}
+
+// ---------------------------------------------------------------- nhân viên & quản lý
+function scriptUpdateBox(s) {
+  return `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Cần cập nhật mã Google lên bản ${MANAGER_SCRIPT}</b> để dùng tính năng người đóng hàng và mật khẩu quản lý (cửa hàng đang dùng bản ${s.scriptVersion || 1}).
+    <ol class="steps small mt-s"><li><div>Bấm <b>Sao chép mã mới</b> bên dưới.</div></li>
+    <li><div>Mở <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → dự án của cửa hàng → bấm vào khung mã, <b>Ctrl+A</b> rồi dán đè (Ctrl+V) → bấm 💾 <b>Lưu</b>.</div></li>
+    <li><div><b>Triển khai → Quản lý các bản triển khai</b> → bấm ✏️ → ô Phiên bản chọn <b>Phiên bản mới</b> → <b>Triển khai</b>. Link giữ nguyên, không cần đăng nhập lại.</div></li>
+    <li><div>Quay lại đây bấm <b>Kiểm tra lại</b>.</div></li></ol>
+    <div class="row mt-s"><button class="btn sm" id="copyCode4">${icon('copy', 's')}Sao chép mã mới</button><button class="btn sm" id="recheck4">${icon('refresh', 's')}Kiểm tra lại</button></div></div></div>`;
+}
+
+async function refreshLogin() {
+  const d = await call('login', {}, {timeout: 30000});
+  session.patch({scriptVersion: d.version || 0, hasManager: !!d.hasManager, staffList: d.staffList || []});
+  return d;
+}
+
+function nhanvien(el) {
+  const s = session.get();
+  const sup = manager.supported, has = manager.hasPassword, open = manager.unlocked;
+  const roster = s.staffList || [];
+  const list = stations();
+  el.innerHTML = (sup ? '' : scriptUpdateBox(s)) +
+    card('Người đóng hàng tại thiết bị này', `
+      <p class="small muted">Mỗi bàn gắn cố định với một nhân viên. Tên người đóng được in lên video và lưu cùng đơn, để biết <b>ai đóng đơn nào</b>. ${has ? 'Chỉ người quản lý mới đổi được.' : ''}</p>
+      <div class="list">${list.map((st, i) => `
+        <div class="list-item"><div class="ico-box">${icon('user')}</div>
+          <div class="grow"><b>${st.staff ? esc(st.staff) : '<span style="color:var(--warn)">Chưa gán người đóng</span>'}</b><div class="small muted ellipsis">${esc(st.name)}${st.enabled === false ? ' · đang tắt' : ''}</div></div>
+          <button class="btn sm" data-assign="${i}" ${sup ? '' : 'disabled'}>${icon(has && !open ? 'lock' : 'edit', 's')}Đổi</button></div>`).join('')}</div>`,
+      has ? `<span class="pill ${open ? 'ok' : ''}">${icon(open ? 'check' : 'lock', 's')}${open ? 'Đang mở khóa' : 'Đã khóa'}</span>` : '') +
+    card('Danh sách nhân viên của cửa hàng', `
+      <p class="small muted">Dùng chung cho mọi thiết bị. Khi gán người đóng ở bàn, chọn tên từ danh sách này để thống kê không bị lệch tên.</p>
+      <div class="chips mb">${roster.length ? roster.map((n, i) => `<span class="chip">${esc(n)}<button class="btn icon xs ghost" data-delstaff="${i}" title="Xóa" ${sup ? '' : 'disabled'}>${icon('x', 's')}</button></span>`).join('') : '<span class="small muted">Chưa có nhân viên nào.</span>'}</div>
+      <form class="row nowrap" id="addStaffForm"><input class="input" id="newStaff" maxlength="60" placeholder="Tên nhân viên, vd. Lan" ${sup ? '' : 'disabled'}><button class="btn pri" ${sup ? '' : 'disabled'}>${icon('plus')}Thêm</button></form>`) +
+    card('Mật khẩu quản lý', `
+      <p class="small muted">Nhân viên dùng <b>mật khẩu cửa hàng</b> để đăng nhập và quay đơn. <b>Mật khẩu quản lý</b> là mật khẩu riêng của chủ/quản lý, cần khi: gán người đóng hàng, sửa danh sách nhân viên, xóa video, đổi tên hoặc mật khẩu cửa hàng, xóa dữ liệu thiết bị.</p>
+      ${has ? `<div class="alert ok mb">${icon('shield')}<div class="small">Đã bật mật khẩu quản lý.${open ? ' Thiết bị này đang mở khóa (tự khóa sau 10 phút).' : ''}</div></div>`
+        : `<div class="alert warn mb">${icon('alert')}<div class="small">Chưa đặt mật khẩu quản lý: <b>ai có mật khẩu cửa hàng cũng đổi được người đóng hàng</b>. Hãy đặt ngay.</div></div>`}
+      <div class="row">
+        <button class="btn ${has ? '' : 'pri'}" id="setMgr" ${sup ? '' : 'disabled'}>${icon('lock')}${has ? 'Đổi mật khẩu quản lý' : 'Đặt mật khẩu quản lý'}</button>
+        ${has && open ? `<button class="btn" id="lockNow">${icon('lock')}Khóa ngay</button><button class="btn ghost danger" id="rmMgr">Gỡ mật khẩu</button>` : ''}
+      </div>
+      <div class="hint mt-s">Quên mật khẩu quản lý: chủ cửa hàng mở dự án trên script.google.com, chọn hàm <b>resetManager</b> ở thanh trên cùng rồi bấm <b>Chạy</b>, sau đó đặt lại tại đây.</div>`);
+  const again = () => nhanvien(el);
+  $('#copyCode4', el)?.addEventListener('click', async () => {
+    const code = await (await fetch('Code.gs.txt', {cache: 'no-store'})).text();
+    copyText(code).then(() => toast('Đã sao chép mã mới'));
+  });
+  $('#recheck4', el)?.addEventListener('click', async e => {
+    setBusy(e.currentTarget, true);
+    try { await refreshLogin(); toast(manager.supported ? 'Đã cập nhật xong mã Google' : 'Mã Google vẫn là bản cũ. Kiểm tra lại bước Triển khai → Phiên bản mới.', manager.supported ? 'ok' : 'warn', 6000); }
+    catch (ex) { toast(ex.message, 'bad'); }
+    again();
+  });
+  $$('[data-assign]', el).forEach(b => b.onclick = async () => {
+    if (await manager.ask('Gán người đóng hàng cần mật khẩu quản lý.') == null) return;
+    assignStaff(list[+b.dataset.assign], again);
+  });
+  const saveRoster = async (next, msg) => {
+    const mgrKey = await manager.ask('Sửa danh sách nhân viên cần mật khẩu quản lý.');
+    if (mgrKey == null) return false;
+    try {
+      const d = await call('staffSet', {staff: next, mgrKey});
+      session.patch({staffList: d.staffList});
+      toast(msg);
+      again();
+      return true;
+    } catch (ex) { toast(ex.message, 'bad'); return false; }
+  };
+  $$('[data-delstaff]', el).forEach(b => b.onclick = async () => {
+    const n = roster[+b.dataset.delstaff];
+    if (!await confirmBox(`Xóa <b>${esc(n)}</b> khỏi danh sách? Các đơn cũ vẫn giữ tên người đóng.`, {danger: true, ok: 'Xóa'})) return;
+    saveRoster(roster.filter(x => x !== n), 'Đã xóa nhân viên');
+  });
+  $('#addStaffForm', el).onsubmit = e => {
+    e.preventDefault();
+    const n = $('#newStaff', el).value.trim();
+    if (!n) return;
+    if (roster.some(x => x.toLowerCase() === n.toLowerCase())) { toast('Tên này đã có', 'bad'); return; }
+    saveRoster([...roster, n], 'Đã thêm nhân viên');
+  };
+  $('#setMgr', el)?.addEventListener('click', async () => {
+    const old = await manager.ask('Nhập mật khẩu quản lý hiện tại để đổi.');
+    if (old == null) return;
+    const d = dialog({
+      title: has ? 'Đổi mật khẩu quản lý' : 'Đặt mật khẩu quản lý',
+      body: `<div class="form"><div class="field"><label>Mật khẩu quản lý mới</label><input class="input" type="password" id="m1" autocomplete="new-password" autofocus></div>
+        <div class="field"><label>Nhập lại</label><input class="input" type="password" id="m2" autocomplete="new-password"></div>
+        <div class="hint">Tối thiểu 4 ký tự, <b>khác mật khẩu cửa hàng</b>. Không báo mật khẩu này cho nhân viên.</div></div>`,
+      actions: [{label: 'Hủy'}, {label: 'Lưu', kind: 'pri', onClick: async () => {
+        const p1 = $('#m1', d.body).value, p2 = $('#m2', d.body).value;
+        if (p1.length < 4) { toast('Mật khẩu tối thiểu 4 ký tự', 'bad'); return false; }
+        if (p1 !== p2) { toast('Hai mật khẩu không giống nhau', 'bad'); return false; }
+        if (await passKey(p1) === session.get().key) { toast('Mật khẩu quản lý phải khác mật khẩu cửa hàng', 'bad'); return false; }
+        try {
+          const newMgrKey = await mgrHash(p1);
+          await call('managerSet', {mgrKey: old, newMgrKey});
+          session.patch({hasManager: true});
+          manager.remember(newMgrKey);
+          toast('Đã lưu mật khẩu quản lý');
+          again();
+        } catch (ex) { toast(ex.message, 'bad'); return false; }
+      }}],
+    });
+  });
+  $('#lockNow', el)?.addEventListener('click', () => { manager.lock(); toast('Đã khóa'); again(); });
+  $('#rmMgr', el)?.addEventListener('click', async () => {
+    if (!await confirmBox('Gỡ mật khẩu quản lý? Sau đó ai có mật khẩu cửa hàng cũng đổi được người đóng hàng và xóa video.', {danger: true, ok: 'Gỡ'})) return;
+    try {
+      await call('managerSet', {mgrKey: manager.key, newMgrKey: ''});
+      session.patch({hasManager: false});
+      manager.lock();
+      toast('Đã gỡ mật khẩu quản lý');
+      again();
+    } catch (ex) { toast(ex.message, 'bad'); }
+  });
+  // cập nhật danh sách nhân viên / trạng thái mới nhất từ cửa hàng
+  if (!el.dataset.synced) {
+    el.dataset.synced = '1';
+    refreshLogin().then(d => {
+      if (el.isConnected && (JSON.stringify(d.staffList || []) !== JSON.stringify(roster) || !!d.hasManager !== has || (d.version || 0) !== (s.scriptVersion || 0))) again();
+    }).catch(() => {});
+  }
+}
+
+function assignStaff(st, done) {
+  const roster = session.get().staffList || [];
+  const d = dialog({
+    title: `Người đóng hàng · ${esc(st.name)}`,
+    body: `<div class="form">
+      ${roster.length ? `<div class="field"><label>Chọn nhân viên</label><div class="pick-list">${roster.map(n => `<button class="btn ${n === st.staff ? 'pri' : ''}" data-pick="${esc(n)}">${icon('user', 's')}${esc(n)}</button>`).join('')}</div></div>` : ''}
+      <div class="field"><label>${roster.length ? 'Hoặc nhập tên khác' : 'Tên người đóng hàng'}</label><input class="input" id="staffName" maxlength="60" value="${esc(roster.includes(st.staff) ? '' : st.staff || '')}" placeholder="vd. Lan"></div>
+      <div class="hint">Tên mới nhập tay sẽ được thêm vào danh sách nhân viên.</div></div>`,
+    actions: [
+      ...(st.staff ? [{label: 'Bỏ gán', kind: 'ghost danger', onClick: () => { setStaff(''); }}] : []),
+      {label: 'Hủy'},
+      {label: 'Lưu', kind: 'pri', onClick: () => {
+        const n = $('#staffName', d.body).value.trim();
+        if (!n) { toast('Chọn hoặc nhập tên nhân viên', 'bad'); return false; }
+        setStaff(n);
+      }}],
+  });
+  $$('[data-pick]', d.body).forEach(b => b.onclick = () => { setStaff(b.dataset.pick); d.close(); });
+  function setStaff(n) {
+    const all = stations();
+    const i = all.findIndex(x => x.id === st.id);
+    if (i < 0) return;
+    all[i] = {...all[i], staff: n};
+    saveStations(all);
+    rig.reload();
+    if (n && !roster.some(x => x.toLowerCase() === n.toLowerCase())) {
+      call('staffSet', {staff: [...roster, n], mgrKey: manager.key}).then(r => { session.patch({staffList: r.staffList}); done(); }).catch(() => {});
+    }
+    toast(n ? `${st.name}: ${n}` : 'Đã bỏ gán');
+    done();
+  }
 }
 
 // ---------------------------------------------------------------- bàn & camera
@@ -167,7 +330,7 @@ function ban(el) {
       <p class="small muted">Mỗi bàn dùng một camera. Máy tính có thể chạy nhiều bàn cùng lúc (nhiều webcam USB hoặc camera IP).</p>
       <div class="list">${list.map((s, i) => `
         <div class="list-item"><div class="ico-box">${icon(s.source.kind === 'ip' ? 'cctv' : 'camera')}</div>
-          <div class="grow"><b>${esc(s.name)}</b>${s.enabled === false ? ' <span class="pill">Tắt</span>' : ''}<div class="small muted ellipsis">${s.source.kind === 'ip' ? 'Camera IP · ' + esc(s.source.label || '') : esc(s.source.label || 'Camera của thiết bị')}</div></div>
+          <div class="grow"><b>${esc(s.name)}</b>${s.enabled === false ? ' <span class="pill">Tắt</span>' : ''}<div class="small muted ellipsis">${s.source.kind === 'ip' ? 'Camera IP · ' + esc(s.source.label || '') : esc(s.source.label || 'Camera của thiết bị')}</div><div class="small ellipsis">${icon('user', 's')} ${s.staff ? esc(s.staff) : '<span class="muted">Chưa gán người đóng</span>'}</div></div>
           <button class="btn sm" data-edit="${i}">${icon('edit', 's')}Sửa</button></div>`).join('')}</div>
       ${full ? `<div class="alert warn mt">${icon('lock')}<div class="small">Gói hiện tại cho phép tối đa <b>${max}</b> bàn trên mỗi thiết bị. Liên hệ nhà cung cấp để nâng gói.</div></div>` : ''}
       <button class="btn pri mt" id="add" ${full ? 'disabled' : ''}>${icon('plus')}Thêm bàn</button>`) +
@@ -548,6 +711,7 @@ function gioithieu(el) {
   $('#runDiag', el).onclick = runDiag;
   runDiag();
   $('#wipe', el).onclick = async () => {
+    if (await manager.ask('Xóa dữ liệu thiết bị sẽ xóa cả người đóng hàng đã gán, cần mật khẩu quản lý.') == null) return;
     const n = uploader.count;
     if (!await confirmBox(`Xóa cài đặt và đăng xuất trên thiết bị này?${n ? ` <b>${n} video chưa tải lên sẽ bị mất.</b>` : ''} Video đã lưu trên Google Drive không bị ảnh hưởng.`, {danger: true, ok: 'Xóa dữ liệu'})) return;
     await rig.stopAll();

@@ -195,7 +195,7 @@ export class Station extends EventTarget {
     const lines = [];
     if (settings.get('overlayShop')) lines.push([session.get()?.shopName || '', .8]);
     lines.push([`Mã đơn: ${o.code}`, 1]);
-    lines.push([`${typeLabel(o.type)} · ${this.cfg.name}`, .85]);
+    lines.push([`${typeLabel(o.type)} · ${this.cfg.name}${o.staff ? ' · ' + o.staff : ''}`, .85]);
     if (o.dup) lines.push([`QUAY LẠI · đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)}`, .8]);
     lines.push([fmtClock(now), 1]);
     const rows = lines.filter(l => l[0]);
@@ -277,7 +277,7 @@ export class Station extends EventTarget {
   openOrder(code, others = [], via = 'camera') {
     if (!this.stream) { this.setState('error', 'Trình duyệt này không hỗ trợ ghi hình. Hãy dùng Chrome, Edge hoặc Safari mới.'); return; }
     const now = Date.now();
-    this.order = {code, codes: new Set([code, ...others]), start: now, type: this.type, via};
+    this.order = {code, codes: new Set([code, ...others]), start: now, type: this.type, via, staff: this.cfg.staff || ""};
     this.offer = null;
     this.checkDup(this.order);
     const tracks = [...this.stream.getVideoTracks()];
@@ -322,7 +322,8 @@ export class Station extends EventTarget {
             await uploader.add({
               id: `${o.start}_${safeName(o.code)}`, blob, mime: type.split(';')[0],
               meta: {code: o.code, aliases: [...o.codes].filter(c => c !== o.code).join(' '), type: o.type,
-                station: this.cfg.name, device: deviceName(), start: o.start, end, reason,
+                station: this.cfg.name, device: o.staff && (session.get()?.scriptVersion || 0) < 4 ? `${o.staff} · ${deviceName()}` : deviceName(),
+                staff: o.staff || '', start: o.start, end, reason,
                 ...(o.dup ? {note: `Quay lại (đơn trùng, đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)})`} : {})},
             });
           } catch (e) {

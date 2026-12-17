@@ -8,13 +8,13 @@
  * KHÔNG CẦN SỬA GÌ TRONG FILE NÀY. Làm theo hướng dẫn cài đặt trong ứng dụng.
  */
 
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 const FOLDER_NAME = 'QuayQuanLyDon';
 const SHEET_TITLE = 'Quay & Quản lý đơn - Dữ liệu';
 const COLS = ['File ID', 'Bắt đầu', 'Kết thúc', 'Mã đơn', 'Mã khác', 'Loại', 'Bàn', 'Thiết bị',
-  'Thời lượng (giây)', 'Dung lượng (MB)', 'Link video', 'Ghi chú', 'Gắn cờ', 'Lý do kết thúc'];
+  'Thời lượng (giây)', 'Dung lượng (MB)', 'Link video', 'Ghi chú', 'Gắn cờ', 'Lý do kết thúc', 'Người đóng'];
 const C = { id: 0, start: 1, end: 2, code: 3, aliases: 4, type: 5, station: 6, device: 7,
-  seconds: 8, mb: 9, link: 10, note: 11, flag: 12, reason: 13 };
+  seconds: 8, mb: 9, link: 10, note: 11, flag: 12, reason: 13, staff: 14 };
 const TYPES = { dong: 'Đóng hàng', hoan: 'Hàng hoàn', kiem: 'Kiểm hàng' };
 
 // ================================================================ cổng vào
@@ -28,7 +28,8 @@ function doPost(e) {
     const open = { info: info_, setup: setupShop_ };
     const secured = {
       login: login_, init: init_, chunk: chunk_, status: status_, list: list_, get: get_, stats: stats_,
-      update: update_, remove: remove_, settings: settings_, password: password_
+      update: update_, remove: remove_, settings: settings_, password: password_,
+      managerCheck: managerCheck_, managerSet: managerSet_, staffSet: staffSet_
     };
     let fn = open[req.action];
     if (!fn) {
@@ -52,6 +53,12 @@ function setup() {
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }
   });
   Logger.log('Xong. Thư mục: ' + rootFolder_().getUrl());
+}
+
+/** Quên mật khẩu quản lý: chạy hàm này 1 lần trong trình soạn thảo để xóa, rồi đặt lại trong ứng dụng. */
+function resetManager() {
+  props_().deleteProperty('mgrHash');
+  Logger.log('Đã xóa mật khẩu quản lý. Mở ứng dụng → Cài đặt → Nhân viên để đặt lại.');
 }
 
 // ================================================================ tiện ích
@@ -107,7 +114,7 @@ function sheet_() {
   const id = props_().getProperty('sheetId');
   if (id) {
     try {
-      if (!DriveApp.getFileById(id).isTrashed()) return SpreadsheetApp.openById(id).getSheets()[0];
+      if (!DriveApp.getFileById(id).isTrashed()) return upgradeCols_(SpreadsheetApp.openById(id).getSheets()[0]);
     } catch (e) { /* tạo lại */ }
   }
   const ss = SpreadsheetApp.create(SHEET_TITLE);
@@ -115,11 +122,24 @@ function sheet_() {
   sh.setName('Đơn hàng');
   sh.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold').setBackground('#eef2ff');
   sh.setFrozenRows(1);
+  props_().setProperty('cols', String(COLS.length));
   sh.getRange('A:A').setNumberFormat('@');
   sh.getRange('D:E').setNumberFormat('@'); // giữ nguyên mã đơn dạng chữ
   sh.getRange('B:C').setNumberFormat('dd/MM/yyyy HH:mm:ss');
   DriveApp.getFileById(ss.getId()).moveTo(rootFolder_());
   props_().setProperty('sheetId', ss.getId());
+  return sh;
+}
+
+/** Sheet tạo từ bản cũ: thêm các cột mới (vd. "Người đóng") vào hàng tiêu đề */
+function upgradeCols_(sh) {
+  const p = props_();
+  if (Number(p.getProperty('cols') || 0) >= COLS.length) return sh;
+  const head = sh.getRange(1, 1, 1, COLS.length).getValues()[0];
+  for (let i = 0; i < COLS.length; i++) {
+    if (!head[i]) sh.getRange(1, i + 1).setValue(COLS[i]).setFontWeight('bold').setBackground('#eef2ff');
+  }
+  p.setProperty('cols', String(COLS.length));
   return sh;
 }
 
@@ -137,7 +157,7 @@ function toItem_(r) {
     aliases: String(r[C.aliases] || ''), type: String(r[C.type] || 'dong'), station: String(r[C.station] || ''),
     device: String(r[C.device] || ''), seconds: Number(r[C.seconds]) || 0, mb: Number(r[C.mb]) || 0,
     link: String(r[C.link] || ''), note: String(r[C.note] || ''), flag: r[C.flag] === true || r[C.flag] === 'TRUE',
-    reason: String(r[C.reason] || '')
+    reason: String(r[C.reason] || ''), staff: String(r[C.staff] || '')
   };
 }
 
@@ -156,7 +176,9 @@ function shopInfo_() {
     retentionMonths: Number(p.getProperty('retention') || 0),
     folderUrl: rootFolder_().getUrl(),
     sheetUrl: sheet_().getParent().getUrl(),
-    version: APP_VERSION
+    version: APP_VERSION,
+    hasManager: !!p.getProperty('mgrHash'),
+    staffList: staffList_()
   };
 }
 
@@ -212,6 +234,7 @@ function login_() {
 
 function settings_(req) {
   const p = props_();
+  if (req.shopName != null || req.retentionMonths != null) needManager_(req);
   if (req.shopName != null) {
     const n = String(req.shopName).trim();
     if (!n) throw new Error('Thiếu tên cửa hàng');
@@ -230,10 +253,54 @@ function settings_(req) {
 }
 
 function password_(req) {
+  needManager_(req);
   if (!req.newKey || String(req.newKey).length < 32) throw new Error('Mật khẩu mới không hợp lệ');
   const salt = Utilities.getUuid();
   props_().setProperties({ salt: salt, pwHash: hash_(salt + ':' + req.newKey) });
   return {};
+}
+
+// ================================================================ quản lý & nhân viên
+// Mật khẩu quản lý: chỉ người quản lý mới gán người đóng hàng, sửa danh sách nhân viên,
+// xóa video, đổi tên / mật khẩu cửa hàng. Chưa đặt thì ai có mật khẩu cửa hàng cũng làm được.
+function managerOk_(mgrKey) {
+  const p = props_();
+  const stored = p.getProperty('mgrHash');
+  if (!stored) return true;
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('mgrFails') || 0);
+  if (fails >= 10) throw new Error('Nhập sai mật khẩu quản lý quá nhiều lần, thử lại sau 10 phút');
+  if (mgrKey && hash_(p.getProperty('mgrSalt') + ':' + mgrKey) === stored) return true;
+  cache.put('mgrFails', String(fails + 1), 600);
+  return false;
+}
+function needManager_(req) {
+  if (!managerOk_(req.mgrKey)) throw new Error('Cần mật khẩu quản lý (mật khẩu sai hoặc đã được đổi)');
+}
+function managerCheck_(req) {
+  needManager_(req);
+  return { hasManager: !!props_().getProperty('mgrHash') };
+}
+function managerSet_(req) {
+  needManager_(req);
+  if (req.newMgrKey === '') { props_().deleteProperty('mgrHash'); return { hasManager: false }; }
+  if (!req.newMgrKey || String(req.newMgrKey).length < 32) throw new Error('Mật khẩu quản lý không hợp lệ');
+  if (req.newMgrKey === req.key) throw new Error('Mật khẩu quản lý phải khác mật khẩu cửa hàng');
+  const p = props_();
+  const salt = Utilities.getUuid();
+  p.setProperties({ mgrSalt: salt, mgrHash: hash_(salt + ':' + req.newMgrKey) });
+  return { hasManager: true };
+}
+function staffList_() {
+  try { return JSON.parse(props_().getProperty('staff') || '[]'); } catch (e) { return []; }
+}
+function staffSet_(req) {
+  needManager_(req);
+  const seen = {};
+  const list = (Array.isArray(req.staff) ? req.staff : []).map(function (n) { return String(n || '').trim().slice(0, 60); })
+    .filter(function (n) { if (!n || seen[n.toUpperCase()]) return false; seen[n.toUpperCase()] = 1; return true; }).slice(0, 200);
+  props_().setProperty('staff', JSON.stringify(list));
+  return { staffList: list };
 }
 
 // ================================================================ tải video lên
@@ -305,7 +372,8 @@ function finalize_(fileId, m, size) {
     sheet_().appendRow([
       fileId, new Date(m.start), new Date(m.end), String(m.code), String(m.aliases || ''),
       TYPES[m.type] ? m.type : 'dong', String(m.station || ''), String(m.device || ''),
-      Math.round((m.end - m.start) / 1000), Math.round(size / 104857.6) / 10, link, '', false, String(m.reason || '')
+      Math.round((m.end - m.start) / 1000), Math.round(size / 104857.6) / 10, link, '', false, String(m.reason || ''),
+      String(m.staff || '').slice(0, 60)
     ]);
   });
   return { id: fileId, link: link };
@@ -316,6 +384,7 @@ function match_(it, req) {
   if (req.from && it.start < req.from) return false;
   if (req.to && it.start > req.to) return false;
   if (req.station && it.station !== req.station) return false;
+  if (req.staff && it.staff !== req.staff) return false;
   if (req.type && it.type !== req.type) return false;
   if (req.flag && !it.flag) return false;
   if (req.q) {
@@ -348,7 +417,7 @@ function stats_(req) {
   const month = today.slice(0, 7);
   const byDay = {};
   for (let i = days - 1; i >= 0; i--) byDay[dayKey(now.getTime() - i * 86400000)] = 0;
-  const st = {}, ty = {};
+  const st = {}, ty = {}, sf = {};
   const out = { today: 0, week: 0, month: 0, total: 0, totalMB: 0, flagged: 0, returns: 0, avgSeconds: 0 };
   let secSum = 0;
   const weekAgo = now.getTime() - 7 * 86400000;
@@ -369,12 +438,19 @@ function stats_(req) {
     const s = st[key] || (st[key] = { name: key, n: 0, sec: 0, today: 0 });
     s.n++; s.sec += it.seconds; if (k === today) s.today++;
     ty[it.type] = (ty[it.type] || 0) + 1;
+    const pk = it.staff || '-';
+    const f = sf[pk] || (sf[pk] = { name: pk, n: 0, sec: 0, today: 0 });
+    f.n++; f.sec += it.seconds; if (k === today) f.today++;
   });
   out.avgSeconds = out.total ? Math.round(secSum / out.total) : 0;
   out.totalMB = Math.round(out.totalMB);
   out.byDay = Object.keys(byDay).map(function (d) { return { d: d, n: byDay[d] }; });
   out.byStation = Object.keys(st).map(function (k) {
     const s = st[k];
+    return { name: s.name, n: s.n, today: s.today, avgSeconds: Math.round(s.sec / s.n) };
+  }).sort(function (a, b) { return b.n - a.n; });
+  out.byStaff = Object.keys(sf).map(function (k) {
+    const s = sf[k];
     return { name: s.name, n: s.n, today: s.today, avgSeconds: Math.round(s.sec / s.n) };
   }).sort(function (a, b) { return b.n - a.n; });
   out.byType = ty;
@@ -395,6 +471,7 @@ function update_(req) {
 }
 
 function remove_(req) {
+  needManager_(req);
   return withLock_(function () {
     const r = findRow_(req.id);
     try { DriveApp.getFileById(req.id).setTrashed(true); } catch (e) { /* file đã bị xóa */ }

@@ -69,10 +69,14 @@ export function render(page, {topRight, go}) {
           ${s.byStation.length ? `<table class="table"><thead><tr><th>Bàn</th><th class="num">Hôm nay</th><th class="num">Tổng</th><th class="num">TB / đơn</th></tr></thead><tbody>
             ${s.byStation.map(b => `<tr style="cursor:default"><td><b>${esc(b.name)}</b></td><td class="num">${fmtNum(b.today)}</td><td class="num">${fmtNum(b.n)}</td><td class="num">${fmtDur(b.avgSeconds)}</td></tr>`).join('')}
           </tbody></table>` : `<div class="empty small">Chưa có dữ liệu</div>`}</div>
+        ${s.byStaff ? `<div class="card"><div class="card-head"><h3 class="grow">Năng suất theo người đóng</h3></div>
+          ${s.byStaff.length ? `<table class="table"><thead><tr><th>Người đóng</th><th class="num">Hôm nay</th><th class="num">Tổng</th><th class="num">TB / đơn</th></tr></thead><tbody>
+            ${s.byStaff.map(b => `<tr style="cursor:default"><td><b>${b.name === '-' ? '<span class="muted">Chưa gán</span>' : esc(b.name)}</b></td><td class="num">${fmtNum(b.today)}</td><td class="num">${fmtNum(b.n)}</td><td class="num">${fmtDur(b.avgSeconds)}</td></tr>`).join('')}
+          </tbody></table>` : `<div class="empty small">Chưa có dữ liệu</div>`}</div>` : ''}
         <div class="card"><div class="card-head"><h3 class="grow">Đơn mới nhất</h3><a class="btn sm" href="#/don-hang">Xem tất cả</a></div>
           <div class="card-body" style="padding-top:4px;padding-bottom:4px"><div class="list">
           ${recent.length ? recent.map((it, i) => `<div class="list-item" data-i="${i}" style="cursor:pointer"><div class="ico-box">${icon('play')}</div>
-            <div class="grow"><div class="mono ellipsis" style="font-weight:650">${esc(it.code)}</div><div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)} · ${esc(it.station)}</div></div>
+            <div class="grow"><div class="mono ellipsis" style="font-weight:650">${esc(it.code)}</div><div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)} · ${esc(it.station)}${it.staff ? ' · ' + esc(it.staff) : ''}</div></div>
             <span class="small muted">${fmtDur(it.seconds)}</span></div>`).join('') : '<div class="empty small">Chưa có đơn nào</div>'}
           </div></div></div>
       </div>`;

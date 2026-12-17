@@ -388,3 +388,10 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .qstat { display: flex; flex-direction: column; padding: 10px 12px; border-radius: 10px; background: var(--line-2); }
 .qstat b { font-size: 16px; }
 @media (max-width: 900px) { .qinfo { grid-template-columns: repeat(2, minmax(0, 1fr)); } .qgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* nhân viên */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--brand-50); color: var(--brand); font-weight: 600; font-size: 14px; }
+.chip .btn { color: inherit; min-height: 0; padding: 2px; }
+.pick-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.tile-staff { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); cursor: pointer; }
+.tile-staff.none { color: var(--warn); }

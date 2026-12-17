@@ -186,7 +186,7 @@ async function refreshShop() {
   try {
     const d = await call('login', {}, {timeout: 30000});
     session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
-      shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0});
+      shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, hasManager: !!d.hasManager, staffList: d.staffList || []});
   } catch (e) {
     if (e.auth) logout('Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
   }

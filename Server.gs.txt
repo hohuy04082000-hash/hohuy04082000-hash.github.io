@@ -37,7 +37,7 @@ const DEFAULT_CONFIG = {
   expiredMode: 'readonly',    // hết hạn: readonly = chỉ xem/tìm, không quay | lock = khóa hẳn
   offlineGraceDays: 7,        // mất mạng tới máy chủ quản lý tối đa N ngày vẫn dùng bình thường
   minVersion: '',             // ứng dụng cũ hơn phải cập nhật
-  latestScriptVersion: 3,     // phiên bản mã Google mới nhất (nhắc chủ shop cập nhật)
+  latestScriptVersion: 4,     // phiên bản mã Google mới nhất (nhắc chủ shop cập nhật)
   announcement: { text: '', level: 'info' },
   vendor: { name: '', phone: '', zalo: '', email: '', web: '' },
   config: {},                 // cấu hình áp dụng cho mọi shop (ghi đè cài đặt trên thiết bị)
