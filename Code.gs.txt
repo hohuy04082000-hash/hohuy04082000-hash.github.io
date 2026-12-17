@@ -1,0 +1,222 @@
+/**
+ * VIDEO ĐÓNG HÀNG - phần chạy trên Google (miễn phí)
+ * -------------------------------------------------
+ * Nhận video từ app điện thoại -> lưu vào Google Drive (thư mục VideoDongHang/<tháng>)
+ * và ghi 1 dòng vào Google Sheet "Danh sách đơn" (mã đơn, giờ, bàn, link video).
+ *
+ * CÀI ĐẶT: xem hướng dẫn trong app (Cài đặt) hoặc README. Không cần sửa gì trong file này.
+ */
+
+const APP_FOLDER = 'VideoDongHang';
+const SHEET_TITLE = 'Video Đóng Hàng - Danh sách đơn';
+const HEADERS = ['Thời gian', 'Mã đơn', 'Mã khác', 'Bàn / người quay', 'Thời lượng (giây)',
+                 'Dung lượng (MB)', 'Link video', 'File ID', 'Kết thúc'];
+
+function doGet() {
+  return json_({ ok: true, app: 'video-dong-hang', version: 1 });
+}
+
+function doPost(e) {
+  try {
+    const req = JSON.parse(e.postData.contents);
+    const actions = { ping: ping_, init: init_, chunk: chunk_, status: status_, search: search_ };
+    const fn = actions[req.action];
+    if (!fn) throw new Error('Yêu cầu không hợp lệ');
+    return json_(Object.assign({ ok: true }, fn(req)));
+  } catch (err) {
+    return json_({ ok: false, error: String((err && err.message) || err) });
+  }
+}
+
+/** Chạy hàm này 1 lần trong trình soạn thảo để cấp quyền (nút ▶ Chạy). */
+function setup() {
+  const info = ping_();
+  Logger.log('Thư mục: ' + info.folderUrl);
+  Logger.log('Danh sách: ' + info.sheetUrl);
+  // gọi thử Drive API để cấp quyền kết nối ngoài
+  UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }
+  });
+}
+
+// ---------------------------------------------------------------- tiện ích
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function props_() { return PropertiesService.getScriptProperties(); }
+
+function rootFolder_() {
+  const id = props_().getProperty('folderId');
+  if (id) {
+    try {
+      const f = DriveApp.getFolderById(id);
+      if (!f.isTrashed()) return f;
+    } catch (e) { /* bị xóa -> tạo lại */ }
+  }
+  const it = DriveApp.getFoldersByName(APP_FOLDER);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(APP_FOLDER);
+  props_().setProperty('folderId', folder.getId());
+  return folder;
+}
+
+function monthFolder_(date) {
+  const name = Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM');
+  const root = rootFolder_();
+  const it = root.getFoldersByName(name);
+  return it.hasNext() ? it.next() : root.createFolder(name);
+}
+
+function sheet_() {
+  const id = props_().getProperty('sheetId');
+  if (id) {
+    try {
+      const file = DriveApp.getFileById(id);
+      if (!file.isTrashed()) return SpreadsheetApp.openById(id).getSheets()[0];
+    } catch (e) { /* tạo lại */ }
+  }
+  const ss = SpreadsheetApp.create(SHEET_TITLE);
+  const sh = ss.getSheets()[0];
+  sh.setName('Danh sách đơn');
+  sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  sh.getRange('B:C').setNumberFormat('@'); // giữ nguyên mã đơn dạng chữ
+  sh.getRange('A:A').setNumberFormat('dd/MM/yyyy HH:mm:ss');
+  DriveApp.getFileById(ss.getId()).moveTo(rootFolder_());
+  props_().setProperty('sheetId', ss.getId());
+  return sh;
+}
+
+function ping_() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const folder = rootFolder_();
+    const sh = sheet_();
+    return { folderUrl: folder.getUrl(), sheetUrl: sh.getParent().getUrl() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------------------------------------------------------------- tải lên
+/** Tạo phiên tải lên (resumable) của Google Drive. */
+function init_(req) {
+  const folder = monthFolder_(new Date(req.meta.start));
+  const res = UrlFetchApp.fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size', {
+      method: 'post',
+      contentType: 'application/json; charset=UTF-8',
+      headers: {
+        Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+        'X-Upload-Content-Type': req.mimeType,
+        'X-Upload-Content-Length': String(req.size)
+      },
+      payload: JSON.stringify({ name: req.name, parents: [folder.getId()], mimeType: req.mimeType }),
+      muteHttpExceptions: true
+    });
+  const h = res.getHeaders();
+  const session = h.Location || h.location;
+  if (!session) throw new Error('Không tạo được phiên tải lên: ' + res.getContentText().slice(0, 200));
+  return { session: session };
+}
+
+/** Gửi 1 phần video (base64). Phần cuối -> lưu xong, ghi vào Sheet. */
+function chunk_(req) {
+  const bytes = Utilities.base64Decode(req.data);
+  const end = req.start + bytes.length - 1;
+  const res = UrlFetchApp.fetch(req.session, {
+    method: 'put',
+    contentType: req.mimeType,
+    payload: bytes,
+    headers: { 'Content-Range': 'bytes ' + req.start + '-' + end + '/' + req.total },
+    muteHttpExceptions: true
+  });
+  return handleUpload_(res, req);
+}
+
+/** Hỏi Google đã nhận tới byte nào (để tải tiếp khi mất mạng). */
+function status_(req) {
+  const res = UrlFetchApp.fetch(req.session, {
+    method: 'put',
+    headers: { 'Content-Range': 'bytes */' + req.total },
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() === 404 || res.getResponseCode() === 410) return { expired: true };
+  return handleUpload_(res, req);
+}
+
+function handleUpload_(res, req) {
+  const code = res.getResponseCode();
+  if (code === 308) {
+    const h = res.getHeaders();
+    const range = h.Range || h.range;
+    const next = range ? Number(String(range).split('-')[1]) + 1 : 0;
+    return { done: false, next: next };
+  }
+  if (code === 200 || code === 201) {
+    const file = JSON.parse(res.getContentText());
+    return Object.assign({ done: true }, finalize_(file.id, req.meta, Number(file.size || req.total)));
+  }
+  throw new Error('Google Drive báo lỗi ' + code + ': ' + res.getContentText().slice(0, 200));
+}
+
+function finalize_(fileId, meta, size) {
+  const file = DriveApp.getFileById(fileId);
+  try {
+    // ai có link đều xem được (để mở trong app trên mọi điện thoại)
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) { /* tài khoản công ty có thể chặn chia sẻ */ }
+  const link = 'https://drive.google.com/file/d/' + fileId + '/view';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_();
+    // tránh ghi trùng khi điện thoại gửi lại phần cuối
+    const dup = sh.getRange('H:H').createTextFinder(fileId).matchEntireCell(true).findNext();
+    if (!dup) {
+      sh.appendRow([
+        new Date(meta.start), String(meta.code), String(meta.aliases || ''), String(meta.station || ''),
+        Math.round((meta.end - meta.start) / 1000), Math.round(size / 104857.6) / 10, link, fileId,
+        meta.reason || ''
+      ]);
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  return { id: fileId, link: link };
+}
+
+// ---------------------------------------------------------------- tìm kiếm
+/** Tìm theo mã đơn (một phần mã cũng được). q rỗng -> 50 đơn mới nhất. */
+function search_(req) {
+  const sh = sheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return { items: [] };
+  const q = String(req.q || '').trim().toUpperCase();
+  const limit = Math.min(Number(req.limit) || 50, 200);
+  let rows;
+  if (!q) {
+    const n = Math.min(limit, last - 1);
+    rows = sh.getRange(last - n + 1, 1, n, HEADERS.length).getValues();
+  } else {
+    const found = sh.getRange(2, 2, last - 1, 2).createTextFinder(q).matchCase(false).findAll();
+    const seen = {};
+    rows = [];
+    found.forEach(function (cell) {
+      const r = cell.getRow();
+      if (!seen[r]) {
+        seen[r] = true;
+        rows.push(sh.getRange(r, 1, 1, HEADERS.length).getValues()[0]);
+      }
+    });
+  }
+  const items = rows.map(function (r) {
+    return {
+      time: r[0] instanceof Date ? r[0].getTime() : r[0], code: r[1], aliases: r[2], station: r[3],
+      seconds: r[4], mb: r[5], link: r[6], id: r[7]
+    };
+  });
+  items.sort(function (a, b) { return b.time - a.time; });
+  return { items: items.slice(0, limit) };
+}
