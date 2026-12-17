@@ -23,7 +23,8 @@ const cv = document.createElement('canvas');
 const cx = cv.getContext('2d', {willReadFrequently: true});
 
 /** source: video / canvas / ImageBitmap. Trả về danh sách mã đọc được. */
-export async function decode(source, w, h, maxSide = 1280) {
+// Đọc ở độ phân giải gốc (tối đa 1920): thu nhỏ khung hình làm vạch mã mảnh bị nhòe, nhất là camera IP góc rộng
+export async function decode(source, w, h, maxSide = 1920) {
   if (!w || !h) return [];
   const k = Math.min(1, maxSide / Math.max(w, h));
   cv.width = Math.round(w * k);

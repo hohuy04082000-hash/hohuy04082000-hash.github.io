@@ -64,8 +64,8 @@ class DeviceSource {
 class IpSource {
   constructor(src, helper) { this.src = src; this.helper = helper.replace(/\/+$/, ''); this.frame = null; this.w = 0; this.h = 0; this.closed = false; this.err = ''; this.lastFrame = 0; }
   async open({quality, fps}) {
-    const q = camQ(quality);
-    this.params = `w=${q.w}&fps=${Math.min(fps, 25)}`;
+    // luôn lấy hình gốc (tối đa 1920px) để đọc mã; video lưu vẫn theo chất lượng đã chọn
+    this.params = `w=1920&fps=${Math.min(fps, 25)}`;
     this.loop();
     for (let i = 0; i < 150 && !this.frame && !this.closed; i++) {
       if (this.fatal) throw new Error(this.fatal);

@@ -375,6 +375,7 @@ async function editStation(st, done) {
       </div>
       <div id="ipBox" class="col">
         <div class="alert">${icon('info')}<div class="small">Camera IP cần <b>Trạm camera</b> chạy trên máy tính này và camera cùng mạng wifi/modem với máy tính.</div></div>
+        <div class="alert warn">${icon('scan')}<div class="small"><b>Để camera IP đọc được mã:</b> đặt camera <b>gần bàn</b> (cách mặt bàn 40–60 cm) sao cho tem chiếm khoảng <b>1/4 khung hình</b>, dùng <b>Luồng chính</b>. Mã <b>QR</b> trên tem đọc dễ hơn mã vạch rất nhiều. Camera treo cao, góc rộng thì nên dùng thêm <b>máy quét cầm tay</b> (USB/Bluetooth) để quét mã, camera chỉ để quay.</div></div>
         <div class="field"><label>Hãng camera</label><select class="input" id="brand">${Object.entries(BRANDS).map(([k, b]) => `<option value="${k}" ${k === ipc.brand ? 'selected' : ''}>${b.label}</option>`).join('')}</select></div>
         <div id="ipFields" class="col">
           <div class="grid grid-2">
@@ -384,7 +385,7 @@ async function editStation(st, done) {
           <div class="field"><label id="passLabel">Mật khẩu</label><input class="input" id="pass" type="password" value="${esc(ipc.pass)}" autocomplete="new-password"></div>
           <div class="grid grid-2">
             <div class="field"><label>Kênh</label><input class="input" id="ch" type="number" min="1" max="64" value="${ipc.ch || 1}"><div class="hint">Camera rời: 1. Đầu ghi: số thứ tự camera</div></div>
-            <div class="field"><label>Luồng hình</label><select class="input" id="sub"><option value="0" ${ipc.sub ? '' : 'selected'}>Chính (nét, khuyên dùng)</option><option value="1" ${ipc.sub ? 'selected' : ''}>Phụ (nhẹ hơn)</option></select></div>
+            <div class="field"><label>Luồng hình</label><select class="input" id="sub"><option value="0" ${ipc.sub ? '' : 'selected'}>Chính (nét, khuyên dùng)</option><option value="1" ${ipc.sub ? 'selected' : ''}>Phụ (mờ, khó đọc mã)</option></select></div>
           </div>
         </div>
         <div class="field" id="rawBox"><label>Link RTSP</label><input class="input mono" id="raw" value="${esc(ipc.raw)}" placeholder="rtsp://user:pass@192.168.1.50:554/..."></div>
