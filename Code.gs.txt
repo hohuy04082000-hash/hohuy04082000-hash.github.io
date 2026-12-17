@@ -1,50 +1,86 @@
 /**
- * VIDEO ĐÓNG HÀNG - phần chạy trên Google (miễn phí)
- * -------------------------------------------------
- * Nhận video từ app điện thoại -> lưu vào Google Drive (thư mục VideoDongHang/<tháng>)
- * và ghi 1 dòng vào Google Sheet "Danh sách đơn" (mã đơn, giờ, bàn, link video).
+ * ỨNG DỤNG QUAY VÀ QUẢN LÝ ĐƠN - phần chạy trên Google Drive của cửa hàng
+ * ----------------------------------------------------------------------
+ * - Video lưu trong Google Drive của chủ cửa hàng: thư mục "QuayQuanLyDon/<năm-tháng>".
+ * - Mỗi đơn là một dòng trong Google Sheet "Quay & Quản lý đơn - Dữ liệu".
+ * - Mọi yêu cầu (trừ info/setup) phải kèm mật khẩu cửa hàng (đã mã hóa).
  *
- * CÀI ĐẶT: xem hướng dẫn trong app (Cài đặt) hoặc README. Không cần sửa gì trong file này.
+ * KHÔNG CẦN SỬA GÌ TRONG FILE NÀY. Làm theo hướng dẫn cài đặt trong ứng dụng.
  */
 
-const APP_FOLDER = 'VideoDongHang';
-const SHEET_TITLE = 'Video Đóng Hàng - Danh sách đơn';
-const HEADERS = ['Thời gian', 'Mã đơn', 'Mã khác', 'Bàn / người quay', 'Thời lượng (giây)',
-                 'Dung lượng (MB)', 'Link video', 'File ID', 'Kết thúc'];
+const APP_VERSION = 2;
+const FOLDER_NAME = 'QuayQuanLyDon';
+const SHEET_TITLE = 'Quay & Quản lý đơn - Dữ liệu';
+const COLS = ['File ID', 'Bắt đầu', 'Kết thúc', 'Mã đơn', 'Mã khác', 'Loại', 'Bàn', 'Thiết bị',
+  'Thời lượng (giây)', 'Dung lượng (MB)', 'Link video', 'Ghi chú', 'Gắn cờ', 'Lý do kết thúc'];
+const C = { id: 0, start: 1, end: 2, code: 3, aliases: 4, type: 5, station: 6, device: 7,
+  seconds: 8, mb: 9, link: 10, note: 11, flag: 12, reason: 13 };
+const TYPES = { dong: 'Đóng hàng', hoan: 'Hàng hoàn', kiem: 'Kiểm hàng' };
 
+// ================================================================ cổng vào
 function doGet() {
-  return json_({ ok: true, app: 'video-dong-hang', version: 1 });
+  return json_({ ok: true, app: 'quay-quan-ly-don', version: APP_VERSION });
 }
 
 function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
-    const actions = { ping: ping_, init: init_, chunk: chunk_, status: status_, search: search_ };
-    const fn = actions[req.action];
-    if (!fn) throw new Error('Yêu cầu không hợp lệ');
+    const open = { info: info_, setup: setupShop_ };
+    const secured = {
+      login: login_, init: init_, chunk: chunk_, status: status_, list: list_, get: get_, stats: stats_,
+      update: update_, remove: remove_, settings: settings_, password: password_
+    };
+    let fn = open[req.action];
+    if (!fn) {
+      fn = secured[req.action];
+      if (!fn) throw new Error('Yêu cầu không hợp lệ');
+      auth_(req.key);
+    }
     return json_(Object.assign({ ok: true }, fn(req)));
   } catch (err) {
-    return json_({ ok: false, error: String((err && err.message) || err) });
+    const msg = String((err && err.message) || err);
+    return json_({ ok: false, error: msg, auth: msg.indexOf('Mật khẩu') === 0 });
   }
 }
 
-/** Chạy hàm này 1 lần trong trình soạn thảo để cấp quyền (nút ▶ Chạy). */
+/** (Không bắt buộc) chạy 1 lần trong trình soạn thảo để cấp quyền trước. */
 function setup() {
-  const info = ping_();
-  Logger.log('Thư mục: ' + info.folderUrl);
-  Logger.log('Danh sách: ' + info.sheetUrl);
-  // gọi thử Drive API để cấp quyền kết nối ngoài
+  rootFolder_();
+  sheet_();
+  ensureTrigger_();
   UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', {
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }
   });
+  Logger.log('Xong. Thư mục: ' + rootFolder_().getUrl());
 }
 
-// ---------------------------------------------------------------- tiện ích
+// ================================================================ tiện ích
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
-
 function props_() { return PropertiesService.getScriptProperties(); }
+function hash_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function auth_(key) {
+  const p = props_();
+  const stored = p.getProperty('pwHash');
+  if (!stored) throw new Error('Mật khẩu: cửa hàng chưa được cài đặt');
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('fails') || 0);
+  if (fails >= 30) throw new Error('Mật khẩu: nhập sai quá nhiều lần, thử lại sau 10 phút');
+  if (!key || hash_(p.getProperty('salt') + ':' + key) !== stored) {
+    cache.put('fails', String(fails + 1), 600);
+    throw new Error('Mật khẩu không đúng hoặc đã được đổi');
+  }
+}
 
 function rootFolder_() {
   const id = props_().getProperty('folderId');
@@ -54,8 +90,8 @@ function rootFolder_() {
       if (!f.isTrashed()) return f;
     } catch (e) { /* bị xóa -> tạo lại */ }
   }
-  const it = DriveApp.getFoldersByName(APP_FOLDER);
-  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(APP_FOLDER);
+  const it = DriveApp.getFoldersByName(FOLDER_NAME);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
   props_().setProperty('folderId', folder.getId());
   return folder;
 }
@@ -71,36 +107,110 @@ function sheet_() {
   const id = props_().getProperty('sheetId');
   if (id) {
     try {
-      const file = DriveApp.getFileById(id);
-      if (!file.isTrashed()) return SpreadsheetApp.openById(id).getSheets()[0];
+      if (!DriveApp.getFileById(id).isTrashed()) return SpreadsheetApp.openById(id).getSheets()[0];
     } catch (e) { /* tạo lại */ }
   }
   const ss = SpreadsheetApp.create(SHEET_TITLE);
   const sh = ss.getSheets()[0];
-  sh.setName('Danh sách đơn');
-  sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
+  sh.setName('Đơn hàng');
+  sh.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold').setBackground('#eef2ff');
   sh.setFrozenRows(1);
-  sh.getRange('B:C').setNumberFormat('@'); // giữ nguyên mã đơn dạng chữ
-  sh.getRange('A:A').setNumberFormat('dd/MM/yyyy HH:mm:ss');
+  sh.getRange('A:A').setNumberFormat('@');
+  sh.getRange('D:E').setNumberFormat('@'); // giữ nguyên mã đơn dạng chữ
+  sh.getRange('B:C').setNumberFormat('dd/MM/yyyy HH:mm:ss');
   DriveApp.getFileById(ss.getId()).moveTo(rootFolder_());
   props_().setProperty('sheetId', ss.getId());
   return sh;
 }
 
-function ping_() {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const folder = rootFolder_();
-    const sh = sheet_();
-    return { folderUrl: folder.getUrl(), sheetUrl: sh.getParent().getUrl() };
-  } finally {
-    lock.releaseLock();
-  }
+function rows_() {
+  const sh = sheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, COLS.length).getValues();
 }
 
-// ---------------------------------------------------------------- tải lên
-/** Tạo phiên tải lên (resumable) của Google Drive. */
+function toItem_(r) {
+  const t = function (v) { return v instanceof Date ? v.getTime() : Number(v) || 0; };
+  return {
+    id: String(r[C.id]), start: t(r[C.start]), end: t(r[C.end]), code: String(r[C.code]),
+    aliases: String(r[C.aliases] || ''), type: String(r[C.type] || 'dong'), station: String(r[C.station] || ''),
+    device: String(r[C.device] || ''), seconds: Number(r[C.seconds]) || 0, mb: Number(r[C.mb]) || 0,
+    link: String(r[C.link] || ''), note: String(r[C.note] || ''), flag: r[C.flag] === true || r[C.flag] === 'TRUE',
+    reason: String(r[C.reason] || '')
+  };
+}
+
+function findRow_(id) {
+  const sh = sheet_();
+  const last = sh.getLastRow();
+  if (last < 2 || !id) return 0;
+  const cell = sh.getRange(2, 1, last - 1, 1).createTextFinder(String(id)).matchEntireCell(true).findNext();
+  return cell ? cell.getRow() : 0;
+}
+
+function shopInfo_() {
+  const p = props_();
+  return {
+    shopName: p.getProperty('shopName') || 'Cửa hàng',
+    retentionMonths: Number(p.getProperty('retention') || 0),
+    folderUrl: rootFolder_().getUrl(),
+    sheetUrl: sheet_().getParent().getUrl(),
+    version: APP_VERSION
+  };
+}
+
+// ================================================================ cửa hàng
+function info_() {
+  const p = props_();
+  return { initialized: !!p.getProperty('pwHash'), shopName: p.getProperty('shopName') || '', version: APP_VERSION };
+}
+
+function setupShop_(req) {
+  return withLock_(function () {
+    const p = props_();
+    if (p.getProperty('pwHash')) throw new Error('Cửa hàng này đã được cài đặt. Hãy chọn "Đăng nhập".');
+    const name = String(req.shopName || '').trim();
+    if (!name) throw new Error('Thiếu tên cửa hàng');
+    if (!req.key || String(req.key).length < 32) throw new Error('Mật khẩu không hợp lệ');
+    const salt = Utilities.getUuid();
+    p.setProperties({ shopName: name.slice(0, 80), salt: salt, pwHash: hash_(salt + ':' + req.key) });
+    rootFolder_();
+    sheet_();
+    try { ensureTrigger_(); } catch (e) { /* chưa có quyền tạo lịch, bỏ qua */ }
+    return shopInfo_();
+  });
+}
+
+function login_() { return shopInfo_(); }
+
+function settings_(req) {
+  const p = props_();
+  if (req.shopName != null) {
+    const n = String(req.shopName).trim();
+    if (!n) throw new Error('Thiếu tên cửa hàng');
+    p.setProperty('shopName', n.slice(0, 80));
+  }
+  if (req.retentionMonths != null) {
+    p.setProperty('retention', String(Math.max(0, Math.min(120, Number(req.retentionMonths) || 0))));
+    try { ensureTrigger_(); } catch (e) { /* bỏ qua */ }
+  }
+  const info = shopInfo_();
+  try {
+    info.storageUsed = DriveApp.getStorageUsed();
+    info.storageLimit = DriveApp.getStorageLimit();
+  } catch (e) { /* bỏ qua */ }
+  return info;
+}
+
+function password_(req) {
+  if (!req.newKey || String(req.newKey).length < 32) throw new Error('Mật khẩu mới không hợp lệ');
+  const salt = Utilities.getUuid();
+  props_().setProperties({ salt: salt, pwHash: hash_(salt + ':' + req.newKey) });
+  return {};
+}
+
+// ================================================================ tải video lên
 function init_(req) {
   const folder = monthFolder_(new Date(req.meta.start));
   const res = UrlFetchApp.fetch(
@@ -121,7 +231,6 @@ function init_(req) {
   return { session: session };
 }
 
-/** Gửi 1 phần video (base64). Phần cuối -> lưu xong, ghi vào Sheet. */
 function chunk_(req) {
   const bytes = Utilities.base64Decode(req.data);
   const end = req.start + bytes.length - 1;
@@ -135,7 +244,6 @@ function chunk_(req) {
   return handleUpload_(res, req);
 }
 
-/** Hỏi Google đã nhận tới byte nào (để tải tiếp khi mất mạng). */
 function status_(req) {
   const res = UrlFetchApp.fetch(req.session, {
     method: 'put',
@@ -151,8 +259,7 @@ function handleUpload_(res, req) {
   if (code === 308) {
     const h = res.getHeaders();
     const range = h.Range || h.range;
-    const next = range ? Number(String(range).split('-')[1]) + 1 : 0;
-    return { done: false, next: next };
+    return { done: false, next: range ? Number(String(range).split('-')[1]) + 1 : 0 };
   }
   if (code === 200 || code === 201) {
     const file = JSON.parse(res.getContentText());
@@ -161,62 +268,138 @@ function handleUpload_(res, req) {
   throw new Error('Google Drive báo lỗi ' + code + ': ' + res.getContentText().slice(0, 200));
 }
 
-function finalize_(fileId, meta, size) {
-  const file = DriveApp.getFileById(fileId);
+function finalize_(fileId, m, size) {
   try {
-    // ai có link đều xem được (để mở trong app trên mọi điện thoại)
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  } catch (e) { /* tài khoản công ty có thể chặn chia sẻ */ }
+    // ai có link đều xem được -> mở video trên mọi thiết bị, gửi cho khách/sàn khi khiếu nại
+    DriveApp.getFileById(fileId).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) { /* tài khoản Google Workspace có thể chặn chia sẻ */ }
   const link = 'https://drive.google.com/file/d/' + fileId + '/view';
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const sh = sheet_();
-    // tránh ghi trùng khi điện thoại gửi lại phần cuối
-    const dup = sh.getRange('H:H').createTextFinder(fileId).matchEntireCell(true).findNext();
-    if (!dup) {
-      sh.appendRow([
-        new Date(meta.start), String(meta.code), String(meta.aliases || ''), String(meta.station || ''),
-        Math.round((meta.end - meta.start) / 1000), Math.round(size / 104857.6) / 10, link, fileId,
-        meta.reason || ''
-      ]);
-    }
-  } finally {
-    lock.releaseLock();
-  }
+  withLock_(function () {
+    if (findRow_(fileId)) return; // gửi lại phần cuối -> không ghi trùng
+    sheet_().appendRow([
+      fileId, new Date(m.start), new Date(m.end), String(m.code), String(m.aliases || ''),
+      TYPES[m.type] ? m.type : 'dong', String(m.station || ''), String(m.device || ''),
+      Math.round((m.end - m.start) / 1000), Math.round(size / 104857.6) / 10, link, '', false, String(m.reason || '')
+    ]);
+  });
   return { id: fileId, link: link };
 }
 
-// ---------------------------------------------------------------- tìm kiếm
-/** Tìm theo mã đơn (một phần mã cũng được). q rỗng -> 50 đơn mới nhất. */
-function search_(req) {
-  const sh = sheet_();
-  const last = sh.getLastRow();
-  if (last < 2) return { items: [] };
-  const q = String(req.q || '').trim().toUpperCase();
-  const limit = Math.min(Number(req.limit) || 50, 200);
-  let rows;
-  if (!q) {
-    const n = Math.min(limit, last - 1);
-    rows = sh.getRange(last - n + 1, 1, n, HEADERS.length).getValues();
-  } else {
-    const found = sh.getRange(2, 2, last - 1, 2).createTextFinder(q).matchCase(false).findAll();
-    const seen = {};
-    rows = [];
-    found.forEach(function (cell) {
-      const r = cell.getRow();
-      if (!seen[r]) {
-        seen[r] = true;
-        rows.push(sh.getRange(r, 1, 1, HEADERS.length).getValues()[0]);
-      }
-    });
+// ================================================================ tra cứu
+function match_(it, req) {
+  if (req.from && it.start < req.from) return false;
+  if (req.to && it.start > req.to) return false;
+  if (req.station && it.station !== req.station) return false;
+  if (req.type && it.type !== req.type) return false;
+  if (req.flag && !it.flag) return false;
+  if (req.q) {
+    const q = String(req.q).trim().toUpperCase();
+    if ((it.code + ' ' + it.aliases + ' ' + it.note).toUpperCase().indexOf(q) < 0) return false;
   }
-  const items = rows.map(function (r) {
-    return {
-      time: r[0] instanceof Date ? r[0].getTime() : r[0], code: r[1], aliases: r[2], station: r[3],
-      seconds: r[4], mb: r[5], link: r[6], id: r[7]
-    };
+  return true;
+}
+
+function list_(req) {
+  const all = rows_().map(toItem_).filter(function (it) { return it.id && match_(it, req); });
+  all.sort(function (a, b) { return b.start - a.start; });
+  const offset = Math.max(0, Number(req.offset) || 0);
+  const limit = Math.min(Math.max(1, Number(req.limit) || 50), 5000);
+  return { total: all.length, items: all.slice(offset, offset + limit) };
+}
+
+function get_(req) {
+  const r = findRow_(req.id);
+  if (!r) throw new Error('Không tìm thấy đơn');
+  return { item: toItem_(sheet_().getRange(r, 1, 1, COLS.length).getValues()[0]) };
+}
+
+function stats_(req) {
+  const tz = Session.getScriptTimeZone();
+  const days = Math.min(Math.max(7, Number(req.days) || 30), 90);
+  const now = new Date();
+  const dayKey = function (ms) { return Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd'); };
+  const today = dayKey(now.getTime());
+  const month = today.slice(0, 7);
+  const byDay = {};
+  for (let i = days - 1; i >= 0; i--) byDay[dayKey(now.getTime() - i * 86400000)] = 0;
+  const st = {}, ty = {};
+  const out = { today: 0, week: 0, month: 0, total: 0, totalMB: 0, flagged: 0, returns: 0, avgSeconds: 0 };
+  let secSum = 0;
+  const weekAgo = now.getTime() - 7 * 86400000;
+  rows_().forEach(function (r) {
+    const it = toItem_(r);
+    if (!it.id) return;
+    const k = dayKey(it.start);
+    out.total++;
+    out.totalMB += it.mb;
+    secSum += it.seconds;
+    if (k === today) out.today++;
+    if (it.start >= weekAgo) out.week++;
+    if (k.slice(0, 7) === month) out.month++;
+    if (it.flag) out.flagged++;
+    if (it.type === 'hoan') out.returns++;
+    if (k in byDay) byDay[k]++;
+    const key = it.station || '-';
+    const s = st[key] || (st[key] = { name: key, n: 0, sec: 0, today: 0 });
+    s.n++; s.sec += it.seconds; if (k === today) s.today++;
+    ty[it.type] = (ty[it.type] || 0) + 1;
   });
-  items.sort(function (a, b) { return b.time - a.time; });
-  return { items: items.slice(0, limit) };
+  out.avgSeconds = out.total ? Math.round(secSum / out.total) : 0;
+  out.totalMB = Math.round(out.totalMB);
+  out.byDay = Object.keys(byDay).map(function (d) { return { d: d, n: byDay[d] }; });
+  out.byStation = Object.keys(st).map(function (k) {
+    const s = st[k];
+    return { name: s.name, n: s.n, today: s.today, avgSeconds: Math.round(s.sec / s.n) };
+  }).sort(function (a, b) { return b.n - a.n; });
+  out.byType = ty;
+  return out;
+}
+
+// ================================================================ sửa / xóa
+function update_(req) {
+  return withLock_(function () {
+    const r = findRow_(req.id);
+    if (!r) throw new Error('Không tìm thấy đơn');
+    const sh = sheet_();
+    if (req.note != null) sh.getRange(r, C.note + 1).setValue(String(req.note).slice(0, 1000));
+    if (req.flag != null) sh.getRange(r, C.flag + 1).setValue(!!req.flag);
+    if (req.type != null && TYPES[req.type]) sh.getRange(r, C.type + 1).setValue(req.type);
+    return { item: toItem_(sh.getRange(r, 1, 1, COLS.length).getValues()[0]) };
+  });
+}
+
+function remove_(req) {
+  return withLock_(function () {
+    const r = findRow_(req.id);
+    try { DriveApp.getFileById(req.id).setTrashed(true); } catch (e) { /* file đã bị xóa */ }
+    if (r) sheet_().deleteRow(r);
+    return {};
+  });
+}
+
+// ================================================================ tự dọn video cũ
+function ensureTrigger_() {
+  const has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'dailyCleanup'; });
+  if (!has) ScriptApp.newTrigger('dailyCleanup').timeBased().everyDays(1).atHour(2).create();
+}
+
+/** Chạy tự động mỗi đêm: xóa video cũ hơn số tháng đã chọn (0 = giữ mãi mãi). Đơn gắn cờ được giữ lại. */
+function dailyCleanup() {
+  const months = Number(props_().getProperty('retention') || 0);
+  if (!months) return;
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - months);
+  withLock_(function () {
+    const sh = sheet_();
+    const data = rows_();
+    let removed = 0;
+    for (let i = data.length - 1; i >= 0 && removed < 800; i--) {
+      const it = toItem_(data[i]);
+      if (it.start && it.start < cutoff.getTime() && !it.flag) {
+        try { DriveApp.getFileById(it.id).setTrashed(true); } catch (e) { /* bỏ qua */ }
+        sh.deleteRow(i + 2);
+        removed++;
+      }
+    }
+  });
 }

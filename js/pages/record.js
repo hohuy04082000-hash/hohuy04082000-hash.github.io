@@ -1,0 +1,171 @@
+// Trang Quay đơn: các bàn quay, camera, trạng thái
+import {$, esc, fmtDur, fmtTimeS, TYPES} from '../util.js';
+import {icon, toast, promptBox} from '../ui.js';
+import {rig} from '../rig.js';
+import {uploader} from '../uploader.js';
+import {settings} from '../store.js';
+
+export function render(page, {topRight, go}) {
+  topRight.innerHTML = `<span id="upMini"></span>`;
+  page.innerHTML = `
+    <div class="rec-bar">
+      <div class="grow" id="recHint"></div>
+      <button class="btn" id="addSt">${icon('plus')}<span class="hide-m">Bàn / camera</span></button>
+      <button class="btn pri" id="toggleAll"></button>
+    </div>
+    <div class="stations" id="stations"></div>`;
+  const wrap = $('#stations', page);
+  const tiles = new Map();
+
+  $('#addSt', page).onclick = () => go('cai-dat?tab=ban');
+  $('#toggleAll', page).onclick = async e => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      if (rig.running) {
+        if (rig.recordingCount && !confirm('Đang quay đơn. Tắt camera sẽ kết thúc và lưu các đơn đang quay. Tiếp tục?')) return;
+        await rig.stopAll();
+      } else await rig.startAll();
+    } finally { b.disabled = false; update(); }
+  };
+
+  function build() {
+    wrap.innerHTML = '';
+    tiles.clear();
+    wrap.classList.toggle('one', rig.list.length === 1);
+    if (!rig.list.length) {
+      wrap.innerHTML = `<div class="card empty">${icon('video', 'xl')}<h3>Chưa có bàn quay nào</h3><p>Thêm bàn và chọn camera trong Cài đặt.</p><button class="btn pri" id="goAdd">${icon('plus')}Thêm bàn</button></div>`;
+      $('#goAdd', wrap).onclick = () => go('cai-dat?tab=ban');
+      return;
+    }
+    for (const st of rig.list) {
+      const el = document.createElement('div');
+      el.className = 'tile';
+      const srcLabel = st.cfg.source.kind === 'ip' ? `Camera IP · ${st.cfg.source.label || ''}` : (st.cfg.source.label || 'Camera thiết bị');
+      el.innerHTML = `
+        <div class="tile-head">
+          <div class="grow"><div class="tile-name ellipsis">${esc(st.cfg.name)}</div><div class="xs faint ellipsis">${esc(srcLabel)}</div></div>
+          <span data-pill></span>
+          <select class="input sm" data-type style="width:auto" title="Loại đơn">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select>
+        </div>
+        <div class="tile-view">
+          <div class="ph" data-ph></div>
+          <div class="aim" data-aim></div>
+          <div class="rec-chip"><span class="dot pulse"></span><span data-timer>0:00</span></div>
+          <div class="seen hide" data-seen></div>
+          <div class="flash" data-flash></div>
+        </div>
+        <div class="tile-order" data-order></div>
+        <div class="tile-foot">
+          <button class="btn rec" data-end>${icon('stop')}Kết thúc đơn</button>
+          <button class="btn" data-manual>${icon('keyboard')}Nhập mã</button>
+          <button class="btn icon hide" data-torch title="Đèn">${icon('zap')}</button>
+          <button class="btn icon" data-power title="Bật / tắt camera bàn này">${icon('power')}</button>
+        </div>`;
+      el.querySelector('.tile-view').prepend(st.canvas);
+      el.addEventListener('pointerdown', () => { if (rig.activeId !== st.cfg.id) rig.setActive(st.cfg.id); });
+      el.querySelector('[data-type]').value = st.type;
+      el.querySelector('[data-type]').onchange = e => st.setType(e.target.value);
+      el.querySelector('[data-end]').onclick = () => st.closeOrder('stopped');
+      el.querySelector('[data-manual]').onclick = async () => {
+        const code = await promptBox(`Nhập mã đơn · ${st.cfg.name}`, {label: 'Mã vận đơn', placeholder: 'Gõ hoặc dùng máy quét', ok: 'Bắt đầu quay', hint: 'Đơn đang quay (nếu có) sẽ được lưu lại.'});
+        if (code) {
+          if (st.state !== 'ready' && st.state !== 'recording') await rig.startOne(st);
+          st.manual(code).catch(e => toast(e.message, 'bad'));
+        }
+      };
+      el.querySelector('[data-torch]').onclick = () => st.toggleTorch();
+      el.querySelector('[data-power]').onclick = async () => {
+        if (st.state === 'ready' || st.state === 'recording') await st.stop(); else await rig.startOne(st);
+        update();
+      };
+      st.addEventListener('open', flash);
+      function flash() { const f = el.querySelector('[data-flash]'); f.style.opacity = .7; setTimeout(() => f.style.opacity = 0, 250); }
+      tiles.set(st, el);
+      wrap.appendChild(el);
+    }
+  }
+
+  function updateTile(st, el) {
+    const on = st.state === 'ready' || st.state === 'recording';
+    el.classList.toggle('recording', st.state === 'recording');
+    el.classList.toggle('active', rig.list.length > 1 && rig.activeId === st.cfg.id);
+    const pill = {
+      off: '<span class="pill">Đang tắt</span>',
+      starting: '<span class="pill blue"><span class="spin" style="width:12px;height:12px;border-width:2px"></span>Đang mở</span>',
+      ready: '<span class="pill ok"><span class="dot"></span>Chờ quét mã</span>',
+      recording: '<span class="pill rec"><span class="dot pulse"></span>Đang quay</span>',
+      error: '<span class="pill bad">Lỗi</span>',
+    }[st.state];
+    el.querySelector('[data-pill]').innerHTML = pill;
+    const ph = el.querySelector('[data-ph]');
+    ph.classList.toggle('hide', on);
+    st.canvas.style.visibility = on ? 'visible' : 'hidden';
+    el.querySelector('[data-aim]').classList.toggle('hide', !on);
+    if (!on) {
+      ph.innerHTML = st.state === 'starting'
+        ? `<span class="spin"></span><div>Đang mở camera…</div>`
+        : st.state === 'error'
+          ? `${icon('alert', 'xl')}<div style="max-width:420px">${esc(st.error)}</div><button class="btn pri" data-retry>${icon('refresh')}Thử lại</button>`
+          : `${icon('video', 'xl')}<div>Camera đang tắt</div><button class="btn pri lg" data-retry>${icon('power')}Bật camera</button>`;
+      ph.querySelector('[data-retry]')?.addEventListener('click', async () => { await rig.startOne(st); update(); });
+    }
+    const o = st.order;
+    el.querySelector('[data-end]').disabled = !o;
+    el.querySelector('[data-torch]').classList.toggle('hide', !st.src?.hasTorch);
+    el.querySelector('[data-torch]').classList.toggle('on', !!st.torchOn);
+    el.querySelector('[data-power]').classList.toggle('on', on);
+    el.querySelector('[data-type]').value = st.type;
+    el.querySelector('[data-order]').innerHTML = o
+      ? `<div class="grow"><div class="xs faint">Đang quay đơn · từ ${fmtTimeS(o.start)}${o.codes.size > 1 ? ` · ${o.codes.size} mã` : ''}</div><div class="code ellipsis">${esc(o.code)}</div></div>`
+      : `<div class="grow muted small">${on ? 'Đưa <b>tem vận đơn</b> vào khung để bắt đầu quay. Quét đơn tiếp theo thì đơn này tự lưu.' : 'Bật camera để bắt đầu.'}</div>`;
+    tickTile(st, el);
+  }
+  function tickTile(st, el) {
+    if (st.order) el.querySelector('[data-timer]').textContent = fmtDur((Date.now() - st.order.start) / 1000);
+    const seen = el.querySelector('[data-seen]');
+    const show = st.seen?.length && Date.now() - st.seenAt < 1500 && !st.order;
+    seen.classList.toggle('hide', !show);
+    if (show) seen.textContent = 'Thấy mã: ' + st.seen.join(', ');
+  }
+
+  function update() {
+    const b = $('#toggleAll', page);
+    if (!b) return;
+    b.innerHTML = rig.running ? `${icon('power')}<span>Tắt camera</span>` : `${icon('video')}<span>Bật ${rig.list.length > 1 ? 'tất cả' : ''} camera</span>`;
+    b.className = rig.running ? 'btn' : 'btn pri';
+    for (const [st, el] of tiles) updateTile(st, el);
+    const hint = $('#recHint', page);
+    const kb = settings.get('keyboardScanner');
+    hint.innerHTML = rig.list.length > 1 && kb
+      ? `<span class="small muted">${icon('scan', 's')} Máy quét cầm tay đang nhận cho: <b>${esc(rig.active?.cfg.name || '')}</b> (bấm vào bàn để đổi)</span>`
+      : '';
+    upMini();
+  }
+  function upMini() {
+    const n = uploader.count;
+    const el = $('#upMini');
+    if (!el) return;
+    el.innerHTML = !navigator.onLine ? `<span class="pill warn">${icon('wifi-off', 's')}Mất mạng${n ? ` · ${n} chờ` : ''}</span>`
+      : uploader.current ? `<span class="pill blue"><span class="spin" style="width:12px;height:12px;border-width:2px"></span>Tải lên ${uploader.current.pct}%${n > 1 ? ` · còn ${n}` : ''}</span>`
+        : n ? `<span class="pill warn">${icon('cloud', 's')}${n} chờ tải lên</span>` : `<span class="pill ok">${icon('check', 's')}Đã lưu hết</span>`;
+  }
+
+  build();
+  update();
+  const onChange = () => {
+    if (rig.list.length !== tiles.size || rig.list.some(s => !tiles.has(s))) build();
+    update();
+  };
+  rig.addEventListener('change', onChange);
+  uploader.addEventListener('change', upMini);
+  const timer = setInterval(() => { for (const [st, el] of tiles) tickTile(st, el); }, 500);
+  // lần đầu: bật luôn camera nếu đã từng cho phép
+  if (!rig.running && rig.list.length && settings.get('autoStart') !== false && sessionStorage.getItem('qd_started')) rig.startAll();
+  sessionStorage.setItem('qd_started', '1');
+  return () => {
+    rig.removeEventListener('change', onChange);
+    uploader.removeEventListener('change', upMini);
+    clearInterval(timer);
+  };
+}

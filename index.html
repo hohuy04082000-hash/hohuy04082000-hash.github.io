@@ -2,152 +2,25 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#0b3b37">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ứng dụng quay và quản lý đơn</title>
+<meta name="description" content="Quay video đóng hàng theo mã vận đơn, tự lưu lên Google Drive, tìm lại trong vài giây.">
+<meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Đóng Hàng">
-<title>Video Đóng Hàng</title>
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Quay Đơn">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="img/icon-192.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+<script>try{var t=JSON.parse(localStorage.getItem('qd_settings')||'{}').theme||'auto';document.documentElement.dataset.theme=(t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches))?'dark':'light'}catch(e){}</script>
 </head>
 <body>
-
-<!-- ===== CÀI ĐẶT LẦN ĐẦU ===== -->
-<section id="setup" class="page hide">
-  <div class="wrap">
-    <h1>📦 Video Đóng Hàng</h1>
-    <p>Quay video đóng hàng theo mã vận đơn, tự lưu vào <b>Google Drive</b> của bạn.</p>
-    <div class="card">
-      <h2>Nhân viên</h2>
-      <p class="muted">Nhờ chủ cửa hàng gửi <b>link app</b> (trong Cài đặt → Chia sẻ app). Mở link đó là dùng được ngay.</p>
-    </div>
-    <div class="card">
-      <h2>Chủ cửa hàng: cài 1 lần (~3 phút)</h2>
-      <p class="muted">Nên làm trên máy tính cho dễ thao tác (làm trên điện thoại cũng được).</p>
-      <ol class="steps">
-        <li>Mở <a href="https://script.google.com/home/projects/create" target="_blank">script.google.com</a>, đăng nhập <b>tài khoản Google có 5TB</b>. Một dự án mới được tạo.</li>
-        <li>Bấm <button class="btn sm" id="copyCode">Sao chép mã</button> rồi <b>xóa hết</b> nội dung trong trình soạn thảo, <b>dán</b> mã vào. Bấm 💾 Lưu.</li>
-        <li>Bấm <b>Triển khai (Deploy) → Tùy chọn triển khai mới (New deployment)</b> → bánh răng ⚙ chọn <b>Ứng dụng web (Web app)</b>.<br>
-          • Thực thi dưới dạng: <b>Tôi (Me)</b><br>• Người có quyền truy cập: <b>Bất kỳ ai (Anyone)</b><br>Bấm <b>Triển khai</b>.</li>
-        <li>Google hỏi quyền: <b>Cấp quyền truy cập</b> → chọn tài khoản → <b>Nâng cao (Advanced)</b> → <b>Đi tới … (không an toàn)</b> → <b>Cho phép</b>. (Đây là mã của chính bạn nên Google cảnh báo như vậy.)</li>
-        <li>Sao chép <b>URL ứng dụng web</b> (dạng https://script.google.com/macros/s/…/exec) và dán vào ô dưới.</li>
-      </ol>
-      <input id="setupUrl" placeholder="https://script.google.com/macros/s/.../exec">
-      <button class="btn pri block" id="setupGo">Kết nối</button>
-      <p class="err" id="setupErr"></p>
-    </div>
-  </div>
-</section>
-
-<!-- ===== QUAY ===== -->
-<section id="tab-rec" class="page hide">
-  <div id="camBox">
-    <video id="cam" playsinline muted autoplay></video>
-    <canvas id="view"></canvas>
-    <div id="aim"></div>
-    <div id="recBar"><div><div id="recState">Bấm "Bật camera" để bắt đầu</div><div id="recCode"></div></div><div id="recTime"></div></div>
-    <div id="flash"></div>
-    <div id="camStart" class="center">
-      <button class="btn pri big" id="startCam">📷 Bật camera</button>
-      <p class="muted" id="stationLbl"></p>
-    </div>
-  </div>
-  <div id="recTools">
-    <button class="btn" id="stopOrder" disabled>■ Kết thúc đơn</button>
-    <span id="upInfo" class="muted"></span>
-  </div>
-</section>
-
-<!-- ===== TÌM ===== -->
-<section id="tab-search" class="page hide">
-  <div class="wrap">
-    <div class="row">
-      <input id="q" placeholder="Nhập mã đơn…" autocomplete="off" enterkeyhint="search">
-      <button class="btn pri" id="qGo">Tìm</button>
-      <button class="btn" id="qScan" title="Quét mã để tìm">📷</button>
-    </div>
-    <p class="muted" id="qInfo"></p>
-    <div id="results"></div>
-    <div id="pending"></div>
-  </div>
-</section>
-
-<!-- ===== CÀI ĐẶT ===== -->
-<section id="tab-set" class="page hide">
-  <div class="wrap">
-    <div class="card">
-      <h2>Điện thoại này</h2>
-      <label>Tên bàn / người quay</label>
-      <input id="sStation" placeholder="VD: Bàn 1">
-      <label>Đơn tự kết thúc sau (phút) nếu không quét mã mới</label>
-      <input id="sMax" type="number" inputmode="numeric" min="1" max="60">
-      <label>Chất lượng video</label>
-      <select id="sQuality">
-        <option value="720">720p (nhẹ, khuyên dùng)</option>
-        <option value="1080">1080p (nét hơn, file to gấp đôi)</option>
-      </select>
-      <button class="btn pri block" id="sSave">Lưu</button>
-      <p class="muted" id="sMsg"></p>
-    </div>
-    <div class="card">
-      <h2>Chia sẻ app cho nhân viên</h2>
-      <p class="muted">Gửi link này cho nhân viên (Zalo, Messenger…). Họ mở link là dùng được, xem và tìm được video.</p>
-      <button class="btn pri block" id="shareApp">Chia sẻ link app</button>
-    </div>
-    <div class="card">
-      <h2>Kho lưu trữ</h2>
-      <p class="muted">Video lưu trong Google Drive, thư mục <b>VideoDongHang</b>. Danh sách đơn nằm trong Google Sheet.</p>
-      <div class="row">
-        <a class="btn" id="lnkFolder" target="_blank">📁 Thư mục Drive</a>
-        <a class="btn" id="lnkSheet" target="_blank">📊 Google Sheet</a>
-      </div>
-      <p class="muted" id="connInfo"></p>
-      <button class="btn" id="sTest">Kiểm tra kết nối</button>
-      <button class="btn danger" id="sReset">Đổi kết nối</button>
-    </div>
-    <div class="card">
-      <h2>Mẹo</h2>
-      <ul class="muted tips">
-        <li>Thêm app ra màn hình chính: iPhone: Safari → nút Chia sẻ → <b>Thêm vào MH chính</b>. Android: Chrome → ⋮ → <b>Thêm vào màn hình chính</b>.</li>
-        <li>Đặt điện thoại trên giá, camera sau hướng xuống bàn, cách tem 20–40cm.</li>
-        <li>Khi quay, <b>giữ app mở và màn hình sáng</b> (iPhone: Cài đặt → Màn hình → Tự động khóa: Không bao giờ).</li>
-        <li>Mã vạch sản phẩm (EAN) được bỏ qua, chỉ nhận mã vận đơn.</li>
-        <li>Mất mạng vẫn quay bình thường, video tự tải lên khi có mạng lại. Đừng xóa dữ liệu trình duyệt khi còn video chờ tải.</li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<!-- Xem video -->
-<div class="modal hide" id="player">
-  <div class="mbox">
-    <div class="mhead"><b id="pTitle"></b><button class="btn sm" data-close>Đóng</button></div>
-    <div class="pframe"><iframe id="pFrame" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
-    <p class="muted" id="pInfo"></p>
-    <div class="row"><a class="btn pri" id="pOpen" target="_blank">Mở bằng Google Drive</a><button class="btn" id="pShare">Chia sẻ link</button></div>
-    <p class="muted">Video vừa tải lên có thể cần vài phút để Google xử lý trước khi xem được.</p>
-  </div>
-</div>
-
-<!-- Quét mã để tìm -->
-<div class="modal hide" id="scanner">
-  <div class="mbox">
-    <div class="mhead"><b>Đưa mã vào khung</b><button class="btn sm" data-close>Đóng</button></div>
-    <video id="scanCam" playsinline muted autoplay></video>
-  </div>
-</div>
-
-<nav id="nav" class="hide">
-  <button data-tab="rec" class="on"><span>🎥</span>Quay</button>
-  <button data-tab="search"><span>🔍</span>Tìm video</button>
-  <button data-tab="set"><span>⚙️</span>Cài đặt</button>
-</nav>
-
+<div id="app"><div style="min-height:100vh;display:grid;place-items:center"><span class="spin" style="color:#2563eb;width:28px;height:28px"></span></div></div>
+<noscript>Ứng dụng cần bật JavaScript.</noscript>
 <script src="lib/zxing-reader.js"></script>
-<script src="app.js"></script>
+<script src="lib/qrcode.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>

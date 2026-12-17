@@ -1,14 +1,23 @@
 {
-  "name": "Video Đóng Hàng",
-  "short_name": "Đóng Hàng",
-  "start_url": "./",
+  "name": "Ứng dụng quay và quản lý đơn",
+  "short_name": "Quay Đơn",
+  "description": "Quay video đóng hàng theo mã vận đơn, lưu Google Drive, tìm lại trong vài giây.",
+  "id": "./",
+  "start_url": "./#/quay",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b3b37",
-  "theme_color": "#0b3b37",
+  "background_color": "#f4f6fa",
+  "theme_color": "#2563eb",
+  "lang": "vi",
+  "categories": ["business", "productivity"],
   "icons": [
-    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+    {"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "img/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Quay đơn", "url": "./#/quay"},
+    {"name": "Tìm đơn", "url": "./#/don-hang"}
   ]
 }

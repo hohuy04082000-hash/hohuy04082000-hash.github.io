@@ -1,0 +1,144 @@
+// Màn hình chào, cài đặt cửa hàng mới, đăng nhập
+import {$, esc, copyText} from '../util.js';
+import {icon, toast, setBusy} from '../ui.js';
+import {call, passKey, normalizeUrl, isScriptUrl} from '../api.js';
+import {session, APP} from '../store.js';
+import {LOGO} from '../main.js';
+
+export function render(root, {onDone, invite, message} = {}) {
+  root.innerHTML = `<div class="auth">
+    <section class="auth-hero">
+      <div class="brand" style="padding:0">${LOGO}<div><div class="brand-name">Quay & Quản lý đơn</div><div class="brand-sub" style="color:#bfdbfe">${esc(APP.name)}</div></div></div>
+      <h1>Quay video đóng hàng theo mã vận đơn. Tìm lại trong vài giây.</h1>
+      <p>Quét tem là quay, quét đơn mới là tự cắt và lưu lên Google Drive của bạn. Dùng điện thoại, webcam hay camera IP đều được.</p>
+      <ul class="feat">
+        <li>${icon('scan')}<div><b>Tự nhận mã vận đơn</b><br><span style="opacity:.85">Mọi đơn vị vận chuyển, mã vạch và QR, cả máy quét cầm tay</span></div></li>
+        <li>${icon('camera')}<div><b>Mọi loại camera</b><br><span style="opacity:.85">Điện thoại, webcam USB, camera IP (Imou, Dahua, Hikvision, Ezviz, Tapo…)</span></div></li>
+        <li>${icon('drive')}<div><b>Lưu trên Google Drive của bạn</b><br><span style="opacity:.85">Dữ liệu là của bạn, không qua máy chủ trung gian</span></div></li>
+        <li>${icon('shield')}<div><b>Bằng chứng khi khiếu nại</b><br><span style="opacity:.85">In mã đơn, bàn, giờ lên video. Gửi link cho sàn chỉ một chạm</span></div></li>
+      </ul>
+    </section>
+    <section class="auth-form"><div class="auth-box" id="authBox"></div></section>
+  </div>`;
+  const box = $('#authBox', root);
+  const views = {welcome, setup, login};
+  function show(v, arg) { box.innerHTML = ''; views[v](box, show, onDone, arg); }
+  if (invite) show('login', {url: invite});
+  else show('welcome', {message});
+}
+
+function welcome(box, show, onDone, {message} = {}) {
+  box.innerHTML = `
+    ${message ? `<div class="alert warn mb">${icon('alert')}<div>${esc(message)}</div></div>` : ''}
+    <h1>Bắt đầu</h1>
+    <p class="muted mt-s mb">Chọn cách bạn dùng ứng dụng trên thiết bị này.</p>
+    <div class="choice">
+      <button data-v="login"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đăng nhập cửa hàng</b><div class="small muted">Nhân viên, hoặc thiết bị thứ hai của cửa hàng đã cài đặt</div></div>${icon('chevron')}</button>
+      <button data-v="setup"><div class="ico-box">${icon('store')}</div><div class="grow"><b>Cài đặt cửa hàng mới</b><div class="small muted">Chủ cửa hàng làm một lần, khoảng 3 phút</div></div>${icon('chevron')}</button>
+    </div>
+    <p class="small faint mt">Bằng việc sử dụng, bạn đồng ý rằng video và dữ liệu đơn hàng được lưu trong Google Drive của chính cửa hàng.</p>`;
+  box.querySelectorAll('[data-v]').forEach(b => b.onclick = () => show(b.dataset.v));
+}
+
+function setup(box, show, onDone) {
+  box.innerHTML = `
+    <button class="btn ghost sm" data-back style="margin-left:-10px">${icon('chevron', 's')} Quay lại</button>
+    <h1 class="mt-s">Cài đặt cửa hàng mới</h1>
+    <p class="muted mt-s">Ứng dụng lưu video vào <b>Google Drive của bạn</b>. Nên làm trên máy tính cho dễ thao tác.</p>
+    <ol class="steps mt">
+      <li><div><b>Mở Google Apps Script</b> bằng tài khoản Google có dung lượng Drive (ví dụ gói Google One).
+        <div class="mt-s"><a class="btn sm" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">${icon('external', 's')}Mở Apps Script</a></div></div></li>
+      <li><div><b>Dán mã của ứng dụng:</b> bấm nút dưới đây, rồi trong trang Apps Script <b>xóa hết</b> nội dung có sẵn, dán vào và bấm <b>Lưu</b> (Ctrl+S).
+        <div class="mt-s"><button class="btn sm" id="copyCode">${icon('copy', 's')}Sao chép mã</button></div></div></li>
+      <li><div><b>Triển khai:</b> bấm <b>Triển khai → Tùy chọn triển khai mới</b> → bánh răng ⚙ chọn <b>Ứng dụng web</b>.
+        <ul><li>Thực thi dưới dạng: <b>Tôi</b></li><li>Người có quyền truy cập: <b>Bất kỳ ai</b></li></ul>
+        Bấm <b>Triển khai</b>, rồi <b>Cấp quyền truy cập</b> → chọn tài khoản → <b>Nâng cao</b> → <b>Đi tới… (không an toàn)</b> → <b>Cho phép</b>.
+        <div class="hint mt-s">Đây là mã của chính bạn chạy trong tài khoản của bạn, nên Google hiện cảnh báo này.</div></div></li>
+      <li><div><b>Sao chép "URL ứng dụng web"</b> (kết thúc bằng <code>/exec</code>) và điền bên dưới.</div></li>
+    </ol>
+    <form class="form mt" id="f">
+      <div class="field"><label>URL ứng dụng web</label><input class="input" name="url" placeholder="https://script.google.com/macros/s/…/exec" required autocomplete="off"></div>
+      <div class="field"><label>Tên cửa hàng</label><input class="input" name="shop" placeholder="Ví dụ: Shop Mẹ Bắp" required maxlength="80"><div class="hint">Hiện trên ứng dụng và in lên video</div></div>
+      <div class="grid grid-2">
+        <div class="field"><label>Mật khẩu cửa hàng</label><input class="input" name="pw" type="password" minlength="6" required autocomplete="new-password"></div>
+        <div class="field"><label>Nhập lại mật khẩu</label><input class="input" name="pw2" type="password" minlength="6" required autocomplete="new-password"></div>
+      </div>
+      <div class="hint" style="margin-top:-8px">Nhân viên dùng mật khẩu này để đăng nhập. Tối thiểu 6 ký tự.</div>
+      <div id="err"></div>
+      <button class="btn pri lg block" type="submit">${icon('check')}Hoàn tất cài đặt</button>
+    </form>`;
+  box.querySelector('[data-back]').onclick = () => show('welcome');
+  $('#copyCode', box).onclick = async e => {
+    try {
+      const code = await (await fetch('Code.gs.txt', {cache: 'no-store'})).text();
+      await copyText(code);
+      e.currentTarget.innerHTML = `${icon('check', 's')}Đã sao chép`;
+      toast('Đã sao chép mã. Dán vào Apps Script.');
+    } catch { window.open('Code.gs.txt', '_blank'); }
+  };
+  const f = $('#f', box), err = $('#err', box);
+  f.onsubmit = async e => {
+    e.preventDefault();
+    err.innerHTML = '';
+    const url = normalizeUrl(f.url.value);
+    const fail = m => { err.innerHTML = `<div class="alert bad">${icon('alert')}<div>${esc(m)}</div></div>`; };
+    if (!isScriptUrl(url)) return fail('Link phải có dạng https://script.google.com/macros/s/…/exec');
+    if (f.pw.value !== f.pw2.value) return fail('Hai mật khẩu không giống nhau');
+    const btn = f.querySelector('[type=submit]');
+    setBusy(btn, true, 'Đang kết nối Google Drive…');
+    try {
+      const info = await call('info', {}, {url, key: ''});
+      if (info.initialized) {
+        fail(`Link này đã được cài cho cửa hàng "${info.shopName}". Hãy chọn Đăng nhập.`);
+        return;
+      }
+      const key = await passKey(f.pw.value);
+      const d = await call('setup', {shopName: f.shop.value.trim()}, {url, key, timeout: 90000});
+      session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths});
+      toast('Cài đặt cửa hàng thành công');
+      onDone();
+    } catch (ex) {
+      fail(ex.message);
+    } finally { setBusy(btn, false); }
+  };
+}
+
+function login(box, show, onDone, {url = ''} = {}) {
+  box.innerHTML = `
+    <button class="btn ghost sm" data-back style="margin-left:-10px">${icon('chevron', 's')} Quay lại</button>
+    <h1 class="mt-s" id="lt">Đăng nhập cửa hàng</h1>
+    <p class="muted mt-s mb" id="ls">Dán link cửa hàng (chủ cửa hàng gửi cho bạn) và nhập mật khẩu.</p>
+    <form class="form" id="f">
+      <div class="field ${url ? 'hide' : ''}" id="urlField"><label>Link cửa hàng</label><input class="input" name="url" value="${esc(url)}" placeholder="Link mời hoặc https://script.google.com/…/exec" required autocomplete="off"></div>
+      <div class="field"><label>Mật khẩu cửa hàng</label><input class="input" name="pw" type="password" required autocomplete="current-password" ${url ? 'autofocus' : ''}></div>
+      <div id="err"></div>
+      <button class="btn pri lg block" type="submit">${icon('lock')}Đăng nhập</button>
+      ${url ? '<button class="btn ghost sm" type="button" id="otherLink">Dùng link khác</button>' : ''}
+    </form>`;
+  box.querySelector('[data-back]').onclick = () => show('welcome');
+  const f = $('#f', box), err = $('#err', box);
+  $('#otherLink', box)?.addEventListener('click', () => { $('#urlField', box).classList.remove('hide'); f.url.value = ''; f.url.focus(); });
+  if (url) {
+    call('info', {}, {url, key: ''}).then(i => {
+      if (i.shopName) { $('#lt', box).textContent = i.shopName; $('#ls', box).textContent = 'Nhập mật khẩu cửa hàng để bắt đầu.'; }
+    }).catch(() => {});
+  }
+  f.onsubmit = async e => {
+    e.preventDefault();
+    err.innerHTML = '';
+    const u = normalizeUrl(f.url.value);
+    const fail = m => { err.innerHTML = `<div class="alert bad">${icon('alert')}<div>${esc(m)}</div></div>`; };
+    if (!isScriptUrl(u)) return fail('Link không đúng. Hãy hỏi chủ cửa hàng link mời trong mục Cài đặt → Chia sẻ.');
+    const btn = f.querySelector('[type=submit]');
+    setBusy(btn, true, 'Đang đăng nhập…');
+    try {
+      const key = await passKey(f.pw.value);
+      const d = await call('login', {}, {url: u, key, timeout: 45000});
+      session.set({url: u, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths});
+      toast(`Xin chào ${d.shopName}`);
+      onDone();
+    } catch (ex) {
+      fail(ex.message);
+    } finally { setBusy(btn, false); }
+  };
+}

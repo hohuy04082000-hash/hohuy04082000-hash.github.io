@@ -1,0 +1,134 @@
+// Quản lý các bàn quay đang chạy trên thiết bị này (giữ chạy khi chuyển trang)
+import {Station} from './station.js';
+import {stations as loadStations, settings} from './store.js';
+import {initScanner} from './scanner.js';
+import {makeTicker, beep} from './util.js';
+import {toast} from './ui.js';
+
+class Rig extends EventTarget {
+  constructor() {
+    super();
+    this.list = [];       // Station[]
+    this.activeId = null;
+    this.ticker = null;
+    this.scanning = false;
+    this.scanIdx = 0;
+    this.wakeLock = null;
+    this.reload();
+    this.listenKeyboard();
+  }
+  emit() { this.dispatchEvent(new Event('change')); }
+
+  reload() {
+    const cfgs = loadStations().filter(c => c.enabled !== false);
+    const keep = [];
+    for (const cfg of cfgs) {
+      let st = this.list.find(s => s.cfg.id === cfg.id);
+      if (st && JSON.stringify(st.cfg.source) !== JSON.stringify(cfg.source)) { st.stop(); st = null; }
+      if (st) st.cfg = cfg;
+      else {
+        st = new Station(cfg);
+        ['state', 'open', 'close', 'seen'].forEach(ev => st.addEventListener(ev, () => this.emit()));
+        st.addEventListener('warn', e => toast(e.detail, 'warn', 5000));
+      }
+      keep.push(st);
+    }
+    this.list.filter(s => !keep.includes(s)).forEach(s => s.stop());
+    this.list = keep;
+    if (!this.list.find(s => s.cfg.id === this.activeId)) this.activeId = this.list[0]?.cfg.id || null;
+    this.emit();
+  }
+
+  get active() { return this.list.find(s => s.cfg.id === this.activeId) || this.list[0]; }
+  setActive(id) { this.activeId = id; this.emit(); }
+  get running() { return this.list.some(s => s.state === 'ready' || s.state === 'recording'); }
+  get recordingCount() { return this.list.filter(s => s.state === 'recording').length; }
+
+  async startAll() {
+    await initScanner().catch(e => toast(e.message, 'bad'));
+    // mở lần lượt để trình duyệt hỏi quyền camera một lần
+    for (const s of this.list) await s.start();
+    this.ensureLoop();
+    this.keepAwake();
+  }
+  async startOne(st) {
+    await initScanner().catch(() => {});
+    await st.start();
+    this.ensureLoop();
+    this.keepAwake();
+  }
+  async stopAll() {
+    await Promise.all(this.list.map(s => s.stop()));
+    this.ticker?.stop(); this.ticker = null;
+    try { await this.wakeLock?.release(); } catch { /* bỏ qua */ }
+    this.wakeLock = null;
+    this.emit();
+  }
+
+  ensureLoop() {
+    const fps = settings.get('fps');
+    if (this.ticker) { this.ticker.set(Math.round(1000 / fps)); return; }
+    this.ticker = makeTicker(Math.round(1000 / fps), () => this.onTick());
+  }
+  onTick() {
+    const now = Date.now();
+    for (const s of this.list) s.tick(now);
+    if (!this.scanning && now - (this.lastScan || 0) > 250) {
+      const run = this.list.filter(s => s.state === 'ready' || s.state === 'recording');
+      if (run.length) {
+        this.scanning = true; this.lastScan = now;
+        const st = run[this.scanIdx++ % run.length];
+        st.scan(now).finally(() => { this.scanning = false; });
+      }
+    }
+  }
+
+  async keepAwake() {
+    try { if (!this.wakeLock && navigator.wakeLock) this.wakeLock = await navigator.wakeLock.request('screen'); } catch { /* bỏ qua */ }
+  }
+
+  // máy quét mã cầm tay (USB / Bluetooth) hoạt động như bàn phím: gõ rất nhanh rồi Enter
+  listenKeyboard() {
+    let buf = '', last = 0, fast = 0;
+    document.addEventListener('keydown', e => {
+      if (!settings.get('keyboardScanner')) return;
+      const t = e.target;
+      const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+      if (typing) return;
+      const now = performance.now();
+      if (now - last > 120) { buf = ''; fast = 0; }
+      last = now;
+      if (e.key === 'Enter') {
+        const code = buf.trim();
+        buf = '';
+        if (code.length >= settings.get('minLen') && fast >= code.length - 2) {
+          e.preventDefault();
+          this.onKeyboardCode(code);
+        }
+        return;
+      }
+      if (e.key.length === 1) { buf += e.key; fast++; }
+    }, true);
+  }
+  async onKeyboardCode(code) {
+    if (!location.hash.startsWith('#/quay')) {
+      this.dispatchEvent(new CustomEvent('search-code', {detail: code}));
+      return;
+    }
+    const st = this.active;
+    if (!st || (st.state !== 'ready' && st.state !== 'recording')) {
+      beep(300, .3); toast('Hãy bật camera của bàn trước khi quét', 'warn');
+      return;
+    }
+    try { await st.manual(code); } catch (e) { toast(e.message, 'bad'); }
+  }
+}
+
+export const rig = new Rig();
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && rig.running) { rig.wakeLock = null; rig.keepAwake(); }
+});
+window.addEventListener('beforeunload', e => {
+  if (rig.recordingCount) { e.preventDefault(); e.returnValue = ''; }
+});

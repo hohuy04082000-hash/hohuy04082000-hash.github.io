@@ -1,3 +1,3 @@
-# Video Đóng Hàng
+# Ứng dụng quay và quản lý đơn
 
-App điện thoại quay video đóng hàng. Mã nguồn đầy đủ và hướng dẫn: repo `video-dong-hang`.
+Ứng dụng web: https://hohuy04082000-hash.github.io

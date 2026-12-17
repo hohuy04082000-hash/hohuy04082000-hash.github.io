@@ -1,0 +1,442 @@
+// Trang Cài đặt
+import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
+import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
+import {call, passKey} from '../api.js';
+import {APP, session, settings, stations, saveStations, deviceName} from '../store.js';
+import {rig} from '../rig.js';
+import {uploader} from '../uploader.js';
+import {logout, applyTheme} from '../main.js';
+
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+
+const TABS = [
+  ['cuahang', 'store', 'Cửa hàng'],
+  ['ban', 'cctv', 'Bàn & camera'],
+  ['ghihinh', 'video', 'Ghi hình'],
+  ['quetma', 'scan', 'Quét mã'],
+  ['chiase', 'share', 'Chia sẻ & thiết bị'],
+  ['gioithieu', 'help', 'Hỗ trợ'],
+];
+
+export function render(page) {
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  let tab = TABS.find(t => t[0] === params.get('tab'))?.[0] || 'cuahang';
+  page.innerHTML = `<div class="settings">
+    <nav class="settings-nav">${TABS.map(([k, ic, t]) => `<button data-t="${k}">${icon(ic)}${t}</button>`).join('')}</nav>
+    <div id="pane"></div></div>`;
+  const pane = $('#pane', page);
+  const show = k => {
+    tab = k;
+    $$('[data-t]', page).forEach(b => b.classList.toggle('on', b.dataset.t === k));
+    pane.innerHTML = '';
+    ({cuahang, ban, ghihinh, quetma, chiase, gioithieu})[k](pane);
+    history.replaceState(null, '', `#/cai-dat?tab=${k}`);
+  };
+  $$('[data-t]', page).forEach(b => b.onclick = () => show(b.dataset.t));
+  show(tab);
+}
+
+// ---------------------------------------------------------------- tiện ích form
+const card = (title, body, extra = '') => `<div class="card mb"><div class="card-head"><h3 class="grow">${title}</h3>${extra}</div><div class="card-body">${body}</div></div>`;
+const sw = (k, label, hint = '') => `<label class="switch"><div><div style="font-weight:600">${label}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div><input type="checkbox" data-k="${k}" ${settings.get(k) ? 'checked' : ''}></label>`;
+const sel = (k, label, opts, hint = '') => `<div class="field"><label>${label}</label><select class="input" data-k="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(settings.get(k)) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+function bindSettings(el, after) {
+  $$('[data-k]', el).forEach(i => i.onchange = () => {
+    const k = i.dataset.k;
+    let v = i.type === 'checkbox' ? i.checked : i.value;
+    if (i.type === 'number' || /^\d+(\.\d+)?$/.test(v) && typeof settings.get(k) === 'number') v = Number(v);
+    settings.set(k, v);
+    toast('Đã lưu');
+    after?.(k, v);
+  });
+}
+
+// ---------------------------------------------------------------- cửa hàng
+function cuahang(el) {
+  const s = session.get();
+  el.innerHTML = card('Thông tin cửa hàng', `
+      <div class="form">
+        <div class="field"><label>Tên cửa hàng</label><div class="row nowrap"><input class="input" id="shopName" value="${esc(s.shopName)}" maxlength="80"><button class="btn" id="saveName">Lưu</button></div>
+          <div class="hint">Hiện trên ứng dụng của mọi thiết bị và in lên video.</div></div>
+      </div>`) +
+    card('Kho lưu trữ Google Drive', `
+      <div id="storage" class="mb"><div class="skel" style="height:10px"></div></div>
+      <div class="row">
+        <a class="btn" href="${esc(s.folderUrl || '#')}" target="_blank" rel="noopener">${icon('folder')}Thư mục video</a>
+        <a class="btn" href="${esc(s.sheetUrl || '#')}" target="_blank" rel="noopener">${icon('table')}Google Sheet dữ liệu</a>
+      </div>
+      <div class="field mt"><label>Tự xóa video cũ</label>
+        <select class="input" id="retention">${[[0, 'Không bao giờ (giữ mãi)'], [1, 'Sau 1 tháng'], [3, 'Sau 3 tháng'], [6, 'Sau 6 tháng'], [12, 'Sau 12 tháng'], [24, 'Sau 24 tháng']]
+          .map(([v, t]) => `<option value="${v}" ${(s.retentionMonths || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <div class="hint">Mỗi đêm hệ thống tự chuyển video quá hạn vào Thùng rác của Drive. Đơn <b>gắn cờ khiếu nại</b> luôn được giữ lại.</div></div>`) +
+    card('Bảo mật', `
+      <div class="list">
+        <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu cửa hàng</b><div class="small muted">Mọi thiết bị khác sẽ phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
+        <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất trên thiết bị này</b><div class="small muted">Video chưa tải lên vẫn được giữ trên máy</div></div><button class="btn danger" id="logout">Đăng xuất</button></div>
+      </div>`);
+  $('#saveName', el).onclick = async e => {
+    const btn = e.currentTarget;
+    setBusy(btn, true);
+    try {
+      const d = await call('settings', {shopName: $('#shopName', el).value});
+      session.patch({shopName: d.shopName});
+      toast('Đã đổi tên cửa hàng');
+      document.querySelectorAll('.shop-chip .ellipsis')[0].textContent = d.shopName;
+    } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
+  };
+  $('#retention', el).onchange = async e => {
+    try {
+      const d = await call('settings', {retentionMonths: +e.target.value});
+      session.patch({retentionMonths: d.retentionMonths});
+      toast('Đã lưu');
+    } catch (ex) { toast(ex.message, 'bad'); }
+  };
+  call('settings', {}).then(d => {
+    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths});
+    const box = $('#storage', el);
+    if (!box) return;
+    box.innerHTML = d.storageLimit
+      ? `<div class="row between small"><span class="muted">Google Drive đã dùng</span><b>${fmtBytes(d.storageUsed)} / ${fmtBytes(d.storageLimit)}</b></div><div class="meter mt-s"><i style="width:${Math.min(100, d.storageUsed / d.storageLimit * 100).toFixed(1)}%"></i></div>`
+      : `<div class="small muted">Không đọc được dung lượng Drive.</div>`;
+  }).catch(ex => { const b = $('#storage', el); if (b) b.innerHTML = `<div class="small" style="color:var(--bad)">${esc(ex.message)}</div>`; });
+  $('#chPw', el).onclick = () => changePassword();
+  $('#logout', el).onclick = async () => {
+    if (await confirmBox('Đăng xuất cửa hàng trên thiết bị này?', {ok: 'Đăng xuất'})) logout();
+  };
+}
+
+function changePassword() {
+  const d = dialog({
+    title: 'Đổi mật khẩu cửa hàng',
+    body: `<div class="form"><div class="field"><label>Mật khẩu mới</label><input class="input" type="password" id="p1" minlength="6" autocomplete="new-password" autofocus></div>
+      <div class="field"><label>Nhập lại</label><input class="input" type="password" id="p2" autocomplete="new-password"></div>
+      <div class="hint">Tối thiểu 6 ký tự. Nhớ báo mật khẩu mới cho nhân viên.</div></div>`,
+    actions: [{label: 'Hủy'}, {label: 'Đổi mật khẩu', kind: 'pri', onClick: async () => {
+      const p1 = $('#p1', d.body).value, p2 = $('#p2', d.body).value;
+      if (p1.length < 6) { toast('Mật khẩu tối thiểu 6 ký tự', 'bad'); return false; }
+      if (p1 !== p2) { toast('Hai mật khẩu không giống nhau', 'bad'); return false; }
+      try {
+        const newKey = await passKey(p1);
+        await call('password', {newKey});
+        session.patch({key: newKey});
+        toast('Đã đổi mật khẩu');
+      } catch (ex) { toast(ex.message, 'bad'); return false; }
+    }}],
+  });
+}
+
+// ---------------------------------------------------------------- bàn & camera
+function ban(el) {
+  const list = stations();
+  el.innerHTML = card('Bàn quay trên thiết bị này', `
+      <p class="small muted">Mỗi bàn dùng một camera. Máy tính có thể chạy nhiều bàn cùng lúc (nhiều webcam USB hoặc camera IP).</p>
+      <div class="list">${list.map((s, i) => `
+        <div class="list-item"><div class="ico-box">${icon(s.source.kind === 'ip' ? 'cctv' : 'camera')}</div>
+          <div class="grow"><b>${esc(s.name)}</b>${s.enabled === false ? ' <span class="pill">Tắt</span>' : ''}<div class="small muted ellipsis">${s.source.kind === 'ip' ? 'Camera IP · ' + esc(s.source.label || '') : esc(s.source.label || 'Camera của thiết bị')}</div></div>
+          <button class="btn sm" data-edit="${i}">${icon('edit', 's')}Sửa</button></div>`).join('')}</div>
+      <button class="btn pri mt" id="add">${icon('plus')}Thêm bàn</button>`) +
+    card('Trạm camera IP (cho máy tính)', `
+      <p class="small muted">Trình duyệt không mở trực tiếp được camera wifi (Imou, Dahua, Hikvision, Ezviz, Tapo…). Cài <b>Trạm camera</b> miễn phí trên máy tính Windows ở kho, rồi thêm bàn loại <b>Camera IP</b> trên chính máy tính đó.</p>
+      <div class="row"><a class="btn" href="tram-camera.zip" download>${icon('download')}Tải Trạm camera (Windows)</a><button class="btn" id="checkHelper">${icon('refresh')}Kiểm tra kết nối</button></div>
+      <div id="helperState" class="mt-s small"></div>
+      <div class="field mt"><label>Địa chỉ Trạm camera</label><input class="input" data-k="helperUrl" value="${esc(settings.get('helperUrl'))}"><div class="hint">Mặc định http://127.0.0.1:8787 (chạy trên chính máy này)</div></div>`);
+  $$('[data-edit]', el).forEach(b => b.onclick = () => editStation(list[+b.dataset.edit], () => ban(el)));
+  $('#add', el).onclick = () => editStation(null, () => ban(el));
+  $('#checkHelper', el).onclick = () => checkHelper($('#helperState', el));
+  bindSettings(el);
+}
+
+async function checkHelper(out) {
+  out.innerHTML = '<span class="spin"></span>';
+  try {
+    const r = await fetch(settings.get('helperUrl').replace(/\/+$/, '') + '/info', {cache: 'no-store'});
+    const d = await r.json();
+    out.innerHTML = `<span class="pill ok">${icon('check', 's')}Trạm camera đang chạy · phiên bản ${esc(d.version)}${d.ffmpeg ? '' : ' · THIẾU FFmpeg'}</span>`;
+    return d;
+  } catch {
+    out.innerHTML = `<span class="pill bad">${icon('alert', 's')}Chưa thấy Trạm camera trên máy này</span>`;
+    return null;
+  }
+}
+
+const BRANDS = {
+  imou: {label: 'Imou / Dahua', user: 'admin', passLabel: 'Safety Code (tem dưới đáy camera) hoặc mật khẩu', url: (u, p, ip, ch, sub) => `rtsp://${u}:${p}@${ip}:554/cam/realmonitor?channel=${ch}&subtype=${sub ? 1 : 0}`},
+  hik: {label: 'Hikvision / Ezviz', user: 'admin', passLabel: 'Mật khẩu (Ezviz: mã xác minh 6 chữ trên tem)', url: (u, p, ip, ch, sub) => `rtsp://${u}:${p}@${ip}:554/Streaming/Channels/${ch}0${sub ? 2 : 1}`},
+  tapo: {label: 'TP-Link Tapo / Vigi', user: '', passLabel: 'Mật khẩu tài khoản camera (tạo trong app Tapo → Cài đặt nâng cao → Tài khoản camera)', url: (u, p, ip, ch, sub) => `rtsp://${u}:${p}@${ip}:554/stream${sub ? 2 : 1}`},
+  other: {label: 'Hãng khác (dán link RTSP)', url: null},
+};
+
+async function editStation(st, done) {
+  const isNew = !st;
+  st = st ? JSON.parse(JSON.stringify(st)) : {id: uid(), name: `Bàn ${stations().length + 1}`, enabled: true, type: settings.get('defaultType'), source: {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'}};
+  const ipc = st.source.ip || {brand: 'imou', ip: '', user: 'admin', pass: '', ch: 1, sub: false, raw: ''};
+  const d = dialog({
+    title: isNew ? 'Thêm bàn quay' : 'Sửa bàn quay', size: 'mid',
+    body: `<div class="form">
+      <div class="grid grid-2">
+        <div class="field"><label>Tên bàn</label><input class="input" id="name" value="${esc(st.name)}" maxlength="40"></div>
+        <div class="field"><label>Loại đơn mặc định</label><select class="input" id="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === st.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>
+      </div>
+      <div class="field"><label>Nguồn camera</label><div class="tabs" id="kind"><button data-kind="device">${icon('camera', 's')} Camera của thiết bị</button><button data-kind="ip">${icon('cctv', 's')} Camera IP / wifi</button></div></div>
+      <div id="devBox" class="col">
+        <div class="field"><label>Chọn camera</label><select class="input" id="dev"></select>
+          <div class="hint">Điện thoại: camera sau. Máy tính: webcam, camera USB, thiết bị thu hình (capture card) đều được.</div></div>
+        <button class="btn sm" id="perm" style="align-self:flex-start">${icon('camera', 's')}Cho phép camera để xem đủ danh sách</button>
+      </div>
+      <div id="ipBox" class="col">
+        <div class="alert">${icon('info')}<div class="small">Camera IP cần <b>Trạm camera</b> chạy trên máy tính này và camera cùng mạng wifi/modem với máy tính.</div></div>
+        <div class="field"><label>Hãng camera</label><select class="input" id="brand">${Object.entries(BRANDS).map(([k, b]) => `<option value="${k}" ${k === ipc.brand ? 'selected' : ''}>${b.label}</option>`).join('')}</select></div>
+        <div id="ipFields" class="col">
+          <div class="grid grid-2">
+            <div class="field"><label>Địa chỉ IP camera</label><input class="input" id="ip" value="${esc(ipc.ip)}" placeholder="192.168.1.50" inputmode="decimal"><div class="hint">Xem trong app của camera → Thông tin thiết bị</div></div>
+            <div class="field"><label>Tên đăng nhập</label><input class="input" id="user" value="${esc(ipc.user)}" autocomplete="off"></div>
+          </div>
+          <div class="field"><label id="passLabel">Mật khẩu</label><input class="input" id="pass" type="password" value="${esc(ipc.pass)}" autocomplete="new-password"></div>
+          <div class="grid grid-2">
+            <div class="field"><label>Kênh</label><input class="input" id="ch" type="number" min="1" max="64" value="${ipc.ch || 1}"><div class="hint">Camera rời: 1. Đầu ghi: số thứ tự camera</div></div>
+            <div class="field"><label>Luồng hình</label><select class="input" id="sub"><option value="0" ${ipc.sub ? '' : 'selected'}>Chính (nét, khuyên dùng)</option><option value="1" ${ipc.sub ? 'selected' : ''}>Phụ (nhẹ hơn)</option></select></div>
+          </div>
+        </div>
+        <div class="field" id="rawBox"><label>Link RTSP</label><input class="input mono" id="raw" value="${esc(ipc.raw)}" placeholder="rtsp://user:pass@192.168.1.50:554/..."></div>
+        <div class="row"><button class="btn sm" id="test">${icon('play', 's')}Xem thử</button><span id="testOut" class="small"></span></div>
+        <div class="player hide" id="prev" style="aspect-ratio:16/9"><canvas style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"></canvas></div>
+      </div>
+      <label class="switch"><div><div style="font-weight:600">Bật bàn này</div><div class="hint">Tắt nếu tạm thời không dùng</div></div><input type="checkbox" id="enabled" ${st.enabled !== false ? 'checked' : ''}></label>
+    </div>`,
+    actions: [
+      ...(isNew ? [] : [{label: 'Xóa bàn', kind: 'danger', icon: 'trash', onClick: async () => {
+        if (!await confirmBox(`Xóa "${esc(st.name)}" khỏi thiết bị này?`, {danger: true, ok: 'Xóa'})) return false;
+        saveStations(stations().filter(s => s.id !== st.id)); rig.reload(); done(); toast('Đã xóa bàn');
+      }}]),
+      {label: 'Hủy'},
+      {label: 'Lưu', kind: 'pri', onClick: () => save()},
+    ],
+    onClose: () => stopPreview(),
+  });
+  const b = d.body;
+  let kind = st.source.kind;
+  const setKind = k => {
+    kind = k;
+    $$('#kind button', b).forEach(x => x.classList.toggle('on', x.dataset.kind === k));
+    $('#devBox', b).classList.toggle('hide', k !== 'device');
+    $('#ipBox', b).classList.toggle('hide', k !== 'ip');
+  };
+  $$('#kind button', b).forEach(x => x.onclick = () => setKind(x.dataset.kind));
+  setKind(kind);
+
+  // danh sách camera của thiết bị
+  async function fillDevices() {
+    let devs = [];
+    try { devs = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'videoinput'); } catch { /* bỏ qua */ }
+    const hasLabels = devs.some(x => x.label);
+    $('#perm', b).classList.toggle('hide', hasLabels);
+    const opts = [['', 'environment', 'Camera sau (mặc định)'], ['', 'user', 'Camera trước']]
+      .concat(devs.map((x, i) => [x.deviceId, '', x.label || `Camera ${i + 1}`]));
+    const cur = st.source.deviceId ? st.source.deviceId : '@' + (st.source.facing || 'environment');
+    $('#dev', b).innerHTML = opts.map(([id, facing, label]) => {
+      const v = id || '@' + facing;
+      return `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+    }).join('');
+  }
+  fillDevices();
+  $('#perm', b).onclick = async () => {
+    try { const s = await navigator.mediaDevices.getUserMedia({video: true}); s.getTracks().forEach(t => t.stop()); } catch (e) { toast('Chưa được cho phép dùng camera', 'bad'); }
+    fillDevices();
+  };
+
+  // camera IP
+  const brandUi = () => {
+    const br = BRANDS[$('#brand', b).value];
+    $('#ipFields', b).classList.toggle('hide', !br.url);
+    $('#rawBox', b).classList.toggle('hide', !!br.url);
+    if (br.passLabel) $('#passLabel', b).textContent = br.passLabel;
+    if (br.user != null && !$('#user', b).value) $('#user', b).value = br.user;
+  };
+  $('#brand', b).onchange = brandUi;
+  brandUi();
+  const ipUrl = () => {
+    const br = BRANDS[$('#brand', b).value];
+    if (!br.url) return $('#raw', b).value.trim();
+    const ip = $('#ip', b).value.trim();
+    if (!ip) return '';
+    return br.url(encodeURIComponent($('#user', b).value.trim()), encodeURIComponent($('#pass', b).value), ip, Math.max(1, +$('#ch', b).value || 1), $('#sub', b).value === '1');
+  };
+  let prevCtl = null;
+  function stopPreview() { prevCtl?.abort(); prevCtl = null; }
+  $('#test', b).onclick = async () => {
+    stopPreview();
+    const url = ipUrl(), out = $('#testOut', b);
+    if (!url) { out.textContent = 'Nhập địa chỉ camera trước'; return; }
+    out.innerHTML = '<span class="spin"></span> Đang kết nối…';
+    const ctl = prevCtl = new AbortController();
+    try {
+      const r = await fetch(`${settings.get('helperUrl').replace(/\/+$/, '')}/snapshot?url=${encodeURIComponent(url)}&w=960`, {signal: ctl.signal, cache: 'no-store'});
+      if (!r.ok) throw new Error(await r.text());
+      const bmp = await createImageBitmap(await r.blob());
+      const c = $('#prev canvas', b); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0);
+      $('#prev', b).classList.remove('hide');
+      out.innerHTML = `<span class="pill ok">${icon('check', 's')}Kết nối tốt · ${bmp.width}×${bmp.height}</span>`;
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      out.innerHTML = `<span class="pill bad">${icon('alert', 's')}${esc(e.name === 'TypeError' ? 'Chưa thấy Trạm camera trên máy này' : (e.message || 'Không kết nối được camera').slice(0, 160))}</span>`;
+    }
+  };
+
+  function save() {
+    const name = $('#name', b).value.trim();
+    if (!name) { toast('Nhập tên bàn', 'bad'); return false; }
+    const all = stations();
+    if (all.some(s => s.id !== st.id && s.name.toLowerCase() === name.toLowerCase())) { toast('Tên bàn đã có', 'bad'); return false; }
+    st.name = name;
+    st.type = $('#type', b).value;
+    st.enabled = $('#enabled', b).checked;
+    if (kind === 'device') {
+      const v = $('#dev', b).value;
+      const label = $('#dev', b).selectedOptions[0]?.textContent || '';
+      st.source = v.startsWith('@') ? {kind: 'device', deviceId: '', facing: v.slice(1), label} : {kind: 'device', deviceId: v, label};
+    } else {
+      const url = ipUrl();
+      if (!url) { toast('Nhập địa chỉ camera', 'bad'); return false; }
+      const br = $('#brand', b).value;
+      st.source = {kind: 'ip', url, label: br === 'other' ? 'RTSP' : `${BRANDS[br].label.split(' ')[0]} · ${$('#ip', b).value.trim()}`,
+        ip: {brand: br, ip: $('#ip', b).value.trim(), user: $('#user', b).value.trim(), pass: $('#pass', b).value, ch: +$('#ch', b).value || 1, sub: $('#sub', b).value === '1', raw: $('#raw', b).value.trim()}};
+    }
+    const i = all.findIndex(s => s.id === st.id);
+    if (i >= 0) all[i] = st; else all.push(st);
+    saveStations(all);
+    rig.reload();
+    done();
+    toast(isNew ? 'Đã thêm bàn' : 'Đã lưu');
+  }
+}
+
+// ---------------------------------------------------------------- ghi hình
+function ghihinh(el) {
+  el.innerHTML = card('Chất lượng video', `<div class="form">
+      ${sel('quality', 'Độ phân giải', [['480', '480p · nhẹ nhất (~7 MB/phút)'], ['720', '720p · khuyên dùng (~12 MB/phút)'], ['1080', '1080p · nét nhất (~24 MB/phút)']], 'Áp dụng khi bật lại camera.')}
+      ${sel('fps', 'Số khung hình / giây', [[15, '15 · nhẹ, đủ xem'], [24, '24 · khuyên dùng'], [30, '30 · mượt']])}
+      ${sel('maxMin', 'Tự kết thúc đơn sau', [[5, '5 phút'], [10, '10 phút'], [15, '15 phút'], [20, '20 phút'], [30, '30 phút'], [60, '60 phút']], 'Phòng khi quên kết thúc đơn cuối cùng trong ngày.')}
+      </div>`) +
+    card('Trên video', `
+      ${sw('overlay', 'In mã đơn, bàn và giờ lên video', 'Bằng chứng rõ ràng khi khiếu nại với sàn hoặc đơn vị vận chuyển')}
+      ${sw('overlayShop', 'In tên cửa hàng lên video')}
+      ${sw('audio', 'Ghi âm thanh', 'Chỉ với camera của thiết bị. Tăng dung lượng video một chút.')}`) +
+    card('Thông báo', `
+      ${sw('beep', 'Âm báo khi bắt đầu và kết thúc đơn')}
+      ${sw('vibrate', 'Rung khi nhận mã (điện thoại Android)')}`) +
+    card('Mặc định', `${sel('defaultType', 'Loại đơn mặc định cho bàn mới', Object.entries(TYPES).map(([k, t]) => [k, t.label]))}`);
+  bindSettings(el, k => { if (k === 'fps' && rig.running) rig.ensureLoop(); });
+}
+
+// ---------------------------------------------------------------- quét mã
+function quetma(el) {
+  el.innerHTML = card('Nhận mã vận đơn', `
+      ${sw('ignoreProduct', 'Bỏ qua mã vạch sản phẩm (EAN/UPC)', 'Mã trên vỏ hàng hóa không làm chuyển sang đơn mới khi đóng gói')}
+      ${sw('keyboardScanner', 'Dùng máy quét mã cầm tay', 'Máy quét USB hoặc Bluetooth. Quét ở trang Quay là bắt đầu đơn, ở trang khác là tìm đơn.')}
+      <div class="form mt">
+        ${sel('confirmHits', 'Độ chắc chắn khi đọc mã bằng camera', [[1, 'Nhanh · đọc 1 lần là nhận'], [2, 'Khuyên dùng · đọc 2 lần liên tiếp'], [3, 'Chắc chắn · đọc 3 lần liên tiếp']])}
+        ${sel('minLen', 'Độ dài mã tối thiểu', [[4, '4 ký tự'], [6, '6 ký tự (khuyên dùng)'], [8, '8 ký tự'], [10, '10 ký tự']], 'Mã ngắn hơn sẽ bị bỏ qua')}
+        ${sel('recentMin', 'Bỏ qua tem của đơn vừa đóng trong', [[2, '2 phút'], [5, '5 phút'], [10, '10 phút'], [30, '30 phút'], [60, '60 phút']], 'Tem còn nằm trên bàn không tạo đơn mới')}
+        ${sel('aliasSec', 'Gộp các mã trên cùng một tem trong', [[3, '3 giây đầu'], [6, '6 giây đầu'], [10, '10 giây đầu']], 'Tem có cả mã vạch lẫn QR được tính là một đơn; tìm bằng mã nào cũng ra')}
+      </div>`);
+  bindSettings(el);
+}
+
+// ---------------------------------------------------------------- chia sẻ & thiết bị
+function chiase(el) {
+  const s = session.get();
+  const invite = `${location.origin}${location.pathname}?s=${encodeURIComponent(s.url)}`;
+  el.innerHTML = card('Mời nhân viên và thiết bị khác', `
+      <div class="row" style="align-items:flex-start;gap:20px">
+        <div class="qr" id="qr"></div>
+        <div class="grow col" style="min-width:240px">
+          <p class="small muted" style="margin:0">Nhân viên mở link (hoặc quét mã QR bằng camera điện thoại), rồi nhập <b>mật khẩu cửa hàng</b>.</p>
+          <div class="linkbox"><span>${esc(invite)}</span><button class="btn sm" id="cp">${icon('copy', 's')}Sao chép</button></div>
+          <div class="row"><button class="btn" id="shareInv">${icon('share')}Gửi qua Zalo, Messenger…</button></div>
+          <div class="hint">Link không chứa mật khẩu. Đổi mật khẩu bất cứ lúc nào để chặn người cũ.</div>
+        </div></div>`) +
+    card('Thiết bị này', `<div class="form">
+      <div class="field"><label>Tên thiết bị</label><div class="row nowrap"><input class="input" id="dn" value="${esc(deviceName())}" maxlength="40"><button class="btn" id="saveDn">Lưu</button></div><div class="hint">Ghi kèm mỗi video để biết video quay từ máy nào</div></div>
+      ${sel('theme', 'Giao diện', [['auto', 'Tự động theo máy'], ['light', 'Sáng'], ['dark', 'Tối']])}
+      </div>`) +
+    card('Cài ứng dụng lên màn hình chính', installGuide());
+  try {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(invite); qr.make();
+    $('#qr', el).innerHTML = qr.createImgTag(5, 8, 'Mã QR link mời');
+  } catch { $('#qr', el).classList.add('hide'); }
+  $('#cp', el).onclick = async () => { await copyText(invite); toast('Đã sao chép link mời'); };
+  $('#shareInv', el).onclick = async () => {
+    const text = `Mời bạn dùng ứng dụng quay đơn của ${s.shopName}. Mở link rồi nhập mật khẩu cửa hàng:`;
+    if (navigator.share) navigator.share({title: APP.name, text, url: invite}).catch(() => {});
+    else { await copyText(`${text}\n${invite}`); toast('Đã sao chép lời mời'); }
+  };
+  $('#saveDn', el).onclick = () => { settings.set('deviceName', $('#dn', el).value.trim() || deviceName()); toast('Đã lưu'); document.getElementById('devName') && (document.getElementById('devName').textContent = settings.get('deviceName')); };
+  bindSettings(el, k => { if (k === 'theme') applyTheme(); });
+  $('#install', el)?.addEventListener('click', async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    await installEvt.userChoice.catch(() => {});
+    installEvt = null;
+    chiase(el);
+  });
+}
+
+function installGuide() {
+  if (isStandalone()) return `<div class="alert ok">${icon('check')}<div>Ứng dụng đã được cài trên thiết bị này.</div></div>`;
+  if (installEvt) return `<p class="small muted">Cài để mở nhanh như ứng dụng thật, toàn màn hình, không có thanh địa chỉ.</p><button class="btn pri" id="install">${icon('download')}Cài ứng dụng</button>`;
+  if (isIOS()) return `<ol class="steps"><li><div>Mở bằng <b>Safari</b></div></li><li><div>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên)</div></li><li><div>Chọn <b>Thêm vào MH chính</b> → <b>Thêm</b></div></li></ol>`;
+  return `<ol class="steps"><li><div>Mở bằng <b>Chrome</b> hoặc <b>Edge</b></div></li><li><div>Bấm menu <b>⋮</b> → <b>Cài đặt ứng dụng</b> / <b>Thêm vào màn hình chính</b></div></li></ol>`;
+}
+
+// ---------------------------------------------------------------- hỗ trợ
+function gioithieu(el) {
+  const v = APP.vendor;
+  const contact = [v.phone && `<a class="btn" href="tel:${esc(v.phone)}">${icon('phone')}${esc(v.phone)}</a>`, v.zalo && `<a class="btn" href="https://zalo.me/${esc(v.zalo)}" target="_blank" rel="noopener">Zalo</a>`, v.email && `<a class="btn" href="mailto:${esc(v.email)}">Email</a>`, v.web && `<a class="btn" href="${esc(v.web)}" target="_blank" rel="noopener">${icon('external')}Website</a>`].filter(Boolean).join('');
+  el.innerHTML = card('Hướng dẫn nhanh', `<ol class="steps">
+      <li><div><b>Đặt camera</b> nhìn từ trên xuống mặt bàn, cách khoảng 50–80 cm, đủ sáng.</div></li>
+      <li><div>Vào <b>Quay đơn</b>, bấm <b>Bật camera</b>.</div></li>
+      <li><div>Đưa <b>tem vận đơn</b> vào khung 1–2 giây. Nghe tiếng bíp là bắt đầu quay.</div></li>
+      <li><div>Đóng gói như bình thường. Đưa tem của <b>đơn tiếp theo</b> thì đơn trước tự lưu. Đơn cuối bấm <b>Kết thúc đơn</b>.</div></li>
+      <li><div>Video tự tải lên Google Drive. Tìm lại ở <b>Đơn hàng</b> bằng cách gõ hoặc quét mã.</div></li>
+    </ol>`) +
+    card('Mẹo', `<ul class="small muted" style="margin:0;padding-left:18px;display:grid;gap:6px">
+      <li>Điện thoại nên cắm sạc và đặt trên giá đỡ. Ứng dụng giữ màn hình luôn sáng khi đang bật camera.</li>
+      <li>Trên máy tính, để cửa sổ ứng dụng luôn mở (có thể để phía sau cửa sổ khác) trong giờ làm việc.</li>
+      <li>Mất mạng vẫn quay bình thường. Video nằm tạm trên máy và tự tải lên khi có mạng lại.</li>
+      <li>Đơn có khiếu nại: mở đơn → <b>Gắn cờ khiếu nại</b> → <b>Chia sẻ</b> link video cho sàn.</li>
+      <li>Xuất danh sách đơn ra Excel ở trang <b>Đơn hàng</b> → <b>Xuất Excel</b>.</li></ul>`) +
+    card('Kiểm tra hệ thống', `<div id="diag" class="list"></div><button class="btn mt" id="runDiag">${icon('refresh')}Kiểm tra lại</button>`) +
+    (contact ? card('Liên hệ hỗ trợ', `<p class="small muted">${esc(v.name || '')}</p><div class="row">${contact}</div>`) : '') +
+    card('Quyền riêng tư & dữ liệu', `<p class="small muted">Video và danh sách đơn được lưu trực tiếp trong <b>Google Drive của cửa hàng</b>, không đi qua máy chủ của bên thứ ba. Link video ở chế độ "ai có link đều xem được" để nhân viên và sàn xem được khi cần. Chỉ người có mật khẩu cửa hàng mới xem được danh sách đơn.</p>
+      <div class="row"><button class="btn danger" id="wipe">${icon('trash')}Xóa dữ liệu ứng dụng trên thiết bị này</button></div>`) +
+    `<p class="center xs faint">${esc(APP.name)} · phiên bản ${APP.version}</p>`;
+  const runDiag = async () => {
+    const out = $('#diag', el);
+    const rows = [];
+    const row = (ok, label, detail) => `<div class="list-item"><div class="ico-box" style="color:${ok ? 'var(--ok)' : ok === null ? 'var(--warn)' : 'var(--bad)'}">${icon(ok ? 'check' : 'alert')}</div><div class="grow"><b>${label}</b><div class="small muted">${detail}</div></div></div>`;
+    out.innerHTML = '<span class="spin"></span>';
+    rows.push(row(navigator.onLine, 'Mạng', navigator.onLine ? 'Đang có mạng' : 'Mất mạng'));
+    try { const t = Date.now(); await call('login', {}, {timeout: 30000}); rows.push(row(true, 'Google Drive của cửa hàng', `Kết nối tốt (${((Date.now() - t) / 1000).toFixed(1)} giây)`)); }
+    catch (e) { rows.push(row(false, 'Google Drive của cửa hàng', esc(e.message))); }
+    rows.push(row(!!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream), 'Ghi hình', window.MediaRecorder ? 'Trình duyệt hỗ trợ ghi hình' : 'Trình duyệt không hỗ trợ ghi hình. Hãy cập nhật trình duyệt.'));
+    rows.push(row(!!navigator.mediaDevices?.getUserMedia, 'Camera', navigator.mediaDevices ? 'Trình duyệt hỗ trợ camera' : 'Không hỗ trợ camera'));
+    try {
+      const est = await navigator.storage?.estimate?.();
+      if (est) rows.push(row(est.quota - est.usage > 500 * 1048576 ? true : null, 'Bộ nhớ tạm trên máy', `Trống khoảng ${fmtBytes(est.quota - est.usage)} cho video chờ tải lên`));
+    } catch { /* bỏ qua */ }
+    rows.push(row(uploader.count ? null : true, 'Video chờ tải lên', uploader.count ? `${uploader.count} video${uploader.error ? ' · ' + esc(uploader.error) : ''}` : 'Không có'));
+    out.innerHTML = rows.join('');
+  };
+  $('#runDiag', el).onclick = runDiag;
+  runDiag();
+  $('#wipe', el).onclick = async () => {
+    const n = uploader.count;
+    if (!await confirmBox(`Xóa cài đặt và đăng xuất trên thiết bị này?${n ? ` <b>${n} video chưa tải lên sẽ bị mất.</b>` : ''} Video đã lưu trên Google Drive không bị ảnh hưởng.`, {danger: true, ok: 'Xóa dữ liệu'})) return;
+    await rig.stopAll();
+    for (const it of uploader.items) await uploader.remove(it.id);
+    Object.keys(localStorage).filter(k => k.startsWith('qd_')).forEach(k => localStorage.removeItem(k));
+    location.reload();
+  };
+}

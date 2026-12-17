@@ -1,0 +1,313 @@
+// Một "bàn quay": nguồn camera -> vẽ khung hình + chữ -> đọc mã -> ghi video từng đơn
+import {settings, recentCodes, deviceName, session} from './store.js';
+import {decode} from './scanner.js';
+import {uploader} from './uploader.js';
+import {fmtClock, safeName, sleep, beep, typeLabel} from './util.js';
+
+const QUALITY = {
+  '480': {w: 854, h: 480, bps: 900000},
+  '720': {w: 1280, h: 720, bps: 1600000},
+  '1080': {w: 1920, h: 1080, bps: 3200000},
+};
+
+export function pickMime() {
+  const list = ['video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  return list.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+
+// ---------------------------------------------------------------- nguồn: camera của thiết bị
+class DeviceSource {
+  constructor(src) { this.src = src; this.video = null; this.stream = null; }
+  async open({quality, fps, audio}) {
+    const q = QUALITY[quality] || QUALITY['720'];
+    const video = {width: {ideal: q.w}, height: {ideal: q.h}, frameRate: {ideal: Math.max(fps, 24)}};
+    if (this.src.deviceId) video.deviceId = {exact: this.src.deviceId};
+    else video.facingMode = {ideal: this.src.facing || 'environment'};
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({video, audio: !!audio});
+    } catch (e) {
+      if (this.src.deviceId && e.name === 'OverconstrainedError') { // camera đã rút ra -> dùng camera mặc định
+        delete video.deviceId; video.facingMode = {ideal: 'environment'};
+        this.stream = await navigator.mediaDevices.getUserMedia({video, audio: !!audio});
+      } else throw e;
+    }
+    const v = this.video = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.setAttribute('playsinline', '');
+    v.srcObject = this.stream;
+    await v.play().catch(() => {});
+    for (let i = 0; i < 50 && !v.videoWidth; i++) await sleep(100);
+    const tr = this.stream.getVideoTracks()[0];
+    tr.addEventListener('ended', () => { this.lost = true; });
+  }
+  get drawable() { return this.video; }
+  get width() { return this.video?.videoWidth || 0; }
+  get height() { return this.video?.videoHeight || 0; }
+  get ok() { return !!this.width && !this.lost; }
+  get audioTrack() { return this.stream?.getAudioTracks()[0] || null; }
+  get track() { return this.stream?.getVideoTracks()[0]; }
+  get hasTorch() { try { return !!this.track?.getCapabilities?.().torch; } catch { return false; } }
+  async torch(on) { try { await this.track.applyConstraints({advanced: [{torch: on}]}); return true; } catch { return false; } }
+  close() { this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; if (this.video) this.video.srcObject = null; }
+}
+
+// ---------------------------------------------------------------- nguồn: camera IP qua "Trạm camera" trên máy tính
+class IpSource {
+  constructor(src, helper) { this.src = src; this.helper = helper.replace(/\/+$/, ''); this.frame = null; this.w = 0; this.h = 0; this.closed = false; this.err = ''; this.lastFrame = 0; }
+  async open({quality, fps}) {
+    const q = QUALITY[quality] || QUALITY['720'];
+    this.params = `w=${q.w}&fps=${Math.min(fps, 25)}`;
+    this.loop();
+    for (let i = 0; i < 150 && !this.frame && !this.closed; i++) {
+      if (this.fatal) throw new Error(this.fatal);
+      await sleep(100);
+    }
+    if (!this.frame) throw new Error(this.err || 'Camera IP không phản hồi. Kiểm tra Trạm camera và địa chỉ camera.');
+  }
+  async loop() {
+    let wait = 1000;
+    while (!this.closed) {
+      this.ctl = new AbortController();
+      try {
+        const r = await fetch(`${this.helper}/stream?url=${encodeURIComponent(this.src.url)}&${this.params}`, {signal: this.ctl.signal, cache: 'no-store'});
+        if (!r.ok) throw new Error((await r.text().catch(() => '')) || `Trạm camera báo lỗi ${r.status}`);
+        const reader = r.body.getReader();
+        let buf = new Uint8Array(0);
+        while (!this.closed) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+          while (buf.length >= 4) {
+            const len = (buf[0] << 24 | buf[1] << 16 | buf[2] << 8 | buf[3]) >>> 0;
+            if (buf.length < 4 + len) break;
+            const jpg = buf.slice(4, 4 + len);
+            buf = buf.slice(4 + len);
+            try {
+              const bmp = await createImageBitmap(new Blob([jpg], {type: 'image/jpeg'}));
+              this.frame?.close?.();
+              this.frame = bmp; this.w = bmp.width; this.h = bmp.height; this.lastFrame = Date.now(); this.err = '';
+              wait = 1000;
+            } catch { /* khung hỏng, bỏ qua */ }
+          }
+        }
+      } catch (e) {
+        if (this.closed) break;
+        this.err = e.name === 'TypeError' ? 'Không kết nối được Trạm camera trên máy tính này' : e.message;
+      }
+      if (this.closed) break;
+      await sleep(wait); wait = Math.min(wait * 2, 15000);
+    }
+  }
+  get drawable() { return this.frame; }
+  get width() { return this.w; }
+  get height() { return this.h; }
+  get ok() { return !!this.frame && Date.now() - this.lastFrame < 8000; }
+  get audioTrack() { return null; }
+  get hasTorch() { return false; }
+  async torch() { return false; }
+  close() { this.closed = true; this.ctl?.abort(); this.frame?.close?.(); this.frame = null; }
+}
+
+// ---------------------------------------------------------------- bàn quay
+export class Station extends EventTarget {
+  constructor(cfg) {
+    super();
+    this.cfg = cfg;
+    this.state = 'off';        // off | starting | ready | recording | error
+    this.error = '';
+    this.order = null;         // {code, codes:Set, start, type}
+    this.type = cfg.type || settings.get('defaultType');
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = 1280; this.canvas.height = 720;
+    this.ctx = this.canvas.getContext('2d');
+    this.hits = {};
+    this.seen = [];
+    this.lastScan = 0;
+    this.torchOn = false;
+    this.paused = false;
+  }
+  emit(type, detail) { this.dispatchEvent(new CustomEvent(type, {detail})); }
+  setState(s, err = '') { this.state = s; this.error = err; this.emit('state'); }
+
+  async start() {
+    if (this.state === 'starting' || this.state === 'ready' || this.state === 'recording') return;
+    this.setState('starting');
+    const s = settings.all();
+    this.src = this.cfg.source.kind === 'ip' ? new IpSource(this.cfg.source, s.helperUrl) : new DeviceSource(this.cfg.source);
+    try {
+      await this.src.open({quality: s.quality, fps: s.fps, audio: s.audio && this.cfg.source.kind !== 'ip'});
+      this.fps = s.fps;
+      this.stream = this.canvas.captureStream ? this.canvas.captureStream(this.fps) : null;
+      this.setState('ready');
+    } catch (e) {
+      this.src?.close();
+      this.src = null;
+      let msg = e.message || String(e);
+      if (e.name === 'NotAllowedError') msg = 'Chưa cho phép dùng camera. Hãy bấm biểu tượng camera trên thanh địa chỉ và chọn Cho phép.';
+      else if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') msg = 'Không tìm thấy camera này. Kiểm tra dây cắm hoặc chọn camera khác.';
+      else if (e.name === 'NotReadableError') msg = 'Camera đang được ứng dụng khác dùng. Hãy tắt ứng dụng đó rồi thử lại.';
+      this.setState('error', msg);
+    }
+  }
+
+  async stop() {
+    await this.closeOrder('stopped');
+    this.src?.close();
+    this.src = null;
+    this.stream?.getTracks().forEach(t => t.stop());
+    this.stream = null;
+    this.setState('off');
+  }
+
+  // gọi đều đặn theo fps
+  tick(now) {
+    const src = this.src;
+    if (!src || (this.state !== 'ready' && this.state !== 'recording')) return;
+    const w = src.width, h = src.height;
+    if (!w) return;
+    const c = this.canvas, x = this.ctx;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    try { x.drawImage(src.drawable, 0, 0, w, h); } catch { return; }
+    const o = this.order;
+    if (o && settings.get('overlay')) this.drawOverlay(o, now, w, h);
+    if (o) {
+      if (now - o.start > settings.get('maxMin') * 60000) this.closeOrder('timeout');
+    }
+  }
+
+  drawOverlay(o, now, w, h) {
+    const x = this.ctx;
+    const fs = Math.max(14, Math.round(Math.min(w, h) / 20));
+    const lines = [];
+    if (settings.get('overlayShop')) lines.push([session.get()?.shopName || '', .8]);
+    lines.push([`Mã đơn: ${o.code}`, 1]);
+    lines.push([`${typeLabel(o.type)} · ${this.cfg.name}`, .85]);
+    lines.push([fmtClock(now), 1]);
+    const rows = lines.filter(l => l[0]);
+    let bw = 0;
+    rows.forEach(([t, k]) => { x.font = `600 ${Math.round(fs * k)}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`; bw = Math.max(bw, x.measureText(t).width); });
+    const lh = fs * 1.3;
+    x.fillStyle = 'rgba(0,0,0,.55)';
+    x.fillRect(0, 0, bw + fs * 1.1, lh * rows.length + fs * .55);
+    x.fillStyle = '#fff';
+    rows.forEach(([t, k], i) => {
+      x.font = `600 ${Math.round(fs * k)}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
+      x.fillText(t, fs * .55, lh * (i + 1));
+    });
+    // chấm đỏ góc phải
+    x.fillStyle = '#e11d48';
+    x.beginPath(); x.arc(w - fs * 1.2, fs * 1.2, fs * .45, 0, Math.PI * 2); x.fill();
+  }
+
+  // đọc mã (được gọi lần lượt từng bàn)
+  async scan(now) {
+    const src = this.src;
+    if (!src || this.paused || !src.ok) return;
+    const codes = await decode(src.drawable, src.width, src.height);
+    if (codes.length) { this.seen = codes; this.seenAt = now; this.emit('seen'); }
+    const hit = this.feed(codes, Date.now());
+    if (hit) await this.switchTo(hit.code, hit.others, 'camera');
+  }
+
+  feed(codes, now) {
+    const s = settings.all();
+    const cur = this.order;
+    const recent = recentCodes.get();
+    for (const code of codes) {
+      if (cur && cur.codes.has(code)) continue;
+      if (cur && now - cur.start < s.aliasSec * 1000) { cur.codes.add(code); continue; } // mã khác trên cùng tem
+      if (recent[code] && now - recent[code] < s.recentMin * 60000) continue;
+      const h = this.hits[code];
+      const n = h && now - h.t < 1800 ? h.n + 1 : 1;
+      this.hits[code] = {n, t: now};
+      if (n >= s.confirmHits) { this.hits = {}; return {code, others: codes.filter(c => c !== code)}; }
+    }
+    return null;
+  }
+
+  /** Nhập mã từ máy quét cầm tay hoặc gõ tay: nhận ngay */
+  async manual(code) {
+    code = String(code || '').trim();
+    if (!code) return;
+    if (this.order && this.order.codes.has(code)) return;
+    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Bàn này chưa bật camera');
+    await this.switchTo(code, [], 'manual');
+  }
+
+  async switchTo(code, others, via) {
+    await this.closeOrder('next_code');
+    this.openOrder(code, others, via);
+  }
+
+  openOrder(code, others = [], via = 'camera') {
+    if (!this.stream) { this.setState('error', 'Trình duyệt này không hỗ trợ ghi hình. Hãy dùng Chrome, Edge hoặc Safari mới.'); return; }
+    const now = Date.now();
+    this.order = {code, codes: new Set([code, ...others]), start: now, type: this.type, via};
+    const tracks = [...this.stream.getVideoTracks()];
+    const at = this.src?.audioTrack;
+    if (at) tracks.push(at);
+    const ms = new MediaStream(tracks);
+    const mime = pickMime();
+    const q = QUALITY[settings.get('quality')] || QUALITY['720'];
+    this.chunks = [];
+    let rec;
+    try { rec = new MediaRecorder(ms, {...(mime ? {mimeType: mime} : {}), videoBitsPerSecond: q.bps}); }
+    catch { rec = new MediaRecorder(ms); }
+    rec.ondataavailable = e => { if (e.data && e.data.size) this.chunks.push(e.data); };
+    rec.onerror = e => this.emit('warn', 'Lỗi ghi hình: ' + (e.error?.message || ''));
+    rec.start(2000);
+    this.recorder = rec;
+    this.setState('recording');
+    if (settings.get('beep')) beep(1320, .16);
+    if (settings.get('vibrate')) navigator.vibrate?.(80);
+    this.emit('open', this.order);
+  }
+
+  closeOrder(reason) {
+    const o = this.order, rec = this.recorder;
+    if (!o || !rec) return Promise.resolve();
+    this.order = null; this.recorder = null;
+    const rc = recentCodes.get();
+    const now = Date.now();
+    o.codes.forEach(c => rc[c] = now);
+    for (const k in rc) if (now - rc[k] > 6 * 3600e3) delete rc[k];
+    recentCodes.save(rc);
+    if (this.state === 'recording') this.setState('ready');
+    const chunks = this.chunks;
+    return new Promise(resolve => {
+      rec.onstop = async () => {
+        const type = rec.mimeType || chunks[0]?.type || 'video/mp4';
+        const blob = new Blob(chunks, {type});
+        const end = Date.now();
+        if (blob.size > 0 && end - o.start > 1500) {
+          try {
+            await uploader.add({
+              id: `${o.start}_${safeName(o.code)}`, blob, mime: type.split(';')[0],
+              meta: {code: o.code, aliases: [...o.codes].filter(c => c !== o.code).join(' '), type: o.type,
+                station: this.cfg.name, device: deviceName(), start: o.start, end, reason},
+            });
+          } catch (e) {
+            this.emit('warn', 'Không lưu được video vào máy (bộ nhớ đầy?): ' + e.message);
+          }
+        }
+        if (settings.get('beep')) beep(880, .12);
+        this.emit('close', {order: o, reason});
+        resolve();
+      };
+      try { rec.stop(); } catch { resolve(); }
+    });
+  }
+
+  setType(t) {
+    this.type = t;
+    if (this.order) this.order.type = t;
+    this.emit('state');
+  }
+
+  async toggleTorch() {
+    if (!this.src?.hasTorch) return false;
+    this.torchOn = !this.torchOn;
+    await this.src.torch(this.torchOn);
+    this.emit('state');
+    return true;
+  }
+}

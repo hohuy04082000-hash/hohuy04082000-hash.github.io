@@ -1,22 +1,29 @@
-// Luu tam giao dien de app mo nhanh; luon lay ban moi khi co mang.
-const CACHE = 'vdh-v1';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'lib/zxing-reader.js', 'lib/zxing_reader.wasm',
-               'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+// Bộ nhớ đệm để ứng dụng mở nhanh và dùng được khi mất mạng.
+// Mỗi lần phát hành bản mới: tăng VERSION -> ứng dụng hiện thông báo "Đã có phiên bản mới".
+const VERSION = 'qd-2.0.0';
+const FILES = [
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'Code.gs.txt',
+  'js/main.js', 'js/util.js', 'js/ui.js', 'js/store.js', 'js/api.js', 'js/db.js', 'js/uploader.js',
+  'js/scanner.js', 'js/station.js', 'js/rig.js',
+  'js/pages/auth.js', 'js/pages/record.js', 'js/pages/orders.js', 'js/pages/scan.js', 'js/pages/dashboard.js', 'js/pages/settings.js',
+  'lib/zxing-reader.js', 'lib/zxing_reader.wasm', 'lib/qrcode.js',
+  'img/icon-192.png', 'img/icon-512.png', 'img/apple-touch-icon.png',
+];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('.zip')) return;
   e.respondWith(
-    fetch(e.request).then(r => {
-      const copy = r.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
+    caches.match(e.request, {ignoreSearch: true}).then(hit => hit || fetch(e.request).then(r => {
+      if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
       return r;
-    }).catch(() => caches.match(e.request, {ignoreSearch: true}))
+    }))
   );
 });
