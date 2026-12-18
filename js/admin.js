@@ -1,7 +1,7 @@
 // Bảng quản trị của nhà cung cấp: quản lý cửa hàng, gói, tính năng, cấu hình từ xa
 import {$, $$, esc, fmtNum, fmtDate, fmtDateTime, relDay, copyText, debounce} from './util.js';
 import {icon, toast, dialog, confirmBox, promptBox, setBusy} from './ui.js';
-import {call, sha256} from './api.js';
+import {call, sha256, passKey} from './api.js';
 import {APP} from './store.js';
 
 const root = document.getElementById('app');
@@ -286,10 +286,12 @@ async function pShops(page, top) {
   refreshBtn(top, btn => load(btn));
   const FILTERS = [['', 'Tất cả'], ['trial', 'Dùng thử'], ['active', 'Đang dùng'], ['expired', 'Hết hạn'], ['locked', 'Bị khóa'], ['pending', 'Chờ duyệt']];
   page.innerHTML = `
-    <div class="toolbar"><div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm tên, email, mã cửa hàng, ghi chú…" autocomplete="off"></div></div>
+    <div class="toolbar"><div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm tên, email, mã cửa hàng, ghi chú…" autocomplete="off"></div>
+      <button class="btn pri" id="newShop">${icon('plus')}Tạo cửa hàng</button></div>
     <div class="tabs mb" id="ft">${FILTERS.map(([k, t]) => `<button data-st="${k}">${t} <span class="xs faint" data-n="${k}"></span></button>`).join('')}</div>
     <div id="res"></div>`;
   $('#res').innerHTML = `<div class="card"><div class="card-body">${'<div class="skel mb" style="height:18px"></div>'.repeat(8)}</div></div>`;
+  $('#newShop').onclick = () => createShop(() => load());
   $('#q').oninput = debounce(e => { q = e.target.value.trim().toLowerCase(); draw(); }, 150);
   $$('#ft [data-st]').forEach(b => b.onclick = () => { st = b.dataset.st; draw(); });
 
@@ -300,11 +302,11 @@ async function pShops(page, top) {
       (!q || [s.name, s.email, s.id, s.note, s.contact].join(' ').toLowerCase().includes(q)));
     const res = $('#res');
     if (!res) return;
-    if (!list.length) { res.innerHTML = `<div class="card empty">${icon('store', 'xl')}<h3>${shops.length ? 'Không có cửa hàng phù hợp' : 'Chưa có cửa hàng nào'}</h3><p>${shops.length ? 'Thử bỏ bộ lọc hoặc từ khóa.' : 'Cửa hàng tự xuất hiện khi khách cài đặt và mở ứng dụng.'}</p></div>`; return; }
+    if (!list.length) { res.innerHTML = `<div class="card empty">${icon('store', 'xl')}<h3>${shops.length ? 'Không có cửa hàng phù hợp' : 'Chưa có cửa hàng nào'}</h3><p>${shops.length ? 'Thử bỏ bộ lọc hoặc từ khóa.' : 'Bấm <b>Tạo cửa hàng</b> để cấp tài khoản cho khách.'}</p></div>`; return; }
     res.innerHTML = `<div class="card adm-table shop-table"><table class="table"><thead><tr>
       <th>Cửa hàng</th><th>Gói</th><th>Trạng thái</th><th>Hạn dùng</th><th class="num">Thiết bị</th><th class="num">Đơn tháng</th><th>Hoạt động</th></tr></thead><tbody>
       ${list.map(s => `<tr data-shop="${esc(s.id)}">
-        <td><div class="row nowrap" style="gap:10px"><div class="avatar">${esc(initialsOf(s.name))}</div><div style="min-width:0"><b>${esc(s.name || 'Chưa đặt tên')}</b><div class="xs faint">${esc(s.email || s.id.slice(0, 8))}</div></div></div></td>
+        <td><div class="row nowrap" style="gap:10px"><div class="avatar">${esc(initialsOf(s.name))}</div><div style="min-width:0"><b>${esc(s.name || 'Chưa đặt tên')}</b> ${driveBadge(s)}<div class="xs faint">${esc(s.email || s.id.slice(0, 8))}</div></div></div></td>
         <td>${esc(s.planName || s.plan)}</td><td>${pill(s.effStatus)}</td>
         <td><div class="small">${s.expires ? fmtDate(s.expires) : '—'}</div><div class="xs ${s.daysLeft != null && s.daysLeft <= 7 ? '' : 'faint'}" style="${s.daysLeft != null && s.daysLeft <= 7 ? 'color:var(--bad)' : ''}">${daysTxt(s.daysLeft)}</div></td>
         <td class="num">${s.devices}</td><td class="num">${fmtNum(s.month)}</td><td class="small muted">${seenTxt(s.seen)}</td></tr>`).join('')}
@@ -364,18 +366,23 @@ async function openShop(id, onChange) {
       <div>
         ${card('Thông tin', `<dl class="kv">
           <dt>Mã cửa hàng</dt><dd class="mono small">${esc(s.id)}</dd>
-          <dt>Email Google</dt><dd>${esc(s.email || '—')}</dd>
+          <dt>Email Google Drive</dt><dd>${esc(s.email || '—')} ${driveBadge(s)}</dd>
           <dt>Đăng ký</dt><dd>${s.created ? fmtDateTime(s.created) : '—'}</dd>
           <dt>Hoạt động</dt><dd>${seenTxt(s.seen)}</dd>
-          <dt>Phiên bản</dt><dd>Ứng dụng ${esc(s.appVer || '—')} · mã Google v${s.scriptVer || '?'}${s.scriptVer && s.scriptVer < CFG.latestScriptVersion ? ' <span class="pill warn">cũ</span>' : ''}</dd>
+          <dt>Phiên bản</dt><dd>Ứng dụng ${esc(s.appVer || '—')}${s.kind === 'hosted' ? ' · máy chủ trung tâm' : ` · mã Google v${s.scriptVer || '?'}${s.scriptVer && s.scriptVer < CFG.latestScriptVersion ? ' <span class="pill warn">cũ</span>' : ''}`}</dd>
           <dt>Số đơn</dt><dd>${fmtNum(s.month)} tháng này · ${fmtNum(s.total)} tổng</dd>
         </dl>
         <div class="form mt">
-          <div class="field"><label>Tên cửa hàng</label><input class="input" id="name" value="${esc(s.name)}" maxlength="80"></div>
+          <div class="field"><label>Tên cửa hàng (tài khoản đăng nhập)</label><input class="input" id="name" value="${esc(s.name)}" maxlength="80"></div>
+          ${s.kind === 'hosted' ? `<div class="field"><label>Email Google Drive lưu video</label><input class="input" id="email" type="email" value="${esc(s.email)}" placeholder="vd: cuahang@gmail.com" autocapitalize="off"><div class="hint">Đổi email thì cần kết nối Drive lại bằng email mới.</div></div>` : ''}
           <div class="field"><label>Liên hệ khách (SĐT, Zalo…)</label><input class="input" id="contact" value="${esc(s.contact)}" maxlength="200"></div>
           <div class="field"><label>Ghi chú nội bộ</label><textarea class="input" id="note" maxlength="1000" placeholder="Chỉ bạn thấy. Ví dụ: đã chuyển khoản 12/2, gói 1 năm">${esc(s.note)}</textarea></div>
           <button class="btn" id="saveInfo">${icon('check')}Lưu thông tin</button>
         </div>`)}
+        ${s.kind === 'hosted' ? card('Tài khoản & Google Drive', `<div class="list">
+          <div class="list-item"><div class="ico-box">${icon('drive')}</div><div class="grow"><b>Google Drive</b><div class="small muted">${s.connected ? 'Đã kết nối: ' + esc(s.drive) : 'Chưa kết nối. Gửi link kết nối cho chủ email ' + esc(s.email || '(chưa có email)')}</div></div><button class="btn sm" id="connLink">${icon('link', 's')}Link kết nối</button></div>
+          <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Mật khẩu quản lý</b><div class="small muted">Đặt lại khi khách quên mật khẩu</div></div><button class="btn sm" id="ownerPw">Đặt lại</button></div>
+        </div>`) : ''}
         ${card('Thông báo riêng cho cửa hàng', `<div class="field"><textarea class="input" id="message" maxlength="500" placeholder="Hiện trên đầu ứng dụng của cửa hàng này. Ví dụ: Bản quyền hết hạn ngày 30/12, vui lòng gia hạn.">${esc(s.message)}</textarea></div>
           <div class="row mt-s"><button class="btn" id="saveMsg">${icon('check')}Gửi thông báo</button>${s.message ? `<button class="btn ghost" id="clearMsg">Xóa thông báo</button>` : ''}</div>`)}
         ${card(`Thiết bị (${devs.length})`, devs.length ? `<div class="list">${devs.map(x => `
@@ -406,7 +413,18 @@ async function openShop(id, onChange) {
     $('#unlock', b)?.addEventListener('click', e => upd(e.currentTarget, {status: 'active'}, 'Đã mở khóa'));
     $('#saveFeat', b).onclick = e => upd(e.currentTarget, {features: readFeatureEditor($('#feat', b))}, 'Đã lưu tính năng');
     $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: readConfigEditor($('#cfg', b))}, 'Đã lưu cấu hình');
-    $('#saveInfo', b).onclick = e => upd(e.currentTarget, {name: $('#name', b).value.trim(), contact: $('#contact', b).value.trim(), note: $('#note', b).value}, 'Đã lưu thông tin');
+    $('#saveInfo', b).onclick = e => upd(e.currentTarget, {name: $('#name', b).value.trim(), contact: $('#contact', b).value.trim(), note: $('#note', b).value,
+      ...($('#email', b) ? {email: $('#email', b).value.trim()} : {})}, 'Đã lưu thông tin');
+    $('#connLink', b)?.addEventListener('click', async e => {
+      const btn = e.currentTarget; setBusy(btn, true);
+      try { const r = await api('shopConnect', {shopId: id}); showConnect(s.name, s.email, r.connect); } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
+    });
+    $('#ownerPw', b)?.addEventListener('click', async () => {
+      const pw = await promptBox('Mật khẩu quản lý mới cho ' + s.name, {label: 'Mật khẩu mới (tối thiểu 6 ký tự)', ok: 'Đặt lại'});
+      if (pw == null) return;
+      if (pw.length < 6) return toast('Mật khẩu tối thiểu 6 ký tự', 'bad');
+      try { await api('shopOwnerPassword', {shopId: id, ownerKey: await passKey(pw)}); toast('Đã đặt lại mật khẩu quản lý'); } catch (ex) { toast(ex.message, 'bad'); }
+    });
     $('#saveMsg', b).onclick = e => upd(e.currentTarget, {message: $('#message', b).value.trim()}, 'Đã gửi thông báo');
     $('#clearMsg', b)?.addEventListener('click', e => upd(e.currentTarget, {message: ''}, 'Đã xóa thông báo'));
     $$('[data-rmdev]', b).forEach(x => x.onclick = async e => {
@@ -414,11 +432,77 @@ async function openShop(id, onChange) {
       run(e.target.closest('button') || x, async () => { await api('deviceRemove', {shopId: id, deviceId: x.dataset.rmdev}); return api('shopGet', {shopId: id}); }, 'Đã gỡ thiết bị');
     });
     $('#del', b).onclick = async () => {
-      if (!await confirmBox(`Xóa <b>${esc(s.name)}</b> khỏi danh sách? Nếu cửa hàng vẫn dùng ứng dụng, họ sẽ tự đăng ký lại như cửa hàng mới (dùng thử). Muốn chặn hẳn, hãy dùng <b>Khóa</b>.`, {danger: true, ok: 'Xóa'})) return;
+      if (!await confirmBox(`${s.kind === 'hosted' ? `Xóa hẳn cửa hàng <b>${esc(s.name)}</b>? Mọi thiết bị của cửa hàng sẽ bị đăng xuất, dữ liệu đơn trên máy chủ bị xóa. Video vẫn còn trong Google Drive của cửa hàng.` : `Xóa <b>${esc(s.name)}</b> khỏi danh sách? Nếu cửa hàng vẫn dùng ứng dụng, họ sẽ tự đăng ký lại như cửa hàng mới (dùng thử). Muốn chặn hẳn, hãy dùng <b>Khóa</b>.`}`, {danger: true, ok: 'Xóa'})) return;
       try { await api('shopDelete', {shopId: id}); toast('Đã xóa cửa hàng'); d.close(); changed(); } catch (e) { toast(e.message, 'bad'); }
     };
   }
   draw();
+}
+
+// ================================================================ tạo cửa hàng, kết nối Drive
+const driveBadge = s => s.kind !== 'hosted' ? '' : s.connected ? `<span class="pill ok">Drive ✓</span>` : `<span class="pill warn">Chưa nối Drive</span>`;
+const appBase = () => location.origin + location.pathname.replace(/[^/]*$/, '');
+const connectUrl = c => appBase() + 'ket-noi.html?c=' + c;
+
+function createShop(onDone) {
+  const plans = CFG?.plans ? Object.entries(CFG.plans) : [];
+  const d = dialog({
+    title: 'Tạo cửa hàng mới',
+    body: `<form class="form" id="cs" autocomplete="off">
+      <div class="field"><label>Tên cửa hàng</label><input class="input" name="name" required maxlength="80" placeholder="vd: Shop Mẹ Bắp"><div class="hint">Đây là <b>tài khoản đăng nhập</b> của cửa hàng. Không trùng với cửa hàng khác.</div></div>
+      <div class="field"><label>Email Google Drive lưu video</label><input class="input" name="email" type="email" required autocapitalize="off" placeholder="vd: cuahang@gmail.com"><div class="hint">Video của cửa hàng lưu vào Drive của email này. Chủ email cần kết nối 1 lần.</div></div>
+      <div class="grid grid-2">
+        <div class="field"><label>Mật khẩu quản lý</label><input class="input" name="pw" type="text" required minlength="6" autocomplete="off" autocapitalize="off"></div>
+        <div class="field"><label>Gói</label><select class="input" name="plan">${plans.map(([k, p]) => `<option value="${esc(k)}" ${k === CFG.defaultPlan ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+      </div>
+      <div class="field"><label>Thời hạn</label><select class="input" name="days">${[[0, 'Theo số ngày dùng thử'], [30, '30 ngày'], [90, '90 ngày'], [180, '180 ngày'], [365, '1 năm']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
+      <div class="field"><label>Liên hệ khách (SĐT, Zalo…)</label><input class="input" name="contact" maxlength="200"></div>
+    </form>`,
+    actions: [{label: 'Hủy'}, {label: 'Tạo cửa hàng', kind: 'pri', onClick: async () => {
+      const f = $('#cs', d.body);
+      if (!f.reportValidity()) return false;
+      if (f.pw.value.length < 6) { toast('Mật khẩu tối thiểu 6 ký tự', 'bad'); return false; }
+      try {
+        const r = await api('shopCreate', {name: f.name.value.trim(), email: f.email.value.trim(), ownerKey: await passKey(f.pw.value),
+          plan: f.plan.value, days: +f.days.value || 0, contact: f.contact.value.trim()});
+        toast('Đã tạo cửa hàng');
+        onDone?.();
+        setTimeout(() => showConnect(f.name.value.trim(), f.email.value.trim(), r.connect, f.pw.value), 50);
+      } catch (ex) { toast(ex.message, 'bad', 5000); return false; }
+    }}],
+  });
+  if (!CFG) ensureConfig().then(() => { d.close(); createShop(onDone); }).catch(() => {});
+}
+
+function showConnect(name, email, c, pw) {
+  const link = connectUrl(c);
+  const msg = `Tài khoản ứng dụng Quay & Quản lý đơn\n- Mở ứng dụng: ${appBase()}\n- Tên cửa hàng: ${name}${pw ? `\n- Mật khẩu quản lý: ${pw}` : ''}\n\nKết nối Google Drive (làm 1 lần, đăng nhập Google bằng ${email}):\n${link}`;
+  const d = dialog({
+    title: 'Gửi cho cửa hàng',
+    body: `<p class="small muted" style="margin-top:0">Gửi nội dung dưới đây cho khách qua Zalo/Messenger. Chủ email <b>${esc(email)}</b> mở link kết nối, đăng nhập Google và bấm <b>Cho phép</b> là xong. Link có hạn 7 ngày.</p>
+      <textarea class="input mono" rows="9" readonly style="font-size:13px">${esc(msg)}</textarea>`,
+    actions: [{label: 'Đóng'}, {label: 'Mở link kết nối ngay', onClick: () => { window.open(link, '_blank'); return false; }},
+      {label: 'Sao chép', kind: 'pri', onClick: async () => { await copyText(msg); toast('Đã sao chép'); if (navigator.share) navigator.share({text: msg}).catch(() => {}); return false; }}],
+  });
+}
+
+async function oauthCard(box) {
+  const draw = o => {
+    box.innerHTML = card('Kết nối Google Drive (OAuth)', `
+      ${o.clientId && o.hasSecret ? `<div class="alert ok mb">${icon('check')}<div class="small">Đã cài. Cửa hàng mới có thể kết nối Google Drive.</div></div>` : `<div class="alert warn mb">${icon('alert')}<div class="small">Chưa cài. Cửa hàng chưa kết nối được Google Drive cho tới khi bạn điền 2 ô dưới.</div></div>`}
+      <div class="form">
+        <div class="field"><label>Client ID</label><input class="input mono" id="oId" value="${esc(o.clientId)}" placeholder="....apps.googleusercontent.com" autocapitalize="off"></div>
+        <div class="field"><label>Client secret</label><input class="input mono" id="oSec" type="password" placeholder="${o.hasSecret ? 'Đã lưu (để trống nếu không đổi)' : 'GOCSPX-...'}" autocomplete="off"></div>
+        <div class="hint">Khi tạo mã OAuth trên Google Cloud, điền:<br>• Nguồn JavaScript được phép: <code>${esc(location.origin)}</code><br>• URI chuyển hướng được phép: <code>${esc(appBase() + 'ket-noi.html')}</code></div>
+        <button class="btn" id="oSave">${icon('check')}Lưu mã kết nối</button>
+      </div>`);
+    $('#oSave', box).onclick = async e => {
+      const btn = e.currentTarget; setBusy(btn, true);
+      try { draw(await api('oauthSet', {clientId: $('#oId', box).value.trim(), clientSecret: $('#oSec', box).value.trim()})); toast('Đã lưu'); }
+      catch (ex) { toast(ex.message, 'bad', 5000); setBusy(btn, false); }
+    };
+  };
+  try { draw(await api('oauthGet')); } catch (e) { box.innerHTML = ''; }
 }
 
 // ================================================================ gói & tính năng
@@ -502,6 +586,7 @@ async function pConfig(page, top) {
       </div>`)}
     </div>
     <div>
+      <div id="oauthBox"></div>
       ${card('Thông báo tới mọi cửa hàng', `<div class="form">
         <div class="field"><textarea class="input" id="annText" maxlength="500" placeholder="Ví dụ: Tối nay 23h bảo trì 15 phút. Liên hệ Zalo để được hỗ trợ.">${esc(an.text || '')}</textarea></div>
         <div class="field"><label>Mức độ</label><select class="input" id="annLevel">${[['info', 'Thông tin (xanh)'], ['warn', 'Lưu ý (vàng)'], ['bad', 'Quan trọng (đỏ)']].map(([k, t]) => `<option value="${k}" ${an.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -517,6 +602,7 @@ async function pConfig(page, top) {
       ${card('Cấu hình ép buộc cho mọi cửa hàng', `<p class="small muted">Ghi đè cài đặt trên thiết bị của khách. Cấu hình riêng của từng cửa hàng được ưu tiên hơn.</p><div id="gcfg">${configEditor(c.config)}</div>`)}
     </div></div>
     <div class="save-bar"><span class="small muted grow">Thay đổi đến ứng dụng của khách trong tối đa 30 phút (hoặc khi họ mở lại ứng dụng).</span><button class="btn pri lg" id="save">${icon('check')}Lưu cấu hình</button></div>`;
+  oauthCard($('#oauthBox'));
   $('#save').onclick = async e => {
     const btn = e.currentTarget;
     const config = {

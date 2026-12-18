@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '2.6.0',
+  version: '3.0.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -37,7 +37,7 @@ export const session = {
 export const accounts = {
   list() { return read('accounts', []).sort((a, b) => b.at - a.at); },
   save(a) {
-    const id = a.url + '|' + (a.role === 'staff' ? 'nv:' + (a.name || '') : 'ql');
+    const id = (a.shopId && a.hosted ? 'h:' + a.shopId : a.url) + '|' + (a.role === 'staff' ? 'nv:' + (a.name || '') : 'ql');
     const l = this.list().filter(x => x.id !== id);
     l.unshift({...a, id, at: Date.now()});
     write('accounts', l.slice(0, 12));

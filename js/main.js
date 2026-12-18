@@ -115,7 +115,8 @@ function renderLicense() {
   if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>. Liên hệ nhà cung cấp để gia hạn.']);
   if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.`]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
-  if (l?.latestScriptVersion && s?.scriptVersion && s.scriptVersion < l.latestScriptVersion) msgs.push(['info', 'Có bản cập nhật mã Google cho cửa hàng. Chủ cửa hàng vào <a href="#/cai-dat?tab=cuahang">Cài đặt → Cửa hàng</a> để cập nhật.']);
+  if (s?.hosted && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
+  if (!s?.hosted && l?.latestScriptVersion && s?.scriptVersion && s.scriptVersion < l.latestScriptVersion) msgs.push(['info', 'Có bản cập nhật mã Google cho cửa hàng. Chủ cửa hàng vào <a href="#/cai-dat?tab=cuahang">Cài đặt → Cửa hàng</a> để cập nhật.']);
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
 }
 const licSigOf = () => JSON.stringify([license.state, license.lic?.features, license.lic?.config]);
@@ -190,7 +191,9 @@ async function refreshShop() {
     const before = JSON.stringify([session.get()?.role, session.get()?.account]);
     const d = await call('login', {}, {timeout: 30000});
     session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
-      shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null});
+      shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null,
+      hosted: !!d.hosted, drive: d.drive || null});
+    renderLicense();
     if (JSON.stringify([session.get().role, session.get().account]) !== before) {
       // quản lý vừa đổi tên / bàn của tài khoản này
       rig.reload();

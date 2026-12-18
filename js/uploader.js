@@ -65,7 +65,7 @@ class Uploader extends EventTarget {
           this.current = null;
           this.emit();
           if (e.auth) break; // sai mật khẩu -> dừng, chờ đăng nhập lại
-          await new Promise(r => { this.wake = r; setTimeout(r, 20000); });
+          await new Promise(r => { this.wake = r; setTimeout(r, /chưa kết nối Google Drive|Mất kết nối Google Drive/.test(this.error) ? 120000 : 20000); });
           this.wake = null;
         }
       }
@@ -93,10 +93,42 @@ class Uploader extends EventTarget {
       if (r.expired) prog = null; else offset = r.next;
     }
     if (!prog?.session) {
-      const r = await call('init', {...base, name, size: blob.size});
-      prog = {session: r.session};
+      const r = await call('init', {...base, name, size: blob.size, origin: location.origin});
+      prog = {session: r.session, direct: !!r.direct && localStorage.getItem('qd_direct') !== '0'};
       localStorage.setItem(key, JSON.stringify(prog));
       offset = 0;
+    }
+    // cửa hàng do quản trị tạo: gửi thẳng video lên Google Drive (nhanh, không qua máy chủ)
+    while (prog.direct && offset < blob.size) {
+      setPct(Math.round(offset / blob.size * 100));
+      const part = blob.slice(offset, offset + CHUNK);
+      let res;
+      try {
+        res = await fetch(prog.session, {method: 'PUT', body: part, headers: {'Content-Range': `bytes ${offset}-${offset + part.size - 1}/${blob.size}`}});
+      } catch {
+        // trình duyệt chặn gửi thẳng -> chuyển sang gửi qua máy chủ, hỏi lại đã nhận tới đâu
+        if (!navigator.onLine) throw new Error('Không có mạng, sẽ thử lại');
+        localStorage.setItem('qd_direct', '0');
+        prog.direct = false;
+        localStorage.setItem(key, JSON.stringify(prog));
+        const st = await call('status', {...base, session: prog.session});
+        if (st.done) return this.finish(it, key, st);
+        if (st.expired) { localStorage.removeItem(key); throw new Error('Phiên tải lên hết hạn, sẽ tải lại'); }
+        offset = st.next;
+        break;
+      }
+      if (res.status === 200 || res.status === 201) {
+        const f = await res.json();
+        const r = await call('finalize', {fileId: f.id, meta, total: blob.size});
+        return this.finish(it, key, r);
+      }
+      if (res.status === 308) { offset += part.size; continue; }
+      if (res.status === 404 || res.status === 410) { localStorage.removeItem(key); throw new Error('Phiên tải lên hết hạn, sẽ tải lại'); }
+      const st = await call('status', {...base, session: prog.session});
+      if (st.done) return this.finish(it, key, st);
+      if (st.expired) { localStorage.removeItem(key); throw new Error('Phiên tải lên hết hạn, sẽ tải lại'); }
+      offset = st.next;
+      throw new Error('Google Drive báo lỗi ' + res.status + ', sẽ thử lại');
     }
     while (offset < blob.size) {
       setPct(Math.round(offset / blob.size * 100));

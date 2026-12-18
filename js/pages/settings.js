@@ -64,7 +64,7 @@ function licenseCard(s) {
   if (!license.enabled) return '';
   const l = license.lic, [txt, k] = STATE_TXT[license.state] || ['—', ''];
   const f = k2 => license.feature(k2);
-  const scriptOld = l?.latestScriptVersion && (s.scriptVersion || 0) < l.latestScriptVersion;
+  const scriptOld = !s.hosted && l?.latestScriptVersion && (s.scriptVersion || 0) < l.latestScriptVersion;
   return card('Bản quyền', `
     <div class="list">
       <div class="list-item"><div class="ico-box">${icon('shield')}</div><div class="grow"><b>${esc(l?.planName || 'Gói')}</b> <span class="pill ${k}">${txt}</span>
@@ -87,18 +87,22 @@ function bindLicense(el) {
 }
 
 // ---------------------------------------------------------------- cửa hàng
+const driveStatus = s => s.drive?.connected
+  ? `<b>Đã kết nối</b><div class="small muted">${esc(s.drive.email)} · video lưu trong thư mục QuayQuanLyDon</div>`
+  : `<b style="color:var(--warn)">Chưa kết nối Google Drive</b><div class="small muted">Bấm Kết nối, đăng nhập Google${s.drive?.wanted ? ' bằng <b>' + esc(s.drive.wanted) + '</b>' : ''} và cho phép. Chỉ làm 1 lần.</div>`;
 function cuahang(el) {
   const s = session.get();
   el.innerHTML = licenseCard(s) + card('Thông tin cửa hàng', `
       <div class="form">
         <div class="field"><label>Tên cửa hàng</label><div class="row nowrap"><input class="input" id="shopName" value="${esc(s.shopName)}" maxlength="80"><button class="btn" id="saveName">Lưu</button></div>
-          <div class="hint">Hiện trên ứng dụng của mọi thiết bị và in lên video.</div></div>
+          <div class="hint">${s.hosted ? 'Đây cũng là <b>tài khoản đăng nhập</b> của cửa hàng: đổi tên thì mọi người đăng nhập bằng tên mới.' : 'Hiện trên ứng dụng của mọi thiết bị và in lên video.'}</div></div>
       </div>`) +
     card('Kho lưu trữ Google Drive', `
+      ${s.hosted ? `<div class="list-item" style="padding-top:0"><div class="ico-box">${icon('drive')}</div><div class="grow" id="driveSt">${driveStatus(s)}</div><button class="btn ${s.drive?.connected ? '' : 'pri'}" id="connDrive">${icon('link', 's')}${s.drive?.connected ? 'Kết nối lại' : 'Kết nối Google Drive'}</button></div>` : ''}
       <div id="storage" class="mb"><div class="skel" style="height:10px"></div></div>
       <div class="row">
-        <a class="btn" href="${esc(s.folderUrl || '#')}" target="_blank" rel="noopener">${icon('folder')}Thư mục video</a>
-        <a class="btn" href="${esc(s.sheetUrl || '#')}" target="_blank" rel="noopener">${icon('table')}Google Sheet dữ liệu</a>
+        ${s.folderUrl ? `<a class="btn" href="${esc(s.folderUrl)}" target="_blank" rel="noopener">${icon('folder')}Thư mục video</a>` : ''}
+        ${s.sheetUrl ? `<a class="btn" href="${esc(s.sheetUrl)}" target="_blank" rel="noopener">${icon('table')}Google Sheet dữ liệu</a>` : ''}
       </div>
       <div class="field mt"><label>Tự xóa video cũ</label>
         <select class="input" id="retention">${[[0, 'Không bao giờ (giữ mãi)'], [1, 'Sau 1 tháng'], [3, 'Sau 3 tháng'], [6, 'Sau 6 tháng'], [12, 'Sau 12 tháng'], [24, 'Sau 24 tháng']]
@@ -127,8 +131,17 @@ function cuahang(el) {
       toast('Đã lưu');
     } catch (ex) { toast(ex.message, 'bad'); }
   };
+  $('#connDrive', el)?.addEventListener('click', async e => {
+    const btn = e.currentTarget; setBusy(btn, true);
+    try {
+      const r = await call('driveLink');
+      location.href = location.pathname.replace(/[^/]*$/, '') + 'ket-noi.html?c=' + encodeURIComponent(r.connect);
+    } catch (ex) { toast(ex.message, 'bad'); setBusy(btn, false); }
+  });
   call('settings', {}).then(d => {
-    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths});
+    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, ...(d.hosted ? {drive: d.drive} : {})});
+    if (d.hosted && $('#driveSt', el)) $('#driveSt', el).innerHTML = driveStatus(d);
+    if (d.driveError) { const b = $('#storage', el); if (b) b.innerHTML = ''; return; }
     const box = $('#storage', el);
     if (!box) return;
     box.innerHTML = d.storageLimit
@@ -645,7 +658,7 @@ function carrierEditor(box) {
 // ---------------------------------------------------------------- chia sẻ & thiết bị
 function chiase(el) {
   const s = session.get();
-  const invite = `${location.origin}${location.pathname}?s=${encodeURIComponent(s.url)}`;
+  const invite = s.hosted ? `${location.origin}${location.pathname}?shop=${encodeURIComponent(s.shopName)}` : `${location.origin}${location.pathname}?s=${encodeURIComponent(s.url)}`;
   el.innerHTML = card('Mời nhân viên và thiết bị khác', `
       <div class="row" style="align-items:flex-start;gap:20px">
         <div class="qr" id="qr"></div>

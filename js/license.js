@@ -5,6 +5,8 @@ const KEY = 'qd_license';
 let serverUrl = '';
 let shopDir = {};
 
+export const serverUrlOf = () => serverUrl;
+
 export async function loadAppConfig() {
   let c = {};
   try {

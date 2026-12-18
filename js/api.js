@@ -30,7 +30,7 @@ export async function call(action, body = {}, {timeout = 60000, url, key} = {}) 
     const r = await fetch(url, {
       method: 'POST', redirect: 'follow', signal: ctl.signal, cache: 'no-store',
       headers: {'Content-Type': 'text/plain;charset=utf-8'}, // tránh preflight CORS
-      body: JSON.stringify({action, key, ...body}),
+      body: JSON.stringify({action, key, ...(s.hosted && s.url === url ? {shop: s.shopId} : {}), ...body}),
     });
     text = await r.text();
   } catch (e) {
