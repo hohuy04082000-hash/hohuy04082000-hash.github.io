@@ -76,7 +76,7 @@ function login(box, onDone, {url = '', message = ''} = {}) {
     if (!a.key) { f.acc.value = a.shopName; f.pw.value = ''; f.pw.focus(); return; }
     setBusy(b, true);
     try {
-      const d = await call('login', a.hosted ? {shop: a.shopId} : {account: a.shopName}, {url: a.url, key: a.key, timeout: 45000});
+      const d = await call('login', a.hosted ? {shop: a.shopId} : {}, {url: a.url, key: a.key, timeout: 45000});
       startSession(a.url, a.key, d, true);
       toast(hello(d));
       onDone();
@@ -110,18 +110,21 @@ function login(box, onDone, {url = '', message = ''} = {}) {
       }
       // 2) cửa hàng cũ tự cài mã Google: tìm link theo tên
       let u = inviteUrl && isScriptUrl(inviteUrl) ? inviteUrl : '';
+      let known = '';   // tên cửa hàng theo danh bạ/máy này (có thể là tên cũ trước khi đổi)
       if (!u) {
         const old = accounts.byName(f.acc.value);
-        if (old && !old.hosted) u = old.url;
+        if (old && !old.hosted) { u = old.url; known = old.shopName; }
       }
       if (!u) {
         const hit = await findShopUrl(f.acc.value);
-        u = hit?.url || '';
+        u = hit?.url || ''; known = hit?.shopName || '';
       }
       if (!u) return fail(`Không tìm thấy cửa hàng "<b>${esc(f.acc.value.trim())}</b>". Kiểm tra lại tên cửa hàng (không phân biệt chữ hoa/thường), hoặc liên hệ nhà cung cấp.`);
       const i = await call('info', {}, {url: u, key: '', timeout: 45000});
-      if (i.shopName && norm(f.acc.value) !== norm(i.shopName)) return fail('Tên cửa hàng không đúng.');
-      const d = await call('login', {account: f.acc.value}, {url: u, key, timeout: 45000});
+      // cửa hàng vừa đổi tên: chấp nhận cả tên cũ lẫn tên mới, mật khẩu vẫn được kiểm tra ở máy chủ cửa hàng
+      if (i.shopName && norm(f.acc.value) !== norm(i.shopName) && !(known && norm(f.acc.value) === norm(known)))
+        return fail(`Tên cửa hàng không đúng. Tên hiện tại của cửa hàng là <b>${esc(i.shopName)}</b>.`);
+      const d = await call('login', {account: i.shopName || f.acc.value}, {url: u, key, timeout: 45000});
       startSession(u, key, d, remember);
       toast(hello(d));
       onDone();
