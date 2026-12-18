@@ -2,7 +2,8 @@
 import {Station} from './station.js';
 import {stations as loadStations, settings} from './store.js';
 import {initScanner} from './scanner.js';
-import {makeTicker, beep} from './util.js';
+import {makeTicker} from './util.js';
+import {play} from './sound.js';
 import {toast} from './ui.js';
 import {license} from './license.js';
 
@@ -128,7 +129,7 @@ class Rig extends EventTarget {
     }
     const st = this.active;
     if (!st || (st.state !== 'ready' && st.state !== 'recording')) {
-      beep(300, .3); toast('Hãy bật camera của bàn trước khi quét', 'warn');
+      play('error', {say: 'Hãy bật camera trước khi quét'}); toast('Hãy bật camera của bàn trước khi quét', 'warn');
       return;
     }
     try { await st.manual(code); } catch (e) { toast(e.message, 'bad'); }

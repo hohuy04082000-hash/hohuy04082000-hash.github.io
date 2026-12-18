@@ -2,7 +2,8 @@
 import {dialog, toast, icon} from '../ui.js';
 import {decode, initScanner} from '../scanner.js';
 import {rig} from '../rig.js';
-import {sleep, beep} from '../util.js';
+import {sleep} from '../util.js';
+import {play} from '../sound.js';
 
 export function scanOnce() {
   return new Promise(async resolve => {
@@ -41,7 +42,7 @@ export function scanOnce() {
     while (!done) {
       if (video.videoWidth) {
         const codes = await decode(video, video.videoWidth, video.videoHeight);
-        if (codes.length) { result = codes[0]; beep(1320, .15); d.close(); break; }
+        if (codes.length) { result = codes[0]; play('scan', {force: true}); d.close(); break; }
       }
       await sleep(200);
     }

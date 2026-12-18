@@ -1,10 +1,10 @@
 // Bộ nhớ đệm để ứng dụng mở nhanh và dùng được khi mất mạng.
 // Mỗi lần phát hành bản mới: tăng VERSION -> ứng dụng hiện thông báo "Đã có phiên bản mới".
-const VERSION = 'qd-3.1.0';
+const VERSION = 'qd-3.2.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/util.js', 'js/ui.js', 'js/store.js', 'js/api.js', 'js/db.js', 'js/uploader.js',
-  'js/scanner.js', 'js/station.js', 'js/rig.js', 'js/license.js', 'js/carrier.js', 'js/admin.js', 'admin.html', 'ket-noi.html', 'js/connect.js',
+  'js/scanner.js', 'js/station.js', 'js/rig.js', 'js/license.js', 'js/carrier.js', 'js/sound.js', 'js/admin.js', 'admin.html', 'ket-noi.html', 'js/connect.js',
   'js/pages/auth.js', 'js/pages/record.js', 'js/pages/orders.js', 'js/pages/scan.js', 'js/pages/dashboard.js', 'js/pages/settings.js',
   'lib/zxing-reader.js', 'lib/zxing_reader.wasm', 'lib/qrcode.js',
   'img/icon-192.png', 'img/icon-512.png', 'img/apple-touch-icon.png',

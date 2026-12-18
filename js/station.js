@@ -4,7 +4,8 @@ import {settings, recentCodes, doneCodes, deviceName, session} from './store.js'
 import {call} from './api.js';
 import {decode} from './scanner.js';
 import {uploader} from './uploader.js';
-import {fmtClock, fmtTime, fmtDate, safeName, sleep, beep, typeLabel} from './util.js';
+import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
+import {play, whenText} from './sound.js';
 
 const QUALITY = {
   '360': {w: 640, h: 360},
@@ -148,6 +149,7 @@ export class Station extends EventTarget {
       this.fps = s.fps;
       this.stream = this.canvas.captureStream ? this.canvas.captureStream(this.fps) : null;
       this.setState('ready');
+      play('ready');
     } catch (e) {
       this.src?.close();
       this.src = null;
@@ -156,6 +158,7 @@ export class Station extends EventTarget {
       else if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') msg = 'Không tìm thấy camera này. Kiểm tra dây cắm hoặc chọn camera khác.';
       else if (e.name === 'NotReadableError') msg = 'Camera đang được ứng dụng khác dùng. Hãy tắt ứng dụng đó rồi thử lại.';
       this.setState('error', msg);
+      play('error', {say: `Lỗi camera ${this.cfg.name}`});
     }
   }
 
@@ -246,6 +249,7 @@ export class Station extends EventTarget {
     if (this.offer?.code === code && now < this.offer.until) return;
     if (this.offerSkip?.[code] && now - this.offerSkip[code] < 30000) return;
     this.offer = {code, at, until: now + 10000};
+    play('ask', {say: 'Đơn này vừa quay. Quay lại?'});
     this.emit('offer', this.offer);
   }
   dismissOffer() {
@@ -275,10 +279,11 @@ export class Station extends EventTarget {
   }
 
   openOrder(code, others = [], via = 'camera') {
-    if (!this.stream) { this.setState('error', 'Trình duyệt này không hỗ trợ ghi hình. Hãy dùng Chrome, Edge hoặc Safari mới.'); return; }
+    if (!this.stream) { this.setState('error', 'Trình duyệt này không hỗ trợ ghi hình. Hãy dùng Chrome, Edge hoặc Safari mới.'); play('error'); return; }
     const now = Date.now();
     this.order = {code, codes: new Set([code, ...others]), start: now, type: this.type, via, staff: this.cfg.staff || ""};
     this.offer = null;
+    play('start');
     this.checkDup(this.order);
     const tracks = [...this.stream.getVideoTracks()];
     const at = this.src?.audioTrack;
@@ -291,11 +296,10 @@ export class Station extends EventTarget {
     try { rec = new MediaRecorder(ms, {...(mime ? {mimeType: mime} : {}), videoBitsPerSecond: q.bps}); }
     catch { rec = new MediaRecorder(ms); }
     rec.ondataavailable = e => { if (e.data && e.data.size) this.chunks.push(e.data); };
-    rec.onerror = e => this.emit('warn', 'Lỗi ghi hình: ' + (e.error?.message || ''));
+    rec.onerror = e => { this.emit('warn', 'Lỗi ghi hình: ' + (e.error?.message || '')); play('error', {say: 'Lỗi ghi hình'}); };
     rec.start(2000);
     this.recorder = rec;
     this.setState('recording');
-    if (settings.get('beep')) beep(1320, .16);
     if (settings.get('vibrate')) navigator.vibrate?.(80);
     this.emit('open', this.order);
   }
@@ -311,6 +315,7 @@ export class Station extends EventTarget {
     for (const k in rc) if (now - rc[k] > 6 * 3600e3) delete rc[k];
     recentCodes.save(rc);
     if (this.state === 'recording') this.setState('ready');
+    if (reason === 'timeout') { play('timeout'); navigator.vibrate?.([200, 100, 200]); } else play('end');
     const chunks = this.chunks;
     return new Promise(resolve => {
       rec.onstop = async () => {
@@ -328,9 +333,9 @@ export class Station extends EventTarget {
             });
           } catch (e) {
             this.emit('warn', 'Không lưu được video vào máy (bộ nhớ đầy?): ' + e.message);
+            play('error', {say: 'Không lưu được video, bộ nhớ máy có thể đã đầy'});
           }
         }
-        if (settings.get('beep')) beep(880, .12);
         this.emit('close', {order: o, reason});
         resolve();
       };
@@ -354,7 +359,7 @@ export class Station extends EventTarget {
     }
     if (!at || this.order !== o) return;
     o.dup = {at};
-    beep(660, .12); setTimeout(() => beep(660, .12), 180); setTimeout(() => beep(520, .3), 360);
+    play('dup', {say: `Đơn trùng. Đã quay lúc ${whenText(at)}`});
     navigator.vibrate?.([120, 80, 120, 80, 300]);
     this.emit('dup', o);
     this.emit('state');

@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '3.1.0',
+  version: '3.2.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -59,7 +59,11 @@ const DEF = {
   bitrate: 1000,         // kbps
   audio: false,
   maxMin: 15,            // tự kết thúc đơn sau N phút
-  beep: true,
+  beep: true,           // âm bắt đầu / kết thúc ghi
+  dupSound: true,        // báo động đơn trùng
+  alertSound: true,      // âm cảnh báo: lỗi, quá giờ, hỏi quay lại, tải lỗi
+  voice: true,           // đọc cảnh báo bằng giọng tiếng Việt
+  soundVol: 'high',      // low | mid | high
   vibrate: true,
   overlay: true,
   overlayShop: true,

@@ -1,4 +1,5 @@
 // Tải video lên Google Drive qua Apps Script, theo từng phần 4MB, tự gửi tiếp khi mất mạng
+import {play} from './sound.js';
 import {call} from './api.js';
 import {queue} from './db.js';
 import {session, recent} from './store.js';
@@ -52,16 +53,22 @@ class Uploader extends EventTarget {
 
   async run() {
     this.running = true;
+    let done = 0, hadErr = false;
     try {
       while (true) {
         const all = await this.refresh();
+        if (!all.length && (hadErr || done >= 3)) play('synced'); // tải xong một loạt video hoặc hết lỗi
         if (!all.length || !session.get()?.key) break;
         all.sort((a, b) => a.meta.start - b.meta.start);
         try {
           await this.one(all[0]);
           this.error = '';
+          done++;
         } catch (e) {
-          this.error = e.message || String(e);
+          const msg = e.message || String(e);
+          if (msg !== this.error && !e.auth) play('uploadErr', /Google Drive/.test(msg) ? {say: 'Chưa kết nối Google Drive, video chưa tải lên được'} : {});
+          hadErr = true;
+          this.error = msg;
           this.current = null;
           this.emit();
           if (e.auth) break; // sai mật khẩu -> dừng, chờ đăng nhập lại

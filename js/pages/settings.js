@@ -8,6 +8,7 @@ import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
 import {logout, applyTheme, vendorButtons} from '../main.js';
 import {CARRIERS, customRules, carrierPill, detectCarrier} from '../carrier.js';
+import {play, SOUND_LIST, hasVoice} from '../sound.js';
 
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -18,13 +19,14 @@ const TABS = [
   ['ban', 'cctv', 'Bàn & camera'],
   ['ghihinh', 'video', 'Ghi hình'],
   ['quetma', 'scan', 'Quét mã'],
+  ['amthanh', 'bell', 'Âm thanh'],
   ['chiase', 'share', 'Chia sẻ & thiết bị'],
   ['gioithieu', 'help', 'Hỗ trợ'],
 ];
 
 export function render(page) {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
-  const tabs = isStaff() ? TABS.filter(t => ['ban', 'gioithieu'].includes(t[0])) : TABS;
+  const tabs = isStaff() ? TABS.filter(t => ['ban', 'amthanh', 'gioithieu'].includes(t[0])) : TABS;
   let tab = tabs.find(t => t[0] === params.get('tab'))?.[0] || tabs[0][0];
   page.innerHTML = `<div class="settings">
     <nav class="settings-nav">${tabs.map(([k, ic, t]) => `<button data-t="${k}">${icon(ic)}${t}</button>`).join('')}</nav>
@@ -34,7 +36,7 @@ export function render(page) {
     tab = k;
     $$('[data-t]', page).forEach(b => b.classList.toggle('on', b.dataset.t === k));
     pane.innerHTML = '';
-    ({cuahang, nhanvien, ban, ghihinh, quetma, chiase, gioithieu})[k](pane);
+    ({cuahang, nhanvien, ban, ghihinh, quetma, amthanh, chiase, gioithieu})[k](pane);
     history.replaceState(null, '', `#/cai-dat?tab=${k}`);
   };
   $$('[data-t]', page).forEach(b => b.onclick = () => show(b.dataset.t));
@@ -607,9 +609,6 @@ function ghihinh(el) {
       ${sw('overlay', 'In mã đơn, bàn và giờ lên video', 'Bằng chứng rõ ràng khi khiếu nại với sàn hoặc đơn vị vận chuyển')}
       ${sw('overlayShop', 'In tên cửa hàng lên video')}
       ${license.feature('audio') ? sw('audio', 'Ghi âm thanh', 'Chỉ với camera của thiết bị. Tăng dung lượng video một chút.') : ''}`) +
-    card('Thông báo', `
-      ${sw('beep', 'Âm báo khi bắt đầu và kết thúc đơn')}
-      ${sw('vibrate', 'Rung khi nhận mã (điện thoại Android)')}`) +
     card('Mặc định', `${sel('defaultType', 'Loại đơn mặc định cho bàn mới', Object.entries(TYPES).map(([k, t]) => [k, t.label]))}`);
   bindSettings(el, k => { if (k === 'fps' && rig.running) rig.ensureLoop(); });
   bindQuality(el);
@@ -684,7 +683,7 @@ function bindQuality(el) {
 // ---------------------------------------------------------------- quét mã
 function quetma(el) {
   el.innerHTML = card('Nhận mã vận đơn', `
-      ${sw('dupWarn', 'Báo đơn trùng', 'Quét mã đã từng quay: vẫn quay lại, nhưng kêu 3 tiếng, hiện chữ ĐƠN TRÙNG, in "QUAY LẠI" lên video và ghi chú vào đơn')}
+      ${sw('dupWarn', 'Báo đơn trùng', 'Quét mã đã từng quay: vẫn quay lại, nhưng phát báo động (xem mục Âm thanh), hiện chữ ĐƠN TRÙNG, in "QUAY LẠI" lên video và ghi chú vào đơn')}
       ${sw('ignoreProduct', 'Bỏ qua mã vạch sản phẩm (EAN/UPC)', 'Mã trên vỏ hàng hóa không làm chuyển sang đơn mới khi đóng gói')}
       ${sw('keyboardScanner', 'Dùng máy quét mã cầm tay', 'Máy quét USB hoặc Bluetooth. Quét ở trang Quay là bắt đầu đơn, ở trang khác là tìm đơn.')}
       <div class="form mt">
@@ -695,6 +694,30 @@ function quetma(el) {
       </div>`) + card('Đơn vị vận chuyển', `<div id="carrierBox"></div>`);
   bindSettings(el);
   carrierEditor($('#carrierBox', el));
+}
+
+// ---------------------------------------------------------------- âm thanh
+function amthanh(el) {
+  const groups = [
+    ['beep', 'Âm bắt đầu / kết thúc ghi', 'Chuông đi lên khi bắt đầu ghi đơn, đi xuống khi kết thúc và lưu đơn. Quét đơn tiếp theo sẽ nghe cả hai. Gồm cả âm camera sẵn sàng và đã tải hết video.'],
+    ['dupSound', 'Báo động đơn trùng', 'Còi 4 tiếng khi quét mã đã từng quay'],
+    ['alertSound', 'Âm cảnh báo', 'Lỗi camera, chưa bật bàn mà đã quét, đơn tự kết thúc vì quá giờ, hỏi quay lại đơn vừa quay, tải video lỗi'],
+  ];
+  const testBtn = k => `<button class="btn sm ghost" data-test="${k}" title="Nghe thử">${icon('play', 's')}Nghe</button>`;
+  el.innerHTML = card('Âm thanh', `
+      <div class="form">${sel('soundVol', 'Âm lượng', [['low', 'Nhỏ'], ['mid', 'Vừa'], ['high', 'Lớn (kho ồn)']])}</div>
+      ${groups.map(([k, t, h]) => sw(k, t, h)).join('')}
+      ${sw('voice', 'Đọc cảnh báo bằng giọng nói', hasVoice() ? 'Ví dụ: "Đơn trùng. Đã quay lúc 9 giờ 5 phút". Chỉ đọc khi có cảnh báo, không đọc mỗi đơn.' : 'Máy này chưa có giọng đọc tiếng Việt nên chỉ phát âm báo.')}
+      ${sw('vibrate', 'Rung khi nhận mã (điện thoại Android)')}`) +
+    card('Nghe thử', `<div class="list">${SOUND_LIST.map(s => `
+      <div class="list-item"><div class="ico-box">${icon(s.cat === 'beep' ? 'bell' : 'alert')}</div><div class="grow"><b>${esc(s.label)}</b>
+        <div class="small muted">${({beep: 'Âm bắt đầu / kết thúc ghi', dupSound: 'Báo động đơn trùng', alertSound: 'Âm cảnh báo'})[s.cat]}${settings.get(s.cat) ? '' : ' · <span style="color:var(--warn)">đang tắt</span>'}</div></div>${testBtn(s.key)}</div>`).join('')}</div>
+      <div class="hint mt-s">iPhone: gạt nút <b>im lặng</b> bên hông máy sang chế độ có chuông và tăng âm lượng, nếu không sẽ không nghe được âm báo.</div>`);
+  bindSettings(el, () => amthanh(el));
+  $$('[data-test]', el).forEach(b => b.onclick = () => {
+    const k = b.dataset.test;
+    play(k, {force: true, ...(k === 'dup' ? {say: 'Đơn trùng. Đã quay lúc 9 giờ 5 phút'} : k === 'ask' ? {say: 'Đơn này vừa quay. Quay lại?'} : k === 'error' ? {say: 'Lỗi camera Bàn 1'} : {})});
+  });
 }
 
 function carrierEditor(box) {
