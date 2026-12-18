@@ -1,0 +1,79 @@
+// Nhận diện đơn vị vận chuyển từ mã vận đơn (tự động, áp dụng cả cho đơn cũ)
+import {settings} from './store.js';
+import {esc} from './util.js';
+
+// Quy tắc có sẵn theo định dạng mã phổ biến. Mã không khớp sẽ là "Khác";
+// cửa hàng có thể tự thêm quy tắc theo tiền tố trong Cài đặt → Quét mã.
+export const CARRIERS = [
+  {id: 'spx', name: 'SPX (Shopee)', color: '#ee4d2d', re: /^(SPXVN|SPEVN|SPX)/},
+  {id: 'ghtk', name: 'GHTK', color: '#069255', re: /^S\d{5,}\.[A-Z0-9.]+$/},
+  {id: 'ghn', name: 'GHN', color: '#f26522', re: /^GHN/},
+  {id: 'jt', name: 'J&T Express', color: '#d0021b', re: /^(JT|JNT)\d|^8\d{11}$/},
+  {id: 'vtp', name: 'Viettel Post', color: '#c8102e', re: /^(VTP|VTPVN)/},
+  {id: 'vnpost', name: 'VNPost / EMS', color: '#f7a600', re: /^[A-Z]{2}\d{9}VN$/},
+  {id: 'lex', name: 'Lazada (LEX)', color: '#0f146d', re: /^(LEX|VNLEX|LZD|LGS)/},
+  {id: 'ninja', name: 'Ninja Van', color: '#c3002f', re: /^(NLVN|NVVN|NJV|NINJA)/},
+  {id: 'best', name: 'BEST Express', color: '#2b2b2b', re: /^(BEST|BEVN)/},
+  {id: 'tiktok', name: 'TikTok Shop', color: '#111111', re: /^(TTVN|TTS)/},
+  {id: 'ahamove', name: 'Ahamove', color: '#ff8200', re: /^AHA/},
+];
+export const OTHER = {id: 'khac', name: 'Khác', color: '#64748b'};
+
+const PALETTE = ['#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#2563eb', '#9333ea', '#0d9488'];
+
+/** Quy tắc riêng của cửa hàng: [{name, prefix}] — ưu tiên hơn quy tắc có sẵn */
+export const customRules = {
+  list() { return (settings.get('carrierRules') || []).filter(r => r && r.name && r.prefix); },
+  save(l) { settings.set('carrierRules', l); },
+  add(name, prefix) {
+    name = String(name || '').trim(); prefix = String(prefix || '').trim().toUpperCase();
+    if (!name || !prefix) return false;
+    const l = this.list().filter(r => r.prefix !== prefix);
+    l.push({name, prefix});
+    l.sort((a, b) => b.prefix.length - a.prefix.length);
+    this.save(l);
+    return true;
+  },
+  drop(prefix) { this.save(this.list().filter(r => r.prefix !== prefix)); },
+};
+
+const key = v => String(v || '').trim().toLowerCase().replace(/[^a-z0-9&]/g, '');
+// tên tự đặt trùng đơn vị có sẵn (vd "GHN", "spx", "J&T") thì dùng chung đơn vị đó
+const builtinByName = name => CARRIERS.find(k => key(k.name) === key(name) || key(k.name.split(/[\s(/]/)[0]) === key(name) || k.id === key(name));
+const customId = name => builtinByName(name)?.id || 'c:' + String(name).trim().toLowerCase();
+function customColor(name) {
+  let h = 0;
+  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+
+/** Đơn vị vận chuyển của một mã (xét cả mã khác đi kèm) */
+export function detectCarrier(code, aliases = '') {
+  const codes = [code, ...String(aliases || '').split(/[\s,;|]+/)].map(c => String(c || '').trim().toUpperCase()).filter(Boolean);
+  const rules = customRules.list();
+  for (const c of codes) {
+    const r = rules.find(x => c.startsWith(x.prefix));
+    if (r) return builtinByName(r.name) || {id: customId(r.name), name: r.name, color: customColor(r.name)};
+  }
+  for (const c of codes) {
+    const k = CARRIERS.find(x => x.re.test(c));
+    if (k) return k;
+  }
+  return OTHER;
+}
+
+export const carrierOf = it => detectCarrier(it.code, it.aliases);
+
+/** Danh sách lựa chọn cho bộ lọc */
+export function carrierOptions() {
+  const seen = new Set(CARRIERS.map(k => k.id)), out = [];
+  for (const r of customRules.list()) {
+    const id = customId(r.name);
+    if (!seen.has(id)) { seen.add(id); out.push({id, name: r.name}); }
+  }
+  for (const k of CARRIERS) out.push({id: k.id, name: k.name});
+  out.push(OTHER);
+  return out;
+}
+
+export const carrierPill = c => `<span class="carrier" style="--c:${c.color}">${esc(c.name)}</span>`;

@@ -102,7 +102,7 @@ function readFeatureEditor(el) {
 }
 
 // ================================================================ đăng nhập / cài đặt máy chủ
-function authScreen(msg) {
+function authScreen(msg, {edit = false} = {}) {
   const a = adm.get();
   root.innerHTML = `<div class="auth">
     <section class="auth-hero">
@@ -117,6 +117,15 @@ function authScreen(msg) {
     </section>
     <section class="auth-form"><div class="auth-box" id="box"></div></section></div>`;
   const box = $('#box');
+  // đã biết máy chủ (đã lưu hoặc có trong config.json): vào thẳng bước mật khẩu
+  const known = a.url || defaultUrl;
+  if (known && !edit) {
+    box.innerHTML = `<div class="center"><span class="spin"></span></div>`;
+    call('adminInfo', {}, {url: known, key: ''})
+      .then(info => { adm.patch({url: known}); passwordStep(box, known, info.initialized, msg); })
+      .catch(ex => authScreen(ex.message, {edit: true}));
+    return;
+  }
   box.innerHTML = `
     ${msg ? `<div class="alert warn mb">${icon('alert')}<div>${esc(msg)}</div></div>` : ''}
     <h1>Máy chủ quản lý</h1>
@@ -149,17 +158,19 @@ function authScreen(msg) {
   };
 }
 
-function passwordStep(box, url, initialized) {
+function passwordStep(box, url, initialized, msg = '') {
   box.innerHTML = `
-    <button class="btn ghost sm" data-back style="margin-left:-10px">${icon('chevron', 's')} Quay lại</button>
-    <h1 class="mt-s">${initialized ? 'Đăng nhập quản trị' : 'Tạo mật khẩu quản trị'}</h1>
+    ${msg ? `<div class="alert warn mb">${icon('alert')}<div>${esc(msg)}</div></div>` : ''}
+    <h1>${initialized ? 'Đăng nhập quản trị' : 'Tạo mật khẩu quản trị'}</h1>
     <p class="muted mt-s">${initialized ? 'Nhập mật khẩu quản trị của máy chủ.' : 'Máy chủ mới. Đặt mật khẩu quản trị (tối thiểu 8 ký tự). Chỉ bạn biết mật khẩu này.'}</p>
     <form class="form mt" id="f">
       <div class="field"><label>Mật khẩu</label><input class="input" type="password" id="p1" required minlength="${initialized ? 1 : 8}" autocomplete="${initialized ? 'current-password' : 'new-password'}" autofocus></div>
       ${initialized ? '' : '<div class="field"><label>Nhập lại</label><input class="input" type="password" id="p2" required autocomplete="new-password"></div>'}
+      <input type="text" name="username" value="quan-tri" autocomplete="username" hidden>
       <button class="btn pri lg block" id="go">${initialized ? 'Đăng nhập' : 'Tạo và đăng nhập'}</button>
+      <button type="button" class="btn ghost sm" data-back>${icon('settings', 's')}Đổi máy chủ quản lý</button>
     </form>`;
-  $('[data-back]', box).onclick = () => authScreen();
+  $('[data-back]', box).onclick = () => authScreen('', {edit: true});
   setTimeout(() => $('#p1')?.focus(), 50);
   $('#f').onsubmit = async e => {
     e.preventDefault();

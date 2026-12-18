@@ -395,3 +395,10 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .pick-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .tile-staff { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); cursor: pointer; }
 .tile-staff.none { color: var(--warn); }
+.saved-acc { border: 1px solid var(--line); border-radius: 14px; padding: 0 6px 0 12px; }
+.saved-acc .list-item { padding: 8px 0; gap: 6px; }
+.saved-go { display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.saved-go b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check { display: flex; align-items: center; gap: 10px; font-size: 14.5px; cursor: pointer; }
+.check input { width: 20px; height: 20px; accent-color: var(--brand); }
+.carrier { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; background: var(--c, #64748b); white-space: nowrap; line-height: 1.5; }

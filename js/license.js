@@ -3,6 +3,7 @@ import {APP, session, settings, deviceName, deviceId, setForced} from './store.j
 
 const KEY = 'qd_license';
 let serverUrl = '';
+let shopDir = {};
 
 export async function loadAppConfig() {
   let c = {};
@@ -14,7 +15,27 @@ export async function loadAppConfig() {
     try { c = JSON.parse(localStorage.getItem('qd_appcfg') || '{}'); } catch { c = {}; }
   }
   serverUrl = c.licenseServer || '';
+  shopDir = c.shops && typeof c.shops === 'object' ? c.shops : {};
   return c;
+}
+
+const normName = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+/**
+ * Tìm link cửa hàng theo tên (tài khoản): danh bạ trong config.json, rồi máy chủ quản lý của nhà cung cấp.
+ * Trả về {url, shopName} hoặc {many:true} / null.
+ */
+export async function findShopUrl(name) {
+  const n = normName(name);
+  for (const [k, u] of Object.entries(shopDir)) if (normName(k) === n) return {url: u, shopName: k};
+  if (!serverUrl) return null;
+  try {
+    const r = await fetch(serverUrl, {method: 'POST', redirect: 'follow', cache: 'no-store',
+      headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({action: 'findShop', name})});
+    const d = await r.json();
+    if (d.ok && d.found) return {url: d.url, shopName: d.shopName};
+    if (d.ok && d.many) return {many: true};
+  } catch { /* không có mạng / máy chủ lỗi */ }
+  return null;
 }
 
 export function cmpVersion(a, b) {
@@ -46,7 +67,7 @@ class License extends EventTarget {
       const platform = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : 'Khác';
       const r = await fetch(serverUrl, {
         method: 'POST', redirect: 'follow', cache: 'no-store', headers: {'Content-Type': 'text/plain;charset=utf-8'},
-        body: JSON.stringify({action: 'checkin', shopId: s.shopId, shopName: s.shopName, ownerEmail: s.ownerEmail || '',
+        body: JSON.stringify({action: 'checkin', shopId: s.shopId, shopName: s.shopName, ownerEmail: s.ownerEmail || '', url: s.url || '',
           appVersion: APP.version, scriptVersion: s.scriptVersion || 0, month: s.month || 0, total: s.total || 0,
           deviceId: deviceId(), deviceName: deviceName(), platform}),
       });

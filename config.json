@@ -1,1 +1,6 @@
-{"licenseServer": ""}
+{
+  "licenseServer": "",
+  "shops": {
+    "geektek": "https://script.google.com/macros/s/AKfycby1fi5ZeXCnK5JibW7xdUtmFOwsFcSBlyDGm8IWRfDmnHchUr2q1HsgksC8qiNz6meHBw/exec"
+  }
+}

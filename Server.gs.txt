@@ -13,9 +13,9 @@ const SERVER_VERSION = 1;
 const SHEET_TITLE = 'Quay Đơn - Quản lý khách hàng';
 const SHOP_COLS = ['Mã cửa hàng', 'Tên cửa hàng', 'Email chủ shop', 'Ngày đăng ký', 'Gói', 'Trạng thái', 'Hết hạn',
   'Tính năng riêng', 'Cấu hình riêng', 'Thông báo riêng', 'Ghi chú', 'Liên hệ', 'Lần cuối online', 'Phiên bản app',
-  'Phiên bản mã Google', 'Đơn tháng này', 'Tổng đơn'];
+  'Phiên bản mã Google', 'Đơn tháng này', 'Tổng đơn', 'Link cửa hàng'];
 const S = { id: 0, name: 1, email: 2, created: 3, plan: 4, status: 5, expires: 6, features: 7, config: 8, message: 9,
-  note: 10, contact: 11, seen: 12, appVer: 13, scriptVer: 14, month: 15, total: 16 };
+  note: 10, contact: 11, seen: 12, appVer: 13, scriptVer: 14, month: 15, total: 16, url: 17 };
 const DEV_COLS = ['Mã thiết bị', 'Mã cửa hàng', 'Tên thiết bị', 'Nền tảng', 'Lần đầu', 'Lần cuối'];
 const LOG_COLS = ['Thời gian', 'Hành động', 'Cửa hàng', 'Chi tiết'];
 
@@ -55,7 +55,7 @@ function doGet() { return json_({ ok: true, app: 'quay-don-server', version: SER
 function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
-    const open = { checkin: checkin_, adminInfo: adminInfo_, adminSetup: adminSetup_ };
+    const open = { checkin: checkin_, adminInfo: adminInfo_, adminSetup: adminSetup_, findShop: findShop_ };
     const admin = {
       adminLogin: adminLogin_, overview: overview_, shops: shops_, shopGet: shopGet_, shopUpdate: shopUpdate_,
       shopExtend: shopExtend_, shopDelete: shopDelete_, deviceRemove: deviceRemove_, configGet: configGet_,
@@ -173,6 +173,28 @@ function effective_(shop, cfg) {
 }
 
 /** Ứng dụng của cửa hàng gọi định kỳ. Tự đăng ký cửa hàng mới. */
+function shopUrl_(u) {
+  u = String(u || '').trim();
+  return /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u) ? u : '';
+}
+function normName_(v) { return String(v || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+
+/** Tìm link cửa hàng theo tên (tài khoản) để nhân viên đăng nhập không cần dán link */
+function findShop_(req) {
+  const name = normName_(req.name);
+  if (name.length < 2) throw new Error('Nhập tên cửa hàng');
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get('find') || 0);
+  if (n > 300) throw new Error('Thử lại sau ít phút');
+  cache.put('find', String(n + 1), 60);
+  const hits = rows_('Cửa hàng', SHOP_COLS.length).filter(function (r) {
+    return r[S.id] && normName_(r[S.name]) === name && shopUrl_(r[S.url]) && r[S.status] !== 'locked';
+  });
+  if (!hits.length) return { found: false };
+  if (hits.length > 1) return { found: false, many: true };
+  return { found: true, url: shopUrl_(hits[0][S.url]), shopName: String(hits[0][S.name]) };
+}
+
 function checkin_(req) {
   const id = str_(req.shopId, 64);
   if (!/^[\w-]{8,64}$/.test(id)) throw new Error('Thiếu mã cửa hàng');
@@ -186,7 +208,7 @@ function checkin_(req) {
       const exp = new Date(now.getTime() + cfg.trialDays * 86400000);
       sh.appendRow([id, str_(req.shopName, 80), str_(req.ownerEmail, 120), now, cfg.defaultPlan,
         cfg.autoApprove ? 'trial' : 'pending', exp, '{}', '{}', '', '', '', now, str_(req.appVersion, 20),
-        Number(req.scriptVersion) || 0, Number(req.month) || 0, Number(req.total) || 0]);
+        Number(req.scriptVersion) || 0, Number(req.month) || 0, Number(req.total) || 0, shopUrl_(req.url)]);
       log_('Đăng ký mới', req.shopName, req.ownerEmail || '');
       r = sh.getLastRow();
     } else if (!cache.get('seen:' + id)) {
@@ -196,6 +218,7 @@ function checkin_(req) {
       if (req.ownerEmail) sh.getRange(r, S.email + 1).setValue(str_(req.ownerEmail, 120));
       sh.getRange(r, S.seen + 1, 1, 5).setValues([[now, str_(req.appVersion, 20), Number(req.scriptVersion) || 0,
         Number(req.month) || 0, Number(req.total) || 0]]);
+      if (shopUrl_(req.url)) sh.getRange(r, S.url + 1).setValue(shopUrl_(req.url));
       cache.put('seen:' + id, '1', 600);
     }
     return shopObj_(sh.getRange(r, 1, 1, SHOP_COLS.length).getValues()[0]);

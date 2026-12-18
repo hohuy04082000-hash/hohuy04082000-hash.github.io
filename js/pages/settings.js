@@ -7,6 +7,7 @@ import {license} from '../license.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
 import {logout, applyTheme, vendorButtons} from '../main.js';
+import {CARRIERS, customRules, carrierPill, detectCarrier} from '../carrier.js';
 
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -610,8 +611,35 @@ function quetma(el) {
         ${sel('minLen', 'Độ dài mã tối thiểu', [[4, '4 ký tự'], [6, '6 ký tự (khuyên dùng)'], [8, '8 ký tự'], [10, '10 ký tự']], 'Mã ngắn hơn sẽ bị bỏ qua')}
         ${sel('recentMin', 'Tem của đơn vừa đóng trong', [[0, 'Tắt · quay lại ngay khi thấy'], [2, '2 phút'], [5, '5 phút'], [10, '10 phút'], [30, '30 phút'], [60, '60 phút']], 'Không tự quay lại (tránh tem cũ còn nằm trên bàn) mà hiện nút <b>Quay lại đơn này</b>. Máy quét cầm tay và Nhập mã luôn quay ngay.')}
         ${sel('aliasSec', 'Gộp các mã trên cùng một tem trong', [[3, '3 giây đầu'], [6, '6 giây đầu'], [10, '10 giây đầu']], 'Tem có cả mã vạch lẫn QR được tính là một đơn; tìm bằng mã nào cũng ra')}
-      </div>`);
+      </div>`) + card('Đơn vị vận chuyển', `<div id="carrierBox"></div>`);
   bindSettings(el);
+  carrierEditor($('#carrierBox', el));
+}
+
+function carrierEditor(box) {
+  const pre = new URLSearchParams(location.hash.split('?')[1] || '').get('prefix') || '';
+  const draw = () => {
+    const rules = customRules.list();
+    box.innerHTML = `
+      <p class="small muted" style="margin-top:0">Ứng dụng tự nhận đơn vị vận chuyển từ mã vận đơn và áp dụng cho cả đơn cũ. Lọc theo đơn vị ở trang <b>Đơn hàng</b>.</p>
+      <div class="pick-list mb">${CARRIERS.map(carrierPill).join('')}</div>
+      <label class="small" style="font-weight:600">Quy tắc riêng của cửa hàng (ưu tiên hơn quy tắc có sẵn)</label>
+      <div class="list mb">${rules.length ? rules.map((r, i) => `<div class="list-item"><div class="grow">${carrierPill(detectCarrier(r.prefix))} <span class="small muted">mã bắt đầu bằng</span> <b class="mono">${esc(r.prefix)}</b></div><button class="btn icon sm ghost" data-drop-rule="${i}" title="Xóa">${icon('trash', 's')}</button></div>`).join('') : '<div class="small faint">Chưa có quy tắc riêng.</div>'}</div>
+      <form class="row" id="ruleF" style="align-items:flex-end">
+        <div class="field grow" style="min-width:140px"><label>Đơn vị</label><input class="input" name="name" list="carrierNames" required placeholder="Ví dụ: GHN"></div>
+        <div class="field grow" style="min-width:120px"><label>Mã bắt đầu bằng</label><input class="input mono" name="prefix" required value="${esc(pre)}" placeholder="Ví dụ: GY" autocapitalize="characters"></div>
+        <button class="btn pri" type="submit">${icon('plus', 's')}Thêm</button>
+      </form>
+      <datalist id="carrierNames">${CARRIERS.map(k => `<option value="${esc(k.name)}">`).join('')}</datalist>
+      <div class="hint">Mã không nhận ra sẽ là <b>Khác</b>. Mở một đơn "Khác" ở trang Đơn hàng, xem vài ký tự đầu của mã rồi thêm quy tắc ở đây. Quy tắc lưu trên thiết bị này.</div>`;
+    $$('[data-drop-rule]', box).forEach(b => b.onclick = () => { customRules.drop(rules[+b.dataset.dropRule].prefix); draw(); });
+    $('#ruleF', box).onsubmit = e => {
+      e.preventDefault();
+      const f = e.target;
+      if (customRules.add(f.name.value, f.prefix.value)) { toast('Đã thêm quy tắc'); draw(); }
+    };
+  };
+  draw();
 }
 
 // ---------------------------------------------------------------- chia sẻ & thiết bị
@@ -622,7 +650,7 @@ function chiase(el) {
       <div class="row" style="align-items:flex-start;gap:20px">
         <div class="qr" id="qr"></div>
         <div class="grow col" style="min-width:240px">
-          <p class="small muted" style="margin:0">Nhân viên mở link (hoặc quét mã QR bằng camera điện thoại), rồi nhập <b>mật khẩu cửa hàng</b>.</p>
+          <p class="small muted" style="margin:0">Nhân viên mở link (hoặc quét mã QR bằng camera điện thoại) một lần, rồi đăng nhập bằng <b>tài khoản bạn cấp</b>. Máy sẽ tự nhớ, lần sau chỉ cần chạm vào tài khoản đã lưu.</p>
           <div class="linkbox"><span>${esc(invite)}</span><button class="btn sm" id="cp">${icon('copy', 's')}Sao chép</button></div>
           <div class="row"><button class="btn" id="shareInv">${icon('share')}Gửi qua Zalo, Messenger…</button></div>
           <div class="hint">Link không chứa mật khẩu. Đổi mật khẩu bất cứ lúc nào để chặn người cũ.</div>

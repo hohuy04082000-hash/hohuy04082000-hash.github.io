@@ -1,7 +1,7 @@
 // Khung ứng dụng: đăng nhập, menu, chuyển trang, cập nhật phiên bản
 import {$, $$, esc, initials, isMobile} from './util.js';
 import {icon, toast} from './ui.js';
-import {APP, session, settings, isStaff} from './store.js';
+import {APP, session, settings, isStaff, accounts} from './store.js';
 import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
@@ -198,6 +198,7 @@ async function refreshShop() {
       route();
     }
   } catch (e) {
+    if (e.auth) { const ss = session.get(); if (ss) accounts.forgetKey(ss.url, ss.key); }
     if (e.auth) logout(isStaff() ? 'Mật khẩu của bạn đã được quản lý đổi hoặc tài khoản bị khóa. Hãy đăng nhập lại.' : 'Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
   }
 }
@@ -236,6 +237,7 @@ function watchUpdates() {
 // ---------------------------------------------------------------- khởi động
 async function boot() {
   applyTheme();
+  try { navigator.storage?.persist?.(); } catch { /* bỏ qua */ }
   await loadAppConfig();
   watchUpdates();
   const p = new URLSearchParams(location.search);
@@ -243,6 +245,8 @@ async function boot() {
   if (invite) history.replaceState(null, '', location.pathname + location.hash);
   const s = session.get();
   if (s?.key && (!invite || invite === s.url)) {
+    // phiên cũ (trước 2.6): ghi nhớ tài khoản để lần sau không phải nhập lại
+    if (!accounts.list().some(a => a.url === s.url)) accounts.save({url: s.url, shopName: s.shopName, role: s.role || 'owner', name: s.account?.name || '', station: s.account?.station || '', key: s.key});
     onLoggedIn();
   } else {
     authPage.render(root, {onDone: onLoggedIn, invite});

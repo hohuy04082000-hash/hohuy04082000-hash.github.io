@@ -1,4 +1,5 @@
 // Trang Quay đơn: các bàn quay, camera, trạng thái
+import {carrierPill, detectCarrier} from '../carrier.js';
 import {$, esc, fmtDur, fmtTimeS, fmtTime, fmtDate, TYPES} from '../util.js';
 import {icon, toast, promptBox} from '../ui.js';
 import {rig} from '../rig.js';
@@ -125,7 +126,7 @@ export function render(page, {topRight, go}) {
     el.querySelector('[data-power]').classList.toggle('on', on);
     el.querySelector('[data-type]').value = st.type;
     el.querySelector('[data-order]').innerHTML = o
-      ? `<div class="grow" style="min-width:0"><div class="xs faint">Đang quay đơn · từ ${fmtTimeS(o.start)}${o.codes.size > 1 ? ` · ${o.codes.size} mã` : ''}</div><div class="code ellipsis">${esc(o.code)}</div>
+      ? `<div class="grow" style="min-width:0"><div class="xs faint">Đang quay đơn · từ ${fmtTimeS(o.start)}${o.codes.size > 1 ? ` · ${o.codes.size} mã` : ''}</div><div class="code ellipsis">${esc(o.code)}</div><div>${carrierPill(detectCarrier(o.code, [...o.codes].join(' ')))}</div>
          ${o.dup ? `<span class="pill bad dup-pill mt-s" title="Mã này đã được quay trước đó">${icon('alert', 's')}Đơn trùng · đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at).slice(0, 5)}</span>` : ''}</div>`
       : `<div class="grow muted small">${on ? 'Đưa <b>tem vận đơn</b> vào khung để bắt đầu quay. Quét đơn tiếp theo thì đơn này tự lưu.' : 'Bật camera để bắt đầu.'}</div>`;
     tickTile(st, el);

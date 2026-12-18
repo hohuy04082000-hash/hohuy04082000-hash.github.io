@@ -7,6 +7,7 @@ import {queue} from '../db.js';
 import {recent, session, isStaff} from '../store.js';
 import {license} from '../license.js';
 import {scanOnce} from './scan.js';
+import {carrierOf, carrierOptions, carrierPill} from '../carrier.js';
 
 const PAGE = 50;
 let stationNames = null, staffNames = null;
@@ -28,7 +29,8 @@ function rangeOf(r, from, to) {
 
 export function render(page, {topRight}) {
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
-  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: '', flag: false};
+  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: '', carrier: params.get('carrier') || '', flag: false};
+  let all = null; // khi lọc theo đơn vị vận chuyển: toàn bộ kết quả đã lọc ở máy
   let items = [], total = 0, loading = false;
 
   topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
@@ -45,6 +47,7 @@ export function render(page, {topRight}) {
       <input class="input sm hide" type="date" id="from"><input class="input sm hide" type="date" id="to">
       <select class="input sm" id="station"><option value="">Tất cả bàn</option></select>
       <select class="input sm hide" id="staff"><option value="">Tất cả người đóng</option></select>
+      <select class="input sm" id="carrier"><option value="">Tất cả đơn vị VC</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
       <select class="input sm" id="type"><option value="">Tất cả loại</option>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select>
       <button class="btn sm" id="flagBtn">${icon('flag', 's')}Gắn cờ</button>
       <span class="grow"></span><span class="small muted" id="count"></span>
@@ -68,6 +71,8 @@ export function render(page, {topRight}) {
   $('#station', page).onchange = e => { f.station = e.target.value; reload(); };
   $('#staff', page).onchange = e => { f.staff = e.target.value; reload(); };
   $('#type', page).onchange = e => { f.type = e.target.value; reload(); };
+  $('#carrier', page).value = f.carrier;
+  $('#carrier', page).onchange = e => { f.carrier = e.target.value; reload(); };
   $('#flagBtn', page).onclick = e => { f.flag = !f.flag; e.currentTarget.classList.toggle('on', f.flag); reload(); };
   $('#more', page).onclick = () => load(false);
   $('#scanBtn', page).onclick = async () => {
@@ -105,6 +110,19 @@ export function render(page, {topRight}) {
     if (reset) { items = []; res.innerHTML = skeleton(); }
     $('#more', page).classList.add('hide');
     try {
+      if (f.carrier) {
+        // máy chủ không biết đơn vị vận chuyển: tải đơn theo các bộ lọc khác rồi lọc tại máy
+        if (reset || !all) {
+          const d = await call('list', {...query(), offset: 0, limit: 5000}, {timeout: 90000});
+          if (my !== load.seq) return;
+          all = d.items.filter(it => carrierOf(it).id === f.carrier);
+        }
+        items = all.slice(0, items.length + PAGE);
+        total = all.length;
+        draw();
+        return;
+      }
+      all = null;
       const d = await call('list', {...query(), offset: items.length, limit: PAGE}, {timeout: 45000});
       if (my !== load.seq) return;
       items = items.concat(d.items);
@@ -133,7 +151,7 @@ export function render(page, {topRight}) {
 
   function bindRows() {
     $$('[data-i]', res).forEach(r => r.onclick = () => openDetail(items[+r.dataset.i], updated => {
-      if (updated === null) { items.splice(+r.dataset.i, 1); total--; } else Object.assign(items[+r.dataset.i], updated);
+      if (updated === null) { const gone = items.splice(+r.dataset.i, 1)[0]; total--; if (all) all = all.filter(x => x !== gone); } else Object.assign(items[+r.dataset.i], updated);
       draw();
     }));
   }
@@ -174,9 +192,10 @@ export function render(page, {topRight}) {
     setBusy(btn, true);
     try {
       const d = await call('list', {...query(), offset: 0, limit: 5000}, {timeout: 90000});
-      const head = ['Ngày', 'Giờ', 'Mã đơn', 'Mã khác', 'Loại', 'Bàn', 'Người đóng', 'Thiết bị', 'Thời lượng (giây)', 'Dung lượng (MB)', 'Gắn cờ', 'Ghi chú', 'Link video'];
+      if (f.carrier) d.items = d.items.filter(it => carrierOf(it).id === f.carrier);
+      const head = ['Ngày', 'Giờ', 'Mã đơn', 'Mã khác', 'Đơn vị vận chuyển', 'Loại', 'Bàn', 'Người đóng', 'Thiết bị', 'Thời lượng (giây)', 'Dung lượng (MB)', 'Gắn cờ', 'Ghi chú', 'Link video'];
       const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const rows = d.items.map(it => [fmtDate(it.start), fmtTime(it.start), it.code, it.aliases, typeLabel(it.type), it.station, it.staff || '', it.device, it.seconds, it.mb, it.flag ? 'Có' : '', it.note, it.link].map(q).join(','));
+      const rows = d.items.map(it => [fmtDate(it.start), fmtTime(it.start), it.code, it.aliases, carrierOf(it).name, typeLabel(it.type), it.station, it.staff || '', it.device, it.seconds, it.mb, it.flag ? 'Có' : '', it.note, it.link].map(q).join(','));
       const n = new Date();
       download(`don-hang_${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}.csv`, '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n'), 'text/csv;charset=utf-8');
       toast(`Đã xuất ${d.items.length} đơn`);
@@ -203,9 +222,10 @@ function typePill(t) {
 
 function table(items) {
   return `<div class="card table-wrap"><table class="table"><thead><tr>
-    <th>Mã đơn</th><th>Thời gian</th><th>Loại</th><th>Bàn</th><th>Người đóng</th><th class="num">Thời lượng</th><th class="num">Dung lượng</th><th></th></tr></thead><tbody>
+    <th>Mã đơn</th><th>Đơn vị VC</th><th>Thời gian</th><th>Loại</th><th>Bàn</th><th>Người đóng</th><th class="num">Thời lượng</th><th class="num">Dung lượng</th><th></th></tr></thead><tbody>
     ${items.map((it, i) => `<tr data-i="${i}">
       <td><div class="code">${esc(it.code)}</div>${it.aliases ? `<div class="xs faint ellipsis" style="max-width:260px">${esc(it.aliases)}</div>` : ''}${it.note ? `<div class="xs muted ellipsis" style="max-width:260px">📝 ${esc(it.note)}</div>` : ''}</td>
+      <td>${carrierPill(carrierOf(it))}</td>
       <td><div>${fmtTime(it.start)}</div><div class="xs faint">${relDay(it.start)}</div></td>
       <td>${typePill(it.type)}</td>
       <td>${esc(it.station)}</td>
@@ -220,6 +240,7 @@ function cards(items) {
   return `<div class="cards">${items.map((it, i) => `<div class="ocard" data-i="${i}">
     <div class="thumb">${icon('play')}</div>
     <div class="grow"><div class="code ellipsis">${esc(it.code)}</div>
+      <div style="margin:2px 0">${carrierPill(carrierOf(it))}</div>
       <div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)} · ${esc(it.station)}${it.staff ? ' · ' + esc(it.staff) : ''} · ${fmtDur(it.seconds)}</div>
       ${it.note ? `<div class="xs muted ellipsis">📝 ${esc(it.note)}</div>` : ''}</div>
     ${it.flag ? `<span class="flag-on">${icon('flag', 's')}</span>` : ''}${it.type !== 'dong' ? typePill(it.type) : ''}</div>`).join('')}</div>`;
@@ -243,6 +264,7 @@ export function openDetail(it, onChange) {
       </div>
       <div class="col">
         <dl class="kv">
+          <dt>Đơn vị VC</dt><dd>${carrierPill(carrierOf(it))}${carrierOf(it).id === 'khac' && !isStaff() ? ` <a class="small" data-assign href="#/cai-dat?tab=quetma&prefix=${encodeURIComponent(String(it.code).slice(0, 4).toUpperCase())}">Gán đơn vị</a>` : ''}</dd>
           <dt>Thời gian</dt><dd>${fmtDateTime(it.start)}</dd>
           <dt>Thời lượng</dt><dd>${fmtDur(it.seconds)}</dd>
           <dt>Bàn</dt><dd>${esc(it.station || '-')}</dd>
@@ -281,6 +303,7 @@ export function openDetail(it, onChange) {
       onChange?.(r.item);
     } catch (ex) { setBusy(btn, false); toast(ex.message, 'bad'); }
   };
+  $('[data-assign]', b)?.addEventListener('click', () => d.close());
   $('[data-save]', b).onclick = async e => {
     const btn = e.currentTarget;
     setBusy(btn, true);

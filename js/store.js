@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '2.5.2',
+  version: '2.6.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -30,6 +30,24 @@ export const session = {
   set(s) { write('session', s); },
   patch(p) { const s = this.get(); if (s) write('session', {...s, ...p}); },
   clear() { localStorage.removeItem(K + 'session'); },
+};
+
+// ---------------------------------------------------------------- tài khoản đã lưu trên thiết bị (đăng xuất vẫn còn)
+// {id, url, shopName, role, name, station, key?, at}
+export const accounts = {
+  list() { return read('accounts', []).sort((a, b) => b.at - a.at); },
+  save(a) {
+    const id = a.url + '|' + (a.role === 'staff' ? 'nv:' + (a.name || '') : 'ql');
+    const l = this.list().filter(x => x.id !== id);
+    l.unshift({...a, id, at: Date.now()});
+    write('accounts', l.slice(0, 12));
+  },
+  remove(id) { write('accounts', this.list().filter(x => x.id !== id)); },
+  forgetKey(url, key) { write('accounts', this.list().map(x => x.url === url && x.key === key ? {...x, key: ''} : x)); },
+  byName(name) {
+    const n = String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    return this.list().find(x => String(x.shopName || '').trim().replace(/\s+/g, ' ').toLowerCase() === n);
+  },
 };
 
 // ---------------------------------------------------------------- cài đặt của thiết bị này

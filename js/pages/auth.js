@@ -1,8 +1,9 @@
 // Màn hình chào, cài đặt cửa hàng mới, đăng nhập
-import {$, esc, copyText} from '../util.js';
+import {$, $$, esc, copyText} from '../util.js';
 import {icon, toast, setBusy} from '../ui.js';
 import {call, passKey, normalizeUrl, isScriptUrl} from '../api.js';
-import {session, APP} from '../store.js';
+import {session, APP, accounts} from '../store.js';
+import {findShopUrl} from '../license.js';
 import {LOGO} from '../main.js';
 
 export function render(root, {onDone, invite, message} = {}) {
@@ -23,7 +24,8 @@ export function render(root, {onDone, invite, message} = {}) {
   const box = $('#authBox', root);
   const views = {welcome, setup, login};
   function show(v, arg) { box.innerHTML = ''; views[v](box, show, onDone, arg); }
-  if (invite) show('login', {url: invite});
+  if (invite) show('login', {url: invite, message});
+  else if (accounts.list().length) show('login', {message});
   else show('welcome', {message});
 }
 
@@ -95,8 +97,7 @@ function setup(box, show, onDone) {
       }
       const key = await passKey(f.pw.value);
       const d = await call('setup', {shopName: f.shop.value.trim()}, {url, key, timeout: 90000});
-      localStorage.setItem('qd_last_url', url);
-      session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null});
+      startSession(url, key, d, true);
       toast('Cài đặt cửa hàng thành công');
       onDone();
     } catch (ex) {
@@ -107,47 +108,94 @@ function setup(box, show, onDone) {
 
 const norm = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-function login(box, show, onDone, {url = ''} = {}) {
-  url = url || localStorage.getItem('qd_last_url') || '';
+/** Lưu phiên đăng nhập + nhớ tài khoản trên thiết bị */
+function startSession(url, key, d, remember) {
+  session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
+    shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0,
+    role: d.role || 'owner', account: d.account || null});
+  accounts.save({url, shopName: d.shopName, role: d.role || 'owner', name: d.account?.name || '', station: d.account?.station || '',
+    key: remember ? key : ''});
+}
+
+const accLabel = a => a.role === 'staff' ? `${esc(a.name)} · ${esc(a.station)}` : 'Quản lý';
+const hello = d => d.role === 'staff' && d.account ? `Xin chào ${d.account.name} · ${d.account.station}` : `Xin chào ${d.shopName}`;
+
+function login(box, show, onDone, {url = '', message = ''} = {}) {
+  const saved = accounts.list();
   box.innerHTML = `
-    <button class="btn ghost sm" data-back style="margin-left:-10px">${icon('chevron', 's')} Quay lại</button>
-    <h1 class="mt-s" id="lt">Đăng nhập cửa hàng</h1>
-    <p class="muted mt-s mb" id="ls">Nhập tài khoản (tên cửa hàng) và mật khẩu quản lý cấp cho bạn.</p>
+    ${message ? `<div class="alert warn mb">${icon('alert')}<div>${esc(message)}</div></div>` : ''}
+    <h1 id="lt">Đăng nhập</h1>
+    <p class="muted mt-s mb">Tài khoản là <b>tên cửa hàng</b>. Mật khẩu do quản lý cấp.</p>
+    ${saved.length ? `<div class="field"><label>Tài khoản đã lưu trên máy này</label><div class="list saved-acc">${saved.map((a, i) => `
+      <div class="list-item"><button type="button" class="grow saved-go" data-acc="${i}">
+        <span class="ico-box">${icon(a.role === 'staff' ? 'user' : 'store')}</span>
+        <span class="grow" style="text-align:left"><b>${esc(a.shopName)}</b><span class="small muted" style="display:block">${accLabel(a)}${a.key ? ' · đã nhớ mật khẩu' : ''}</span></span>${icon('chevron')}</button>
+        <button type="button" class="btn icon sm ghost" data-forget="${i}" title="Bỏ khỏi máy này">${icon('x', 's')}</button></div>`).join('')}</div></div>
+      <div class="small muted center mb">hoặc đăng nhập tài khoản khác</div>` : ''}
     <form class="form" id="f">
-      <div class="field ${url ? 'hide' : ''}" id="urlField"><label>Link cửa hàng</label><input class="input" name="url" value="${esc(url)}" placeholder="Link mời hoặc https://script.google.com/…/exec" required autocomplete="off"></div>
-      <div class="field"><label>Tài khoản</label><input class="input" name="acc" required autocomplete="username" placeholder="Tên cửa hàng" ${url ? 'autofocus' : ''}><div class="hint">Tài khoản là <b>tên cửa hàng</b>, mọi người dùng chung.</div></div>
-      <div class="field"><label>Mật khẩu</label><input class="input" name="pw" type="password" required autocomplete="current-password"><div class="hint">Nhân viên: mật khẩu riêng do quản lý cấp. Quản lý: mật khẩu cửa hàng.</div></div>
+      <div class="field"><label>Tài khoản</label><input class="input" name="acc" required autocomplete="username" autocapitalize="off" placeholder="Tên cửa hàng"></div>
+      <div class="field"><label>Mật khẩu</label><input class="input" name="pw" type="password" required autocomplete="current-password"></div>
+      <label class="check"><input type="checkbox" name="remember" checked> Ghi nhớ đăng nhập trên máy này</label>
+      <details id="adv" ${url ? 'open' : ''}><summary class="small" style="cursor:pointer;font-weight:600">Link cửa hàng (tùy chọn)</summary>
+        <div class="field mt-s"><input class="input" name="url" value="${esc(url)}" placeholder="Link mời hoặc https://script.google.com/…/exec" autocomplete="off">
+        <div class="hint">Chỉ cần khi ứng dụng không tự tìm thấy cửa hàng theo tên.</div></div></details>
       <div id="err"></div>
       <button class="btn pri lg block" type="submit">${icon('lock')}Đăng nhập</button>
-      ${url ? '<button class="btn ghost sm" type="button" id="otherLink">Dùng link khác</button>' : ''}
-    </form>`;
+    </form>
+    <button type="button" class="btn ghost sm mt" data-back>${icon('store', 's')}Cài đặt cửa hàng mới</button>`;
   box.querySelector('[data-back]').onclick = () => show('welcome');
   const f = $('#f', box), err = $('#err', box);
-  $('#otherLink', box)?.addEventListener('click', () => { $('#urlField', box).classList.remove('hide'); f.url.value = ''; f.url.focus(); });
+  const fail = m => { err.innerHTML = `<div class="alert bad">${icon('alert')}<div>${m}</div></div>`; };
   if (url) {
-    call('info', {}, {url, key: ''}).then(i => {
-      if (i.shopName) $('#lt', box).textContent = i.shopName;
-    }).catch(() => {});
-  }
+    call('info', {}, {url, key: ''}).then(i => { if (i.shopName) { f.acc.value = i.shopName; $('#lt', box).textContent = i.shopName; f.pw.focus(); } }).catch(() => {});
+  } else if (!saved.length) setTimeout(() => f.acc.focus(), 50);
+
+  $$('[data-forget]', box).forEach(b => b.onclick = () => { accounts.remove(saved[+b.dataset.forget].id); login(box, show, onDone, {url}); });
+  $$('[data-acc]', box).forEach(b => b.onclick = async () => {
+    const a = saved[+b.dataset.acc];
+    if (!a.key) { f.acc.value = a.shopName; f.url.value = a.url; f.pw.value = ''; f.pw.focus(); return; }
+    setBusy(b, true);
+    try {
+      const d = await call('login', {account: a.shopName}, {url: a.url, key: a.key, timeout: 45000});
+      startSession(a.url, a.key, d, true);
+      toast(hello(d));
+      onDone();
+    } catch (ex) {
+      setBusy(b, false);
+      if (ex.auth) {
+        accounts.forgetKey(a.url, a.key);
+        f.acc.value = a.shopName; f.url.value = a.url; f.pw.focus();
+        fail('Mật khẩu đã được đổi hoặc tài khoản bị khóa. Hãy nhập lại mật khẩu.');
+      } else showError(err, ex.message || '');
+    }
+  });
+
   f.onsubmit = async e => {
     e.preventDefault();
     err.innerHTML = '';
-    const u = normalizeUrl(f.url.value);
-    const fail = m => { err.innerHTML = `<div class="alert bad">${icon('alert')}<div>${esc(m)}</div></div>`; };
-    if (!isScriptUrl(u)) return fail('Link không đúng. Hãy hỏi chủ cửa hàng link mời trong mục Cài đặt → Chia sẻ.');
     const btn = f.querySelector('[type=submit]');
-    setBusy(btn, true, 'Đang đăng nhập…');
+    setBusy(btn, true, 'Đang tìm cửa hàng…');
     try {
-      const i = await call('info', {}, {url: u, key: '', timeout: 45000});
-      if (i.shopName && norm(f.acc.value) !== norm(i.shopName)) {
-        fail('Tài khoản không đúng. Tài khoản là tên cửa hàng (hỏi quản lý nếu chưa biết).');
-        return;
+      // tìm link cửa hàng: ô tùy chọn → tài khoản đã lưu → danh bạ / máy chủ nhà cung cấp
+      let u = normalizeUrl(f.url.value);
+      if (u && !isScriptUrl(u)) return fail('Link cửa hàng không đúng. Link phải có dạng https://script.google.com/macros/s/…/exec');
+      if (!u) u = accounts.byName(f.acc.value)?.url || '';
+      if (!u) {
+        const hit = await findShopUrl(f.acc.value);
+        if (hit?.many) { $('#adv', box).open = true; return fail('Có nhiều cửa hàng trùng tên này. Mở <b>Link cửa hàng (tùy chọn)</b> và dán link mời quản lý gửi.'); }
+        u = hit?.url || '';
       }
+      if (!u) {
+        $('#adv', box).open = true;
+        return fail(`Chưa tìm thấy cửa hàng "<b>${esc(f.acc.value.trim())}</b>". Kiểm tra lại tên. Nếu đúng tên, hãy mở <b>link mời</b> quản lý gửi, hoặc dán link vào ô <b>Link cửa hàng</b> bên dưới (chỉ cần làm 1 lần trên máy này).`);
+      }
+      setBusy(btn, true, 'Đang đăng nhập…');
+      const i = await call('info', {}, {url: u, key: '', timeout: 45000});
+      if (i.shopName && norm(f.acc.value) !== norm(i.shopName)) return fail('Tài khoản không đúng. Tài khoản là tên cửa hàng (hỏi quản lý nếu chưa biết).');
       const key = await passKey(f.pw.value);
       const d = await call('login', {account: f.acc.value}, {url: u, key, timeout: 45000});
-      localStorage.setItem('qd_last_url', u);
-      session.set({url: u, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null});
-      toast(d.role === 'staff' && d.account ? `Xin chào ${d.account.name} · ${d.account.station}` : `Xin chào ${d.shopName}`);
+      startSession(u, key, d, f.remember.checked);
+      toast(hello(d));
       onDone();
     } catch (ex) {
       showError(err, ex.message || '');
