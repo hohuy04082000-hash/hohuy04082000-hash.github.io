@@ -9,7 +9,7 @@
  * KHÔNG CẦN SỬA GÌ TRONG FILE NÀY.
  */
 
-const SERVER_VERSION = 2;
+const SERVER_VERSION = 3;
 const SHEET_TITLE = 'Quay Đơn - Quản lý khách hàng';
 const SHOP_COLS = ['Mã cửa hàng', 'Tên cửa hàng', 'Email chủ shop', 'Ngày đăng ký', 'Gói', 'Trạng thái', 'Hết hạn',
   'Tính năng riêng', 'Cấu hình riêng', 'Thông báo riêng', 'Ghi chú', 'Liên hệ', 'Lần cuối online', 'Phiên bản app',
@@ -341,6 +341,9 @@ function shopGet_(req) {
     return { id: String(d[0]), name: String(d[2]), platform: String(d[3]), first: ms_(d[4]), last: ms_(d[5]) };
   }).sort(function (a, b) { return b.last - a.last; });
   s.license = effective_(s, config_());
+  if (s.kind === 'hosted') {
+    try { const T = tOpen_(s.id); s.owner = cleanOwner_(T.cfg.owner); s.staff = (T.cfg.accounts || []).length; } catch (e) { s.owner = { name: '', phone: '' }; }
+  }
   return { shop: s, devices: devices };
 }
 
@@ -358,10 +361,20 @@ function shopUpdate_(req) {
       tNameFree_(nn, req.shopId);
       set(S.name, nn); changes.push('tên');
     }
+    let connect = '';
     if (p.email != null) {
-      const em = String(p.email).trim().toLowerCase();
-      if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) throw new Error('Email không hợp lệ');
-      set(S.email, em); changes.push('email');
+      const em = cleanEmail_(p.email);
+      const old = String(sh.getRange(r, S.email + 1).getValue() || '');
+      if (normName_(em) !== normName_(old)) {
+        set(S.email, em); changes.push('email');
+        if (String(sh.getRange(r, S.kind + 1).getValue()) === 'hosted') { tResetDrive_(req.shopId, r); if (em) connect = tNewConnect_(req.shopId); }
+      }
+    }
+    if ((p.ownerName != null || p.ownerPhone != null) && String(sh.getRange(r, S.kind + 1).getValue()) === 'hosted') {
+      tRegForget_(req.shopId);
+      const T = tOpen_(req.shopId);
+      T.cfg.owner = cleanOwner_(T.cfg.owner, p.ownerName, p.ownerPhone);
+      T.save(); changes.push('thông tin quản lý');
     }
     if (p.plan != null) { set(S.plan, str_(p.plan, 40)); changes.push('gói ' + p.plan); }
     if (p.status != null) {
@@ -376,7 +389,9 @@ function shopUpdate_(req) {
     if (p.contact != null) set(S.contact, str_(p.contact, 200));
     tRegForget_(req.shopId);
     if (changes.length) log_('Sửa cửa hàng', sh.getRange(r, S.name + 1).getValue(), changes.join(', '));
-    return shopGet_(req);
+    const out = shopGet_(req);
+    if (connect) out.connect = connect;
+    return out;
   });
 }
 
@@ -467,8 +482,8 @@ const DRIVE_FOLDER = 'QuayQuanLyDon';
 
 const T_OPEN = { shopLogin: 1, connectInfo: 1, oauthDone: 1 };
 const T_SECURED = { login: 1, init: 1, chunk: 1, status: 1, finalize: 1, list: 1, get: 1, stats: 1, update: 1, remove: 1,
-  settings: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1, driveLink: 1 };
-const T_OWNER_ONLY = { remove: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1, driveLink: 1 };
+  settings: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1, driveLink: 1, profile: 1 };
+const T_OWNER_ONLY = { profile: 1, remove: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1, driveLink: 1 };
 
 function tHandle_(req) {
   if (req.action === 'shopLogin') return tShopLogin_(req);
@@ -483,7 +498,7 @@ function tHandle_(req) {
   const fn = {
     login: tLogin_, init: tInit_, chunk: tChunk_, status: tStatus_, finalize: tFinalizeDirect_, list: tList_, get: tGet_,
     stats: tStats_, update: tUpdate_, remove: tRemove_, settings: tSettings_, password: tPassword_, accounts: tAccounts_,
-    accountSave: tAccountSave_, accountDelete: tAccountDelete_, driveLink: tDriveLink_
+    accountSave: tAccountSave_, accountDelete: tAccountDelete_, driveLink: tDriveLink_, profile: tProfile_
   }[req.action];
   return fn(req, T);
 }
@@ -595,7 +610,8 @@ function tInfo_(T) {
     retentionMonths: Number(T.cfg.retention || 0),
     folderUrl: T.cfg.folderId ? 'https://drive.google.com/drive/folders/' + T.cfg.folderId : '',
     sheetUrl: '',
-    drive: { connected: connected, email: T.reg.drive || '', wanted: T.reg.email }
+    drive: { connected: connected, email: T.reg.drive || '', wanted: T.reg.email },
+    owner: { name: String((T.cfg.owner || {}).name || ''), phone: String((T.cfg.owner || {}).phone || ''), email: T.reg.email }
   };
 }
 
@@ -943,6 +959,7 @@ function tNameFree_(name, exceptId) {
 }
 function tPassword_(req, T) {
   if (!req.newKey || String(req.newKey).length < 32) throw new Error('Mật khẩu mới không hợp lệ');
+  if (req.currentKey != null && hash_(T.cfg.salt + ':' + req.currentKey) !== T.cfg.pwHash) throw new Error('Mật khẩu hiện tại không đúng');
   return withLock_(function () {
     (T.cfg.accounts || []).forEach(function (x) { if (hash_(x.salt + ':' + req.newKey) === x.hash) throw new Error('Mật khẩu này đang là của nhân viên ' + x.name); });
     T.cfg.salt = Utilities.getUuid();
@@ -950,6 +967,58 @@ function tPassword_(req, T) {
     T.save();
     return {};
   });
+}
+
+/** Quên kết nối Drive cũ (đổi email cửa hàng). Đơn, nhân viên, cài đặt giữ nguyên. */
+function tResetDrive_(shopId, row) {
+  props_().deleteProperty('rt:' + shopId);
+  CacheService.getScriptCache().remove('tok:' + shopId);
+  tab_('Cửa hàng').getRange(row, S.drive + 1).setValue('');
+  try {
+    const T = tOpen_(shopId);
+    delete T.cfg.folderId; T.cfg.months = {};
+    T.save();
+  } catch (e) { /* bỏ qua */ }
+  tRegForget_(shopId);
+}
+function cleanEmail_(v) {
+  const em = String(v == null ? '' : v).trim().toLowerCase();
+  if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) throw new Error('Email không hợp lệ');
+  return em;
+}
+function cleanOwner_(cur, name, phone) {
+  const o = { name: String((cur || {}).name || ''), phone: String((cur || {}).phone || '') };
+  if (name != null) o.name = String(name).trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (phone != null) {
+    o.phone = String(phone).trim().replace(/\s+/g, ' ').slice(0, 30);
+    if (o.phone && !/^[0-9+().\s-]{6,30}$/.test(o.phone)) throw new Error('Số điện thoại không hợp lệ');
+  }
+  return o;
+}
+
+/** Quản lý tự sửa thông tin quản lý: họ tên, SĐT, email Google Drive (cần mật khẩu hiện tại) */
+function tProfile_(req, T) {
+  let connect = '';
+  withLock_(function () {
+    T.cfg = parse_(T.cfgSh.getRange(1, 1).getValue(), {});
+    T.cfg.owner = cleanOwner_(T.cfg.owner, req.ownerName, req.ownerPhone);
+    T.save();
+    if (req.email != null) {
+      const em = cleanEmail_(req.email);
+      if (!em) throw new Error('Nhập email Google Drive');
+      if (normName_(em) !== normName_(T.reg.email)) {
+        if (!req.currentKey || hash_(T.cfg.salt + ':' + req.currentKey) !== T.cfg.pwHash) throw new Error('Mật khẩu hiện tại không đúng');
+        tab_('Cửa hàng').getRange(T.reg.row, S.email + 1).setValue(em);
+        tResetDrive_(T.id, T.reg.row);
+        T.reg.email = em; T.reg.drive = '';
+        connect = tNewConnect_(T.id);
+        log_('Đổi email cửa hàng', T.reg.name, em);
+      }
+    }
+  });
+  const info = tInfo_(T);
+  if (connect) { info.connect = connect; info.drive.connected = false; }
+  return info;
 }
 
 // ---------------------------------------------------------------- tài khoản nhân viên
@@ -1012,6 +1081,9 @@ function shopCreate_(req) {
     const row = [id, name, email, now, req.plan && cfg.plans[req.plan] ? req.plan : cfg.defaultPlan, req.plan && req.plan !== 'trial' ? 'active' : 'trial',
       new Date(now.getTime() + days * 86400000), '{}', '{}', '', str_(req.note, 1000), str_(req.contact, 200), '', '', T_VERSION, 0, 0, '', 'hosted', data, ''];
     tab_('Cửa hàng').appendRow(row);
+    if (req.ownerName || req.ownerPhone) {
+      try { const T = tOpen_(id); T.cfg.owner = cleanOwner_({}, req.ownerName || '', req.ownerPhone || ''); T.save(); } catch (e) { /* bỏ qua */ }
+    }
     log_('Tạo cửa hàng', name, email);
     try { ensureCleanupTrigger_(); } catch (e) { /* bỏ qua */ }
     return { shopId: id, connect: tNewConnect_(id) };
@@ -1024,6 +1096,7 @@ function shopConnect_(req) {
 function shopOwnerPassword_(req) {
   const T = tOpen_(req.shopId);
   if (!req.ownerKey || String(req.ownerKey).length < 32) throw new Error('Mật khẩu không hợp lệ');
+  (T.cfg.accounts || []).forEach(function (x) { if (hash_(x.salt + ':' + req.ownerKey) === x.hash) throw new Error('Mật khẩu này đang là của nhân viên ' + x.name); });
   T.cfg.salt = Utilities.getUuid();
   T.cfg.pwHash = hash_(T.cfg.salt + ':' + req.ownerKey);
   T.save();

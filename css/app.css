@@ -329,7 +329,7 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .settings-nav button:hover { background: var(--line-2); }
 .settings-nav button.on { background: var(--panel); color: var(--brand); box-shadow: var(--shadow); }
 @media (max-width: 900px) {
-  .settings { grid-template-columns: 1fr; gap: 14px; }
+  .settings { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .settings-nav { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; background: var(--line-2); padding: 4px; border-radius: 12px; }
   .settings-nav button { flex: none; padding: 8px 12px; font-size: 14px; }
   .settings-nav button .ico { display: none; }

@@ -192,7 +192,7 @@ async function refreshShop() {
     const d = await call('login', {}, {timeout: 30000});
     session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
       shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null,
-      hosted: !!d.hosted, drive: d.drive || null});
+      hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null});
     renderLicense();
     if (JSON.stringify([session.get().role, session.get().account]) !== before) {
       // quản lý vừa đổi tên / bàn của tài khoản này

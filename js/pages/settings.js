@@ -2,7 +2,7 @@
 import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, passKey} from '../api.js';
-import {APP, session, settings, stations, saveStations, deviceName, isForced, isStaff, QUALITY_PRESETS, mbPerMin} from '../store.js';
+import {APP, session, settings, stations, saveStations, deviceName, isForced, isStaff, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
 import {license} from '../license.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
@@ -95,8 +95,11 @@ function cuahang(el) {
   el.innerHTML = licenseCard(s) + card('Thông tin cửa hàng', `
       <div class="form">
         <div class="field"><label>Tên cửa hàng</label><div class="row nowrap"><input class="input" id="shopName" value="${esc(s.shopName)}" maxlength="80"><button class="btn" id="saveName">Lưu</button></div>
-          <div class="hint">${s.hosted ? 'Đây cũng là <b>tài khoản đăng nhập</b> của cửa hàng: đổi tên thì mọi người đăng nhập bằng tên mới.' : 'Hiện trên ứng dụng của mọi thiết bị và in lên video.'}</div></div>
+          <div class="hint">${s.hosted ? 'Đây cũng là <b>tài khoản đăng nhập</b> của cửa hàng: đổi tên thì mọi người (cả nhân viên) đăng nhập bằng tên mới, mật khẩu giữ nguyên.' : 'Hiện trên ứng dụng của mọi thiết bị và in lên video.'}</div></div>
       </div>`) +
+    (s.hosted ? card('Thông tin quản lý', `<div id="ownerBox">${ownerView(s)}</div>
+      <div class="row mt"><button class="btn" id="editOwner">${icon('edit', 's')}Sửa thông tin quản lý</button></div>
+      <div class="hint mt-s">Đổi thông tin quản lý, email Drive hay mật khẩu quản lý <b>không ảnh hưởng</b> tới tài khoản nhân viên, bàn, đơn hàng và các cài đặt khác của cửa hàng.</div>`) : '') +
     card('Kho lưu trữ Google Drive', `
       ${s.hosted ? `<div class="list-item" style="padding-top:0"><div class="ico-box">${icon('drive')}</div><div class="grow" id="driveSt">${driveStatus(s)}</div><button class="btn ${s.drive?.connected ? '' : 'pri'}" id="connDrive">${icon('link', 's')}${s.drive?.connected ? 'Kết nối lại' : 'Kết nối Google Drive'}</button></div>` : ''}
       <div id="storage" class="mb"><div class="skel" style="height:10px"></div></div>
@@ -120,6 +123,8 @@ function cuahang(el) {
     try {
       const d = await call('settings', {shopName: $('#shopName', el).value});
       session.patch({shopName: d.shopName});
+      const ex = savedOwner(session.get());
+      if (ex) accounts.save({...ex, shopName: d.shopName});
       toast('Đã đổi tên cửa hàng');
       document.querySelectorAll('.shop-chip .ellipsis')[0].textContent = d.shopName;
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
@@ -139,8 +144,9 @@ function cuahang(el) {
     } catch (ex) { toast(ex.message, 'bad'); setBusy(btn, false); }
   });
   call('settings', {}).then(d => {
-    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, ...(d.hosted ? {drive: d.drive} : {})});
+    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, ...(d.hosted ? {drive: d.drive, ownerEmail: d.ownerEmail, ...(d.owner ? {owner: d.owner} : {})} : {})});
     if (d.hosted && $('#driveSt', el)) $('#driveSt', el).innerHTML = driveStatus(d);
+    if (d.owner && $('#ownerBox', el)) $('#ownerBox', el).innerHTML = ownerView(session.get());
     if (d.driveError) { const b = $('#storage', el); if (b) b.innerHTML = ''; return; }
     const box = $('#storage', el);
     if (!box) return;
@@ -149,25 +155,87 @@ function cuahang(el) {
       : `<div class="small muted">Không đọc được dung lượng Drive.</div>`;
   }).catch(ex => { const b = $('#storage', el); if (b) b.innerHTML = `<div class="small" style="color:var(--bad)">${esc(ex.message)}</div>`; });
   $('#chPw', el).onclick = () => changePassword();
+  $('#editOwner', el)?.addEventListener('click', () => editOwner(() => cuahang(el)));
   $('#logout', el).onclick = async () => {
     if (await confirmBox('Đăng xuất cửa hàng trên thiết bị này?', {ok: 'Đăng xuất'})) logout();
   };
 }
 
+const savedOwner = s => accounts.list().find(a => a.role !== 'staff' && (s.hosted ? a.shopId === s.shopId : a.url === s.url));
+const ownerView = s => {
+  const o = s.owner || {};
+  const row = (ic, label, val) => `<div class="list-item"><div class="ico-box">${icon(ic)}</div><div class="grow"><div class="small muted">${label}</div><b>${val}</b></div></div>`;
+  return `<div class="list">
+    ${row('store', 'Tài khoản đăng nhập (tên cửa hàng)', esc(s.shopName))}
+    ${row('user', 'Người quản lý', o.name ? esc(o.name) : '<span class="muted" style="font-weight:400">Chưa nhập</span>')}
+    ${row('phone', 'Số điện thoại', o.phone ? esc(o.phone) : '<span class="muted" style="font-weight:400">Chưa nhập</span>')}
+    ${row('drive', 'Email Google Drive lưu video', esc(s.drive?.wanted || s.ownerEmail || '—'))}
+  </div>`;
+};
+
+function editOwner(done) {
+  const s = session.get(), o = s.owner || {};
+  const oldEmail = String(s.drive?.wanted || s.ownerEmail || '');
+  const d = dialog({
+    title: 'Sửa thông tin quản lý',
+    body: `<form class="form" id="of" autocomplete="off">
+      <div class="field"><label>Người quản lý</label><input class="input" name="name" maxlength="60" value="${esc(o.name || '')}" placeholder="Họ tên"></div>
+      <div class="field"><label>Số điện thoại</label><input class="input" name="phone" type="tel" maxlength="30" value="${esc(o.phone || '')}"></div>
+      <div class="field"><label>Email Google Drive lưu video</label><input class="input" name="email" type="email" required autocapitalize="off" value="${esc(oldEmail)}">
+        <div class="hint">Đổi sang email khác: Drive cũ bị ngắt, bạn cần <b>kết nối Google Drive bằng email mới</b>. Video cũ vẫn nằm trong Drive cũ.</div></div>
+      <div class="field" id="curBox" hidden><label>Mật khẩu quản lý hiện tại</label><input class="input" name="cur" type="password" autocomplete="current-password">
+        <div class="hint">Cần để xác nhận đổi email.</div></div>
+      <div class="hint">Muốn đổi <b>tên đăng nhập</b>: sửa ô Tên cửa hàng. Muốn đổi <b>mật khẩu</b>: mục Bảo mật bên dưới.</div>
+    </form>`,
+    actions: [{label: 'Hủy'}, {label: 'Lưu', kind: 'pri', onClick: async () => {
+      const f = $('#of', d.body);
+      if (!f.reportValidity()) return false;
+      const email = f.email.value.trim();
+      const changed = email.toLowerCase() !== oldEmail.toLowerCase();
+      if (changed && !f.cur.value) { $('#curBox', d.body).hidden = false; f.cur.focus(); toast('Nhập mật khẩu quản lý hiện tại để đổi email', 'bad'); return false; }
+      try {
+        const r = await call('profile', {ownerName: f.name.value.trim(), ownerPhone: f.phone.value.trim(),
+          ...(changed ? {email, currentKey: await passKey(f.cur.value)} : {})});
+        session.patch({owner: r.owner, ownerEmail: r.ownerEmail, drive: r.drive});
+        toast('Đã lưu thông tin quản lý');
+        done?.();
+        if (r.connect) {
+          setTimeout(async () => {
+            if (await confirmBox(`Đã đổi email lưu video sang <b>${esc(email)}</b>.<br>Bấm <b>Kết nối ngay</b>, đăng nhập Google bằng <b>${esc(email)}</b> và cho phép. Video chưa tải lên sẽ chờ tới khi kết nối xong.`, {ok: 'Kết nối ngay'})) {
+              location.href = location.pathname.replace(/[^/]*$/, '') + 'ket-noi.html?c=' + encodeURIComponent(r.connect);
+            }
+          }, 50);
+        }
+      } catch (ex) {
+        toast(/not a function/.test(ex.message) ? 'Máy chủ chưa hỗ trợ tính năng này. Báo nhà cung cấp cập nhật máy chủ.' : ex.message, 'bad', 6000);
+        return false;
+      }
+    }}],
+  });
+  const f = $('#of', d.body);
+  f.email.oninput = () => { $('#curBox', d.body).hidden = f.email.value.trim().toLowerCase() === oldEmail.toLowerCase(); };
+}
+
 function changePassword() {
   const d = dialog({
     title: 'Đổi mật khẩu cửa hàng',
-    body: `<div class="form"><div class="field"><label>Mật khẩu mới</label><input class="input" type="password" id="p1" minlength="6" autocomplete="new-password" autofocus></div>
+    body: `<div class="form">${session.get().hosted ? `<div class="field"><label>Mật khẩu hiện tại</label><input class="input" type="password" id="p0" autocomplete="current-password" autofocus></div>` : ''}
+      <div class="field"><label>Mật khẩu mới</label><input class="input" type="password" id="p1" minlength="6" autocomplete="new-password"></div>
       <div class="field"><label>Nhập lại</label><input class="input" type="password" id="p2" autocomplete="new-password"></div>
-      <div class="hint">Tối thiểu 6 ký tự. Đây là mật khẩu quản lý, tài khoản nhân viên không bị ảnh hưởng.</div></div>`,
+      <div class="hint">Tối thiểu 6 ký tự. Đây là mật khẩu quản lý, tài khoản nhân viên không bị ảnh hưởng. Máy khác đang đăng nhập quyền quản lý sẽ phải đăng nhập lại bằng mật khẩu mới.</div></div>`,
     actions: [{label: 'Hủy'}, {label: 'Đổi mật khẩu', kind: 'pri', onClick: async () => {
       const p1 = $('#p1', d.body).value, p2 = $('#p2', d.body).value;
       if (p1.length < 6) { toast('Mật khẩu tối thiểu 6 ký tự', 'bad'); return false; }
       if (p1 !== p2) { toast('Hai mật khẩu không giống nhau', 'bad'); return false; }
       try {
+        const p0 = $('#p0', d.body);
+        if (p0 && !p0.value) { toast('Nhập mật khẩu hiện tại', 'bad'); return false; }
         const newKey = await passKey(p1);
-        await call('password', {newKey});
+        await call('password', {newKey, ...(p0 ? {currentKey: await passKey(p0.value)} : {})});
         session.patch({key: newKey});
+        const s = session.get();
+        const ex = savedOwner(s);
+        if (ex) accounts.save({...ex, key: ex.key ? newKey : ''});
         toast('Đã đổi mật khẩu');
       } catch (ex) { toast(ex.message, 'bad'); return false; }
     }}],
@@ -662,7 +730,7 @@ function chiase(el) {
   el.innerHTML = card('Mời nhân viên và thiết bị khác', `
       <div class="row" style="align-items:flex-start;gap:20px">
         <div class="qr" id="qr"></div>
-        <div class="grow col" style="min-width:240px">
+        <div class="col" style="flex:1 1 240px;min-width:0;max-width:100%">
           <p class="small muted" style="margin:0">Nhân viên mở link (hoặc quét mã QR bằng camera điện thoại) một lần, rồi đăng nhập bằng <b>tài khoản bạn cấp</b>. Máy sẽ tự nhớ, lần sau chỉ cần chạm vào tài khoản đã lưu.</p>
           <div class="linkbox"><span>${esc(invite)}</span><button class="btn sm" id="cp">${icon('copy', 's')}Sao chép</button></div>
           <div class="row"><button class="btn" id="shareInv">${icon('share')}Gửi qua Zalo, Messenger…</button></div>

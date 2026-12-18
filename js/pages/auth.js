@@ -30,7 +30,7 @@ const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 function startSession(url, key, d, remember) {
   session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
     shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0,
-    role: d.role || 'owner', account: d.account || null, hosted: !!d.hosted, drive: d.drive || null});
+    role: d.role || 'owner', account: d.account || null, hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null});
   accounts.save({url, hosted: !!d.hosted, shopId: d.shopId || '', shopName: d.shopName, role: d.role || 'owner',
     name: d.account?.name || '', station: d.account?.station || '', key: remember ? key : ''});
 }

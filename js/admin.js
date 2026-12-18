@@ -17,6 +17,8 @@ const adminKey = pw => sha256('quaydon-admin:v1:' + pw);
 let defaultUrl = '';
 let FEATURES = {};
 let CFG = null; // cấu hình chung đang tải
+let SRV_VER = 0;
+const NEED_SRV = 3; // phiên bản mã máy chủ mà bản ứng dụng này cần
 
 async function api(action, body = {}, opt = {}) {
   const a = adm.get();
@@ -186,6 +188,7 @@ function passwordStep(box, url, initialized, msg = '') {
       const d = await call(initialized ? 'adminLogin' : 'adminSetup', {key}, {url, key});
       adm.set({url, key, sheetUrl: d.sheetUrl});
       FEATURES = d.features || {};
+      SRV_VER = d.version || 0;
       shell();
     } catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
   };
@@ -213,11 +216,14 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <main class="content" id="page"></main>
+      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng tính năng đổi thông tin quản lý.
+        Bấm <b>Sao chép mã máy chủ</b> → mở dự án máy chủ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → xóa hết mã cũ, dán mã mới, bấm Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai</b>. Link máy chủ giữ nguyên.
+        <div class="mt-s"><button class="btn sm" id="copySrvTop">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></div>` : ''}<div id="page"></div></main>
     </div>
     <nav class="bottom-nav">${navM}</nav>
   </div>`;
   window.addEventListener('scroll', () => $('#top')?.classList.toggle('scrolled', scrollY > 4), {passive: true});
+  $('#copySrvTop')?.addEventListener('click', async () => { await copyText(await (await fetch('Server.gs.txt', {cache: 'no-store'})).text()); toast('Đã sao chép mã máy chủ'); });
   route();
 }
 
@@ -367,14 +373,18 @@ async function openShop(id, onChange) {
         ${card('Thông tin', `<dl class="kv">
           <dt>Mã cửa hàng</dt><dd class="mono small">${esc(s.id)}</dd>
           <dt>Email Google Drive</dt><dd>${esc(s.email || '—')} ${driveBadge(s)}</dd>
+          ${s.kind === 'hosted' ? `<dt>Quản lý</dt><dd>${esc(s.owner?.name || '—')}${s.owner?.phone ? ' · ' + esc(s.owner.phone) : ''}</dd><dt>Nhân viên</dt><dd>${fmtNum(s.staff || 0)} tài khoản</dd>` : ''}
           <dt>Đăng ký</dt><dd>${s.created ? fmtDateTime(s.created) : '—'}</dd>
           <dt>Hoạt động</dt><dd>${seenTxt(s.seen)}</dd>
           <dt>Phiên bản</dt><dd>Ứng dụng ${esc(s.appVer || '—')}${s.kind === 'hosted' ? ' · máy chủ trung tâm' : ` · mã Google v${s.scriptVer || '?'}${s.scriptVer && s.scriptVer < CFG.latestScriptVersion ? ' <span class="pill warn">cũ</span>' : ''}`}</dd>
           <dt>Số đơn</dt><dd>${fmtNum(s.month)} tháng này · ${fmtNum(s.total)} tổng</dd>
         </dl>
         <div class="form mt">
-          <div class="field"><label>Tên cửa hàng (tài khoản đăng nhập)</label><input class="input" id="name" value="${esc(s.name)}" maxlength="80"></div>
-          ${s.kind === 'hosted' ? `<div class="field"><label>Email Google Drive lưu video</label><input class="input" id="email" type="email" value="${esc(s.email)}" placeholder="vd: cuahang@gmail.com" autocapitalize="off"><div class="hint">Đổi email thì cần kết nối Drive lại bằng email mới.</div></div>` : ''}
+          <div class="field"><label>Tên cửa hàng (tài khoản đăng nhập)</label><input class="input" id="name" value="${esc(s.name)}" maxlength="80"><div class="hint">Đổi tên thì quản lý và nhân viên đăng nhập bằng tên mới, mật khẩu giữ nguyên.</div></div>
+          ${s.kind === 'hosted' ? `<div class="grid grid-2">
+            <div class="field"><label>Người quản lý</label><input class="input" id="ownerName" value="${esc(s.owner?.name || '')}" maxlength="60" placeholder="Họ tên"></div>
+            <div class="field"><label>SĐT quản lý</label><input class="input" id="ownerPhone" type="tel" value="${esc(s.owner?.phone || '')}" maxlength="30"></div></div>
+            <div class="field"><label>Email Google Drive lưu video</label><input class="input" id="email" type="email" value="${esc(s.email)}" placeholder="vd: cuahang@gmail.com" autocapitalize="off"><div class="hint">Đổi email thì Drive cũ bị ngắt, video mới lưu vào Drive của email mới sau khi chủ email kết nối. Video cũ vẫn nằm ở Drive cũ. Nhân viên, đơn hàng và cài đặt giữ nguyên.</div></div>` : ''}
           <div class="field"><label>Liên hệ khách (SĐT, Zalo…)</label><input class="input" id="contact" value="${esc(s.contact)}" maxlength="200"></div>
           <div class="field"><label>Ghi chú nội bộ</label><textarea class="input" id="note" maxlength="1000" placeholder="Chỉ bạn thấy. Ví dụ: đã chuyển khoản 12/2, gói 1 năm">${esc(s.note)}</textarea></div>
           <button class="btn" id="saveInfo">${icon('check')}Lưu thông tin</button>
@@ -413,8 +423,23 @@ async function openShop(id, onChange) {
     $('#unlock', b)?.addEventListener('click', e => upd(e.currentTarget, {status: 'active'}, 'Đã mở khóa'));
     $('#saveFeat', b).onclick = e => upd(e.currentTarget, {features: readFeatureEditor($('#feat', b))}, 'Đã lưu tính năng');
     $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: readConfigEditor($('#cfg', b))}, 'Đã lưu cấu hình');
-    $('#saveInfo', b).onclick = e => upd(e.currentTarget, {name: $('#name', b).value.trim(), contact: $('#contact', b).value.trim(), note: $('#note', b).value,
-      ...($('#email', b) ? {email: $('#email', b).value.trim()} : {})}, 'Đã lưu thông tin');
+    $('#saveInfo', b).onclick = async e => {
+      const btn = e.currentTarget;
+      const em = $('#email', b)?.value.trim();
+      const emailChanged = em != null && em.toLowerCase() !== String(s.email || '').toLowerCase();
+      if (emailChanged && s.connected && !await confirmBox(`Đổi email Google Drive của <b>${esc(s.name)}</b> sang <b>${esc(em || '(trống)')}</b>?<br>Drive cũ (${esc(s.drive)}) sẽ bị ngắt. Chủ email mới cần mở link kết nối. Video cũ vẫn ở Drive cũ; nhân viên, đơn hàng, cài đặt giữ nguyên.`, {ok: 'Đổi email'})) return;
+      const patch = {name: $('#name', b).value.trim(), contact: $('#contact', b).value.trim(), note: $('#note', b).value,
+        ...(em != null ? {email: em, ownerName: $('#ownerName', b).value.trim(), ownerPhone: $('#ownerPhone', b).value.trim()} : {})};
+      setBusy(btn, true);
+      try {
+        const r = await api('shopUpdate', {shopId: id, patch});
+        data = r; toast('Đã lưu thông tin'); draw(); changed();
+        if (r.connect) showConnect(r.shop.name, r.shop.email, r.connect);
+      } catch (ex) {
+        toast(/not a function|Hành động/.test(ex.message) ? 'Máy chủ cần cập nhật mã mới (xem thông báo trên đầu trang)' : ex.message, 'bad', 6000);
+        setBusy(btn, false);
+      }
+    };
     $('#connLink', b)?.addEventListener('click', async e => {
       const btn = e.currentTarget; setBusy(btn, true);
       try { const r = await api('shopConnect', {shopId: id}); showConnect(s.name, s.email, r.connect); } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
@@ -456,6 +481,10 @@ function createShop(onDone) {
         <div class="field"><label>Gói</label><select class="input" name="plan">${plans.map(([k, p]) => `<option value="${esc(k)}" ${k === CFG.defaultPlan ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       </div>
       <div class="field"><label>Thời hạn</label><select class="input" name="days">${[[0, 'Theo số ngày dùng thử'], [30, '30 ngày'], [90, '90 ngày'], [180, '180 ngày'], [365, '1 năm']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
+      <div class="grid grid-2">
+        <div class="field"><label>Người quản lý</label><input class="input" name="ownerName" maxlength="60" placeholder="Họ tên"></div>
+        <div class="field"><label>SĐT quản lý</label><input class="input" name="ownerPhone" type="tel" maxlength="30"></div>
+      </div>
       <div class="field"><label>Liên hệ khách (SĐT, Zalo…)</label><input class="input" name="contact" maxlength="200"></div>
     </form>`,
     actions: [{label: 'Hủy'}, {label: 'Tạo cửa hàng', kind: 'pri', onClick: async () => {
@@ -464,7 +493,8 @@ function createShop(onDone) {
       if (f.pw.value.length < 6) { toast('Mật khẩu tối thiểu 6 ký tự', 'bad'); return false; }
       try {
         const r = await api('shopCreate', {name: f.name.value.trim(), email: f.email.value.trim(), ownerKey: await passKey(f.pw.value),
-          plan: f.plan.value, days: +f.days.value || 0, contact: f.contact.value.trim()});
+          plan: f.plan.value, days: +f.days.value || 0, contact: f.contact.value.trim() || f.ownerPhone.value.trim(),
+          ownerName: f.ownerName.value.trim(), ownerPhone: f.ownerPhone.value.trim()});
         toast('Đã tạo cửa hàng');
         onDone?.();
         setTimeout(() => showConnect(f.name.value.trim(), f.email.value.trim(), r.connect, f.pw.value), 50);
@@ -686,6 +716,7 @@ async function boot() {
   try {
     const d = await call('adminLogin', {}, {url: b.url, key: b.key, timeout: 60000});
     FEATURES = d.features || {};
+    SRV_VER = d.version || 0;
     adm.patch({sheetUrl: d.sheetUrl});
     shell();
   } catch (e) {
