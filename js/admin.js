@@ -18,7 +18,7 @@ let defaultUrl = '';
 let FEATURES = {};
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
-const NEED_SRV = 3; // phiên bản mã máy chủ mà bản ứng dụng này cần
+const NEED_SRV = 4; // phiên bản mã máy chủ mà bản ứng dụng này cần
 
 async function api(action, body = {}, opt = {}) {
   const a = adm.get();
@@ -220,7 +220,7 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng tính năng đổi thông tin quản lý.
+      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng tính năng đổi thông tin quản lý và sửa lỗi đổi tên cửa hàng.
         Bấm <b>Sao chép mã máy chủ</b> → mở dự án máy chủ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → xóa hết mã cũ, dán mã mới, bấm Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai</b>. Link máy chủ giữ nguyên.
         <div class="mt-s"><button class="btn sm" id="copySrvTop">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></div>` : ''}<div id="page"></div></main>
     </div>

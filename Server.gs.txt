@@ -9,7 +9,7 @@
  * KHÔNG CẦN SỬA GÌ TRONG FILE NÀY.
  */
 
-const SERVER_VERSION = 3;
+const SERVER_VERSION = 4;
 const SHEET_TITLE = 'Quay Đơn - Quản lý khách hàng';
 const SHOP_COLS = ['Mã cửa hàng', 'Tên cửa hàng', 'Email chủ shop', 'Ngày đăng ký', 'Gói', 'Trạng thái', 'Hết hạn',
   'Tính năng riêng', 'Cấu hình riêng', 'Thông báo riêng', 'Ghi chú', 'Liên hệ', 'Lần cuối online', 'Phiên bản app',
@@ -229,9 +229,9 @@ function checkin_(req) {
       r = sh.getLastRow();
     } else if (!cache.get('seen:' + id)) {
       // cập nhật thông tin tối đa 10 phút / lần
-      const vals = [[str_(req.shopName, 80) || sh.getRange(r, S.name + 1).getValue()]];
-      sh.getRange(r, S.name + 1, 1, 1).setValues(vals);
       const hosted = String(sh.getRange(r, S.kind + 1).getValue()) === 'hosted';
+      // cửa hàng do quản trị tạo: tên do máy chủ giữ, không lấy tên (có thể đã cũ) từ máy khách
+      if (!hosted && str_(req.shopName, 80)) sh.getRange(r, S.name + 1).setValue(str_(req.shopName, 80));
       if (req.ownerEmail && !hosted) sh.getRange(r, S.email + 1).setValue(str_(req.ownerEmail, 120));
       sh.getRange(r, S.seen + 1, 1, 5).setValues([[now, str_(req.appVersion, 20), Number(req.scriptVersion) || 0,
         Number(req.month) || 0, Number(req.total) || 0]]);
@@ -934,7 +934,7 @@ function tSettings_(req, T) {
     if (!n) throw new Error('Thiếu tên cửa hàng');
     withLock_(function () {
       tNameFree_(n, T.id);
-      tab_('Cửa hàng').getRange(T.reg.row, S.name + 1).setValue(n);
+      tab_('Cửa hàng').getRange(T.reg.row, S.name + 1).setNumberFormat('@').setValue(n);
       tRegForget_(T.id);
       T.reg.name = n;
     });

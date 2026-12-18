@@ -69,7 +69,7 @@ class License extends EventTarget {
       const platform = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : 'Khác';
       const r = await fetch(serverUrl, {
         method: 'POST', redirect: 'follow', cache: 'no-store', headers: {'Content-Type': 'text/plain;charset=utf-8'},
-        body: JSON.stringify({action: 'checkin', shopId: s.shopId, shopName: s.shopName, ownerEmail: s.ownerEmail || '', url: s.url || '',
+        body: JSON.stringify({action: 'checkin', shopId: s.shopId, shopName: s.hosted ? '' : s.shopName, ownerEmail: s.ownerEmail || '', url: s.url || '',
           appVersion: APP.version, scriptVersion: s.scriptVersion || 0, month: s.month || 0, total: s.total || 0,
           deviceId: deviceId(), deviceName: deviceName(), platform}),
       });
