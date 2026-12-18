@@ -679,7 +679,7 @@ async function pAccount(page) {
 async function boot() {
   try { defaultUrl = (await (await fetch('config.json', {cache: 'no-store'})).json()).licenseServer || ''; } catch { defaultUrl = ''; }
   const a = adm.get();
-  if (!a.url && defaultUrl) adm.patch({url: defaultUrl});
+  if (defaultUrl && a.url !== defaultUrl) adm.set({url: defaultUrl}); // máy chủ trong config.json luôn được ưu tiên
   if (!a.key || !a.url) return authScreen();
   root.innerHTML = `<div style="min-height:100vh;display:grid;place-items:center"><span class="spin" style="color:#2563eb;width:28px;height:28px"></span></div>`;
   try {

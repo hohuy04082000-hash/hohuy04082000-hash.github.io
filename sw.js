@@ -1,6 +1,6 @@
 // Bộ nhớ đệm để ứng dụng mở nhanh và dùng được khi mất mạng.
 // Mỗi lần phát hành bản mới: tăng VERSION -> ứng dụng hiện thông báo "Đã có phiên bản mới".
-const VERSION = 'qd-3.0.0';
+const VERSION = 'qd-3.0.1';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/util.js', 'js/ui.js', 'js/store.js', 'js/api.js', 'js/db.js', 'js/uploader.js',
