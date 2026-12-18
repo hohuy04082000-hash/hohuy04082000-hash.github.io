@@ -680,10 +680,11 @@ async function boot() {
   try { defaultUrl = (await (await fetch('config.json', {cache: 'no-store'})).json()).licenseServer || ''; } catch { defaultUrl = ''; }
   const a = adm.get();
   if (defaultUrl && a.url !== defaultUrl) adm.set({url: defaultUrl}); // máy chủ trong config.json luôn được ưu tiên
-  if (!a.key || !a.url) return authScreen();
+  const b = adm.get();
+  if (!b.key || !b.url) return authScreen();
   root.innerHTML = `<div style="min-height:100vh;display:grid;place-items:center"><span class="spin" style="color:#2563eb;width:28px;height:28px"></span></div>`;
   try {
-    const d = await call('adminLogin', {}, {url: a.url, key: a.key, timeout: 60000});
+    const d = await call('adminLogin', {}, {url: b.url, key: b.key, timeout: 60000});
     FEATURES = d.features || {};
     adm.patch({sheetUrl: d.sheetUrl});
     shell();
