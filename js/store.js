@@ -1,10 +1,10 @@
-// Lưu cài đặt trên thiết bị (localStorage)
+// Cài đặt: lưu trên thiết bị (localStorage) và đồng bộ theo tài khoản lên máy chủ (sync.js)
 import {uid} from './util.js';
 
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '3.2.2',
+  version: '4.0.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -37,7 +37,7 @@ export const session = {
 export const accounts = {
   list() { return read('accounts', []).sort((a, b) => b.at - a.at); },
   save(a) {
-    const id = (a.shopId && a.hosted ? 'h:' + a.shopId : a.url) + '|' + (a.role === 'staff' ? 'nv:' + (a.name || '') : 'ql');
+    const id = (a.shopId && a.hosted ? 'h:' + a.shopId : a.url) + '|' + (a.role === 'staff' ? 'nv:' + (a.name || '') : a.role === 'manager' ? 'cn:' + (a.branch || a.name || '') : 'ql');
     const l = this.list().filter(x => x.id !== id);
     l.unshift({...a, id, at: Date.now()});
     write('accounts', l.slice(0, 12));
@@ -85,10 +85,29 @@ let forced = {};
 export function setForced(c) { forced = c && typeof c === 'object' ? c : {}; }
 export const isForced = k => k in forced;
 
+// cài đặt chỉ thuộc về thiết bị này (không đồng bộ theo tài khoản)
+export const DEVICE_KEYS = ['deviceName'];
+// cài đặt chung của cả cửa hàng (quản lý đặt, mọi tài khoản dùng chung)
+export const SHARED_KEYS = ['carrierRules', 'flagLabels'];
+const hooks = [];
+export const onSettingChange = fn => hooks.push(fn);
+
 export const settings = {
   get(k) { if (k in forced) return forced[k]; const all = read('settings', {}); return k in all ? all[k] : DEF[k]; },
-  set(k, v) { const all = read('settings', {}); all[k] = v; write('settings', all); },
+  set(k, v, {silent = false} = {}) {
+    const all = read('settings', {});
+    if (JSON.stringify(all[k]) === JSON.stringify(v)) return;
+    all[k] = v; write('settings', all);
+    if (!silent) hooks.forEach(fn => { try { fn(k, v); } catch { /* bỏ qua */ } });
+  },
   all() { return {...DEF, ...read('settings', {}), ...forced}; },
+  raw() { return read('settings', {}); },
+  /** thay toàn bộ cài đặt (dữ liệu tải về từ tài khoản), giữ cài đặt riêng của thiết bị */
+  replace(obj, keep = DEVICE_KEYS) {
+    const cur = read('settings', {}), next = {...obj};
+    keep.forEach(k => { if (k in cur) next[k] = cur[k]; else delete next[k]; });
+    write('settings', next);
+  },
 };
 
 export function deviceName() {
@@ -108,9 +127,24 @@ export function deviceId() {
   return id;
 }
 
-/** Đăng nhập bằng tài khoản nhân viên (không phải mật khẩu quản lý) */
-export const isStaff = () => session.get()?.role === 'staff';
-export const isOwner = () => !isStaff();
+/** Vai trò: owner = quản lý cửa hàng, manager = quản lý chi nhánh, staff = nhân viên */
+export const role = () => session.get()?.role || 'owner';
+export const isStaff = () => role() === 'staff';
+export const isManager = () => role() === 'manager';
+export const isOwner = () => role() === 'owner';
+/** Quản lý (cửa hàng hoặc chi nhánh): xem tổng quan, quản lý nhân viên, xóa đơn, gắn cờ */
+export const canManage = () => !isStaff();
+export const hasFeature = f => !!session.get()?.features?.[f];
+
+// bàn nào chạy trên thiết bị này: cấu hình bàn đồng bộ theo tài khoản, còn việc bật bàn trên máy nào là của từng máy
+const devOn = () => read('dev_on', {});
+export function stationOn(st) {
+  if (isStaff()) return true;
+  const v = devOn()[st.id];
+  if (v != null) return !!v;
+  return st.enabled !== false && (!st.dev || st.dev === deviceId());
+}
+export function setStationOn(id, on) { const m = devOn(); m[id] = !!on; write('dev_on', m); }
 
 export function stations() {
   let s = settings.get('stations');
@@ -125,7 +159,7 @@ export function stations() {
     return [one];
   }
   if (!Array.isArray(s) || !s.length) {
-    s = [{id: uid(), name: 'Bàn 1', enabled: true, type: settings.get('defaultType'), source: {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'}}];
+    s = [{id: uid(), name: 'Bàn 1', enabled: true, dev: deviceId(), type: settings.get('defaultType'), source: {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'}}];
     settings.set('stations', s);
   }
   return s;

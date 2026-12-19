@@ -5,6 +5,8 @@ import {call} from '../api.js';
 import {openDetail} from './orders.js';
 import {license} from '../license.js';
 import {vendorButtons} from '../main.js';
+import {session, isOwner} from '../store.js';
+import {labelColor, marksOn} from '../labels.js';
 
 let cache = null; // {at, stats, recent, storage}
 
@@ -23,6 +25,8 @@ export function render(page, {topRight, go}) {
   $('#refresh').onclick = e => load(true, e.currentTarget);
 
   async function load(force, btn) {
+    const who = session.get()?.key || '';
+    if (cache && cache.who !== who) cache = null;
     if (!force && cache && Date.now() - cache.at < 60000 && cache.days === days) return draw(cache);
     if (!cache) page.innerHTML = skeleton();
     setBusy(btn, true);
@@ -32,7 +36,7 @@ export function render(page, {topRight, go}) {
         call('list', {limit: 8}, {timeout: 60000}),
         call('settings', {}, {timeout: 60000}).catch(() => ({})),
       ]);
-      cache = {at: Date.now(), days, stats, recent: recent.items, storage};
+      cache = {at: Date.now(), days, who, stats, recent: recent.items, storage};
       if (page.isConnected) draw(cache);
     } catch (e) {
       if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('wifi-off', 'xl')}<h3>Không tải được số liệu</h3><p>${esc(e.message)}</p><button class="btn pri" id="retry">${icon('refresh')}Thử lại</button></div>`;
@@ -59,12 +63,18 @@ export function render(page, {topRight, go}) {
               <div class="xs faint mt-s">Còn trống khoảng ${fmtNum(Math.floor((lim - used) / 1048576 / Math.max(1, s.total ? s.totalMB / s.total : 25)))} video nữa</div></div>` : ''}
             <div class="list">
               ${mini('undo', 'Hàng hoàn', s.returns)}
-              ${mini('flag', 'Đơn gắn cờ khiếu nại', s.flagged, 'flag')}
+              <a class="list-item" href="#/don-hang?flag=*" style="color:inherit;text-decoration:none"><div class="ico-box flag-on">${icon('flag')}</div><div class="grow">Đơn gắn cờ</div><b>${fmtNum(s.flagged)}</b></a>
+              ${Object.entries(s.byFlag || {}).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, c]) => `<a class="list-item" href="#/don-hang?flag=${encodeURIComponent(n)}" style="color:inherit;text-decoration:none;padding-left:52px"><span class="flag-chip" style="--c:${labelColor(n)}">${esc(n)}</span><div class="grow"></div><b>${fmtNum(c)}</b></a>`).join('')}
+              ${marksOn() ? `<a class="list-item" href="#/don-hang?mark=any" style="color:inherit;text-decoration:none"><div class="ico-box" style="color:#f59e0b">${icon('star')}</div><div class="grow">Đơn đã đánh dấu</div><b>${fmtNum(s.marked || 0)}</b></a>` : ''}
               ${mini('check-square', 'Kiểm hàng', s.byType?.kiem || 0)}
             </div>
           </div></div>
       </div>
       <div class="grid mt grid-11">
+        ${isOwner() && (s.byBranch || []).some(b => b.name !== '-') ? `<div class="card"><div class="card-head"><h3 class="grow">Theo chi nhánh</h3></div>
+          <table class="table"><thead><tr><th>Chi nhánh</th><th class="num">Hôm nay</th><th class="num">Tổng</th><th class="num">TB / đơn</th></tr></thead><tbody>
+            ${s.byBranch.map(b => `<tr style="cursor:default"><td><b>${b.name === '-' ? 'Cửa hàng chính' : esc(b.name)}</b></td><td class="num">${fmtNum(b.today)}</td><td class="num">${fmtNum(b.n)}</td><td class="num">${fmtDur(b.avgSeconds)}</td></tr>`).join('')}
+          </tbody></table></div>` : ''}
         <div class="card"><div class="card-head"><h3 class="grow">Năng suất theo bàn</h3></div>
           ${s.byStation.length ? `<table class="table"><thead><tr><th>Bàn</th><th class="num">Hôm nay</th><th class="num">Tổng</th><th class="num">TB / đơn</th></tr></thead><tbody>
             ${s.byStation.map(b => `<tr style="cursor:default"><td><b>${esc(b.name)}</b></td><td class="num">${fmtNum(b.today)}</td><td class="num">${fmtNum(b.n)}</td><td class="num">${fmtDur(b.avgSeconds)}</td></tr>`).join('')}
@@ -83,6 +93,10 @@ export function render(page, {topRight, go}) {
     $$('[data-i]', page).forEach(r => r.onclick = () => openDetail(recent[+r.dataset.i], () => { cache = null; }));
   }
   load(false);
+  // tự làm mới số liệu khi quay lại ứng dụng / mỗi phút
+  const onRefresh = () => { if (!document.querySelector('.overlay')) load(true); };
+  window.addEventListener('qd:refresh', onRefresh);
+  return () => window.removeEventListener('qd:refresh', onRefresh);
 }
 
 const kpi = (ic, label, val, sub) => `<div class="card kpi"><div class="label small muted">${icon(ic, 's')}${label}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;

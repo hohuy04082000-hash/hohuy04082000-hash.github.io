@@ -30,13 +30,16 @@ const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 function startSession(url, key, d, remember) {
   session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
     shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0,
-    role: d.role || 'owner', account: d.account || null, hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null});
+    role: d.role || 'owner', account: d.account || null, hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null,
+    features: d.features || {}, branches: d.branches || []});
   accounts.save({url, hosted: !!d.hosted, shopId: d.shopId || '', shopName: d.shopName, role: d.role || 'owner',
-    name: d.account?.name || '', station: d.account?.station || '', key: remember ? key : ''});
+    name: d.account?.name || '', station: d.account?.station || '', branch: d.account?.branch || '', key: remember ? key : ''});
 }
 
-const accLabel = a => a.role === 'staff' ? `${esc(a.name)} · ${esc(a.station)}` : 'Quản lý cửa hàng';
-const hello = d => d.role === 'staff' && d.account ? `Xin chào ${d.account.name} · ${d.account.station}` : `Xin chào ${d.shopName}`;
+const accLabel = a => a.role === 'staff' ? `${esc(a.name)} · ${esc(a.station)}${a.branch ? ' · ' + esc(a.branch) : ''}`
+  : a.role === 'manager' ? `Quản lý chi nhánh ${esc(a.branch || '')} · ${esc(a.name)}` : 'Quản lý cửa hàng';
+const hello = d => d.role === 'staff' && d.account ? `Xin chào ${d.account.name} · ${d.account.station}`
+  : d.role === 'manager' && d.account ? `Xin chào ${d.account.name} · chi nhánh ${d.account.branch}` : `Xin chào ${d.shopName}`;
 
 function login(box, onDone, {url = '', message = ''} = {}) {
   const saved = accounts.list();
@@ -44,10 +47,10 @@ function login(box, onDone, {url = '', message = ''} = {}) {
     <div class="tabs mb" style="display:flex"><button class="on" type="button">${icon('store', 's')} Cửa hàng</button><a href="admin.html" class="tab-link">${icon('shield', 's')} Quản trị</a></div>
     ${message ? `<div class="alert warn mb">${icon('alert')}<div>${esc(message)}</div></div>` : ''}
     <h1 id="lt">Đăng nhập cửa hàng</h1>
-    <p class="muted mt-s mb">Nhập <b>tên cửa hàng</b> và <b>mật khẩu</b>. Mật khẩu quản lý vào quyền quản lý, mật khẩu nhân viên vào đúng bàn của nhân viên đó.</p>
+    <p class="muted mt-s mb">Nhập <b>tên cửa hàng</b> và <b>mật khẩu</b>. Mật khẩu quản lý vào quyền quản lý, mật khẩu quản lý chi nhánh vào đúng chi nhánh, mật khẩu nhân viên vào đúng bàn của nhân viên đó.</p>
     ${saved.length ? `<div class="field"><label>Tài khoản đã lưu trên máy này</label><div class="list saved-acc">${saved.map((a, i) => `
       <div class="list-item"><button type="button" class="grow saved-go" data-acc="${i}">
-        <span class="ico-box">${icon(a.role === 'staff' ? 'user' : 'store')}</span>
+        <span class="ico-box">${icon(a.role === 'staff' ? 'user' : a.role === 'manager' ? 'users' : 'store')}</span>
         <span class="grow" style="text-align:left"><b>${esc(a.shopName)}</b><span class="small muted" style="display:block">${accLabel(a)}${a.key ? ' · đã nhớ mật khẩu' : ''}</span></span>${icon('chevron')}</button>
         <button type="button" class="btn icon sm ghost" data-forget="${i}" title="Bỏ khỏi máy này">${icon('x', 's')}</button></div>`).join('')}</div></div>
       <div class="small muted center mb">hoặc đăng nhập tài khoản khác</div>` : ''}

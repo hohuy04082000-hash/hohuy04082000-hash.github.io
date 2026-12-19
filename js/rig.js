@@ -1,6 +1,6 @@
 // Quản lý các bàn quay đang chạy trên thiết bị này (giữ chạy khi chuyển trang)
 import {Station} from './station.js';
-import {stations as loadStations, settings} from './store.js';
+import {stations as loadStations, settings, stationOn} from './store.js';
 import {initScanner} from './scanner.js';
 import {makeTicker} from './util.js';
 import {play} from './sound.js';
@@ -22,7 +22,7 @@ class Rig extends EventTarget {
   emit() { this.dispatchEvent(new Event('change')); }
 
   reload() {
-    const cfgs = loadStations().filter(c => c.enabled !== false)
+    const cfgs = loadStations().filter(stationOn)
       .filter(c => license.feature('ipCamera') || c.source?.kind !== 'ip')
       .slice(0, Math.max(1, +license.feature('maxStations') || 1));
     const keep = [];

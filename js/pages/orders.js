@@ -4,7 +4,8 @@ import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call} from '../api.js';
 import {uploader} from '../uploader.js';
 import {queue} from '../db.js';
-import {recent, session, isStaff} from '../store.js';
+import {recent, session, isStaff, isOwner, canManage} from '../store.js';
+import {flagLabels, flagsOf, flagChips, markBtn, markOf, MARKS, multiFlags, marksOn, labelColor, addFlagLabel} from '../labels.js';
 import {license} from '../license.js';
 import {scanOnce} from './scan.js';
 import {carrierOf, carrierOptions, carrierPill} from '../carrier.js';
@@ -29,9 +30,11 @@ function rangeOf(r, from, to) {
 
 export function render(page, {topRight}) {
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
-  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: '', carrier: params.get('carrier') || '', flag: false};
+  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: '', carrier: params.get('carrier') || '',
+    flag: params.get('flag') || '', mark: params.get('mark') || '', branch: ''};
+  const branches = isOwner() ? (session.get()?.branches || []) : [];
   let all = null; // khi lọc theo đơn vị vận chuyển: toàn bộ kết quả đã lọc ở máy
-  let items = [], total = 0, loading = false;
+  let items = [], total = 0, loading = false, lastItems = null;
 
   topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
   page.innerHTML = `
@@ -49,7 +52,9 @@ export function render(page, {topRight}) {
       <select class="input sm hide" id="staff"><option value="">Tất cả người đóng</option></select>
       <select class="input sm" id="carrier"><option value="">Tất cả đơn vị VC</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
       <select class="input sm" id="type"><option value="">Tất cả loại</option>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select>
-      <button class="btn sm" id="flagBtn">${icon('flag', 's')}Gắn cờ</button>
+      ${branches.length ? `<select class="input sm" id="branch"><option value="">Tất cả chi nhánh</option><option value="-">Cửa hàng chính</option>${branches.map(x => `<option value="${esc(x.branch)}">${esc(x.branch)}</option>`).join('')}</select>` : ''}
+      <select class="input sm" id="flagSel"><option value="">Tất cả cờ</option><option value="*">Có gắn cờ</option>${multiFlags() ? flagLabels().map(l => `<option value="${esc(l.name)}">Cờ: ${esc(l.name)}</option>`).join('') : ''}</select>
+      ${marksOn() ? `<select class="input sm" id="markSel"><option value="">Tất cả đơn</option><option value="any">★ Đã đánh dấu</option>${MARKS.map(m => `<option value="${m.id}">★ ${m.name}</option>`).join('')}</select>` : ''}
       <span class="grow"></span><span class="small muted" id="count"></span>
     </div>
     <div id="results"></div>
@@ -73,7 +78,10 @@ export function render(page, {topRight}) {
   $('#type', page).onchange = e => { f.type = e.target.value; reload(); };
   $('#carrier', page).value = f.carrier;
   $('#carrier', page).onchange = e => { f.carrier = e.target.value; reload(); };
-  $('#flagBtn', page).onclick = e => { f.flag = !f.flag; e.currentTarget.classList.toggle('on', f.flag); reload(); };
+  $('#flagSel', page).value = f.flag;
+  $('#flagSel', page).onchange = e => { f.flag = e.target.value; reload(); };
+  if ($('#markSel', page)) { $('#markSel', page).value = f.mark; $('#markSel', page).onchange = e => { f.mark = e.target.value; reload(); }; }
+  if ($('#branch', page)) $('#branch', page).onchange = e => { f.branch = e.target.value; reload(); };
   $('#more', page).onclick = () => load(false);
   $('#scanBtn', page).onclick = async () => {
     const code = await scanOnce();
@@ -81,7 +89,9 @@ export function render(page, {topRight}) {
   };
   if ($('#exportBtn')) $('#exportBtn').onclick = e => exportCsv(e.currentTarget);
 
-  const query = () => ({q: f.q, station: f.station, staff: f.staff, type: f.type, flag: f.flag, ...rangeOf(f.range, f.from, f.to)});
+  const query = () => ({q: f.q, station: f.station, staff: f.staff, type: f.type, flag: !!f.flag,
+    ...(f.flag && f.flag !== '*' ? {flagName: f.flag} : {}), ...(f.mark ? {mark: f.mark} : {}), ...(f.branch ? {branch: f.branch} : {}),
+    ...rangeOf(f.range, f.from, f.to)});
 
   async function loadStations() {
     if (!stationNames) {
@@ -103,11 +113,11 @@ export function render(page, {topRight}) {
     if (sel) sel.value = f.station;
   }
 
-  async function load(reset) {
+  async function load(reset, quiet = false) {
     if (loading && !reset) return;
     loading = true;
     const my = (load.seq = (load.seq || 0) + 1);
-    if (reset) { items = []; res.innerHTML = skeleton(); }
+    if (reset) { items = []; if (!quiet) res.innerHTML = skeleton(); }
     $('#more', page).classList.add('hide');
     try {
       if (f.carrier) {
@@ -125,6 +135,8 @@ export function render(page, {topRight}) {
       all = null;
       const d = await call('list', {...query(), offset: items.length, limit: PAGE}, {timeout: 45000});
       if (my !== load.seq) return;
+      if (quiet && reset && JSON.stringify(d.items) === JSON.stringify(lastItems)) { items = d.items; total = d.total; return; }
+      if (reset) lastItems = d.items;
       items = items.concat(d.items);
       total = d.total;
       draw();
@@ -154,7 +166,24 @@ export function render(page, {topRight}) {
       if (updated === null) { const gone = items.splice(+r.dataset.i, 1)[0]; total--; if (all) all = all.filter(x => x !== gone); } else Object.assign(items[+r.dataset.i], updated);
       draw();
     }));
+    // đánh dấu nhanh ngay trên danh sách
+    $$('[data-mark]', res).forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      const it = items[+b.dataset.mark];
+      if (!it || !canManage()) return;
+      const next = it.mark ? '' : 'yellow';
+      b.disabled = true;
+      try { const r = await call('update', {id: it.id, mark: next}); Object.assign(it, r.item); draw(); }
+      catch (ex) { toast(ex.message, 'bad'); b.disabled = false; }
+    });
   }
+  // tự làm mới danh sách (dữ liệu từ máy khác) khi quay lại ứng dụng / mỗi phút
+  const onRefresh = () => {
+    if (loading || items.length > PAGE || document.querySelector('.overlay') || document.activeElement?.id === 'q') return;
+    stationNames = null; loadStations();
+    load(true, true);
+  };
+  window.addEventListener('qd:refresh', onRefresh);
 
   // ------------------------------------------------ video chờ tải lên trên thiết bị này
   function drawPending() {
@@ -193,9 +222,9 @@ export function render(page, {topRight}) {
     try {
       const d = await call('list', {...query(), offset: 0, limit: 5000}, {timeout: 90000});
       if (f.carrier) d.items = d.items.filter(it => carrierOf(it).id === f.carrier);
-      const head = ['Ngày', 'Giờ', 'Mã đơn', 'Mã khác', 'Đơn vị vận chuyển', 'Loại', 'Bàn', 'Người đóng', 'Thiết bị', 'Thời lượng (giây)', 'Dung lượng (MB)', 'Gắn cờ', 'Ghi chú', 'Link video'];
+      const head = ['Ngày', 'Giờ', 'Mã đơn', 'Mã khác', 'Đơn vị vận chuyển', 'Loại', 'Chi nhánh', 'Bàn', 'Người đóng', 'Thiết bị', 'Thời lượng (giây)', 'Dung lượng (MB)', 'Gắn cờ', 'Đánh dấu', 'Ghi chú', 'Link video'];
       const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const rows = d.items.map(it => [fmtDate(it.start), fmtTime(it.start), it.code, it.aliases, carrierOf(it).name, typeLabel(it.type), it.station, it.staff || '', it.device, it.seconds, it.mb, it.flag ? 'Có' : '', it.note, it.link].map(q).join(','));
+      const rows = d.items.map(it => [fmtDate(it.start), fmtTime(it.start), it.code, it.aliases, carrierOf(it).name, typeLabel(it.type), it.branch || '', it.station, it.staff || '', it.device, it.seconds, it.mb, flagsOf(it).join(', '), markOf(it.mark)?.name || '', it.note, it.link].map(q).join(','));
       const n = new Date();
       download(`don-hang_${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}.csv`, '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n'), 'text/csv;charset=utf-8');
       toast(`Đã xuất ${d.items.length} đơn`);
@@ -208,6 +237,7 @@ export function render(page, {topRight}) {
   return () => {
     uploader.removeEventListener('change', drawPending);
     uploader.removeEventListener('uploaded', onUploaded);
+    window.removeEventListener('qd:refresh', onRefresh);
   };
 }
 
@@ -223,27 +253,27 @@ function typePill(t) {
 function table(items) {
   return `<div class="card table-wrap"><table class="table"><thead><tr>
     <th>Mã đơn</th><th>Đơn vị VC</th><th>Thời gian</th><th>Loại</th><th>Bàn</th><th>Người đóng</th><th class="num">Thời lượng</th><th class="num">Dung lượng</th><th></th></tr></thead><tbody>
-    ${items.map((it, i) => `<tr data-i="${i}">
-      <td><div class="code">${esc(it.code)}</div>${it.aliases ? `<div class="xs faint ellipsis" style="max-width:260px">${esc(it.aliases)}</div>` : ''}${it.note ? `<div class="xs muted ellipsis" style="max-width:260px">📝 ${esc(it.note)}</div>` : ''}</td>
+    ${items.map((it, i) => `<tr data-i="${i}" class="${it.mark ? 'marked' : ''}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
+      <td><div class="code">${esc(it.code)}</div>${flagChips(it)}${it.aliases ? `<div class="xs faint ellipsis" style="max-width:260px">${esc(it.aliases)}</div>` : ''}${it.note ? `<div class="xs muted ellipsis" style="max-width:260px">📝 ${esc(it.note)}</div>` : ''}</td>
       <td>${carrierPill(carrierOf(it))}</td>
       <td><div>${fmtTime(it.start)}</div><div class="xs faint">${relDay(it.start)}</div></td>
       <td>${typePill(it.type)}</td>
-      <td>${esc(it.station)}</td>
+      <td>${esc(it.station)}${it.branch ? `<div class="xs faint">${esc(it.branch)}</div>` : ''}</td>
       <td>${esc(it.staff || '')}</td>
       <td class="num">${fmtDur(it.seconds)}</td>
       <td class="num">${fmtMB(it.mb)}</td>
-      <td class="num">${it.flag ? `<span class="flag-on">${icon('flag', 's')}</span>` : ''} <span class="btn sm">${icon('play', 's')}Xem</span></td></tr>`).join('')}
+      <td class="num"><div class="row nowrap" style="justify-content:flex-end;gap:4px">${markBtn(it, `data-mark="${i}"`)}<span class="btn sm">${icon('play', 's')}Xem</span></div></td></tr>`).join('')}
     </tbody></table></div>`;
 }
 
 function cards(items) {
-  return `<div class="cards">${items.map((it, i) => `<div class="ocard" data-i="${i}">
+  return `<div class="cards">${items.map((it, i) => `<div class="ocard ${it.mark ? 'card-row marked' : ''}" data-i="${i}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
     <div class="thumb">${icon('play')}</div>
     <div class="grow"><div class="code ellipsis">${esc(it.code)}</div>
       <div style="margin:2px 0">${carrierPill(carrierOf(it))}</div>
       <div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)} · ${esc(it.station)}${it.staff ? ' · ' + esc(it.staff) : ''} · ${fmtDur(it.seconds)}</div>
-      ${it.note ? `<div class="xs muted ellipsis">📝 ${esc(it.note)}</div>` : ''}</div>
-    ${it.flag ? `<span class="flag-on">${icon('flag', 's')}</span>` : ''}${it.type !== 'dong' ? typePill(it.type) : ''}</div>`).join('')}</div>`;
+      ${it.note ? `<div class="xs muted ellipsis">📝 ${esc(it.note)}</div>` : ''}${flagChips(it)}</div>
+    ${it.type !== 'dong' ? typePill(it.type) : ''}${markBtn(it, `data-mark="${i}"`)}</div>`).join('')}</div>`;
 }
 
 // ------------------------------------------------ chi tiết đơn
@@ -267,6 +297,7 @@ export function openDetail(it, onChange) {
           <dt>Đơn vị VC</dt><dd>${carrierPill(carrierOf(it))}${carrierOf(it).id === 'khac' && !isStaff() ? ` <a class="small" data-assign href="#/cai-dat?tab=quetma&prefix=${encodeURIComponent(String(it.code).slice(0, 4).toUpperCase())}">Gán đơn vị</a>` : ''}</dd>
           <dt>Thời gian</dt><dd>${fmtDateTime(it.start)}</dd>
           <dt>Thời lượng</dt><dd>${fmtDur(it.seconds)}</dd>
+          ${it.branch ? `<dt>Chi nhánh</dt><dd>${esc(it.branch)}</dd>` : ''}
           <dt>Bàn</dt><dd>${esc(it.station || '-')}</dd>
           <dt>Người đóng</dt><dd><b>${esc(it.staff || '-')}</b></dd>
           <dt>Thiết bị</dt><dd>${esc(it.device || '-')}</dd>
@@ -275,12 +306,15 @@ export function openDetail(it, onChange) {
         </dl>
         <div class="field mt"><label>Loại đơn</label><select class="input" data-type>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>
         <div class="field"><label>Ghi chú</label><textarea class="input" data-note placeholder="Ví dụ: khách báo thiếu hàng, đã gửi video cho sàn…">${esc(it.note)}</textarea></div>
+        ${multiFlags() ? `<div class="field"><label>Gắn cờ <span class="faint">· chọn nhiều nhãn, không giới hạn</span></label><div class="flags" data-flags></div>
+          <div class="row nowrap mt-s"><input class="input sm grow" data-newflag placeholder="Nhãn mới, ví dụ: Sai màu" maxlength="40"><button class="btn sm" data-addflag type="button">${icon('plus', 's')}Thêm</button></div></div>` : ''}
+        ${marksOn() && canManage() ? `<div class="field"><label>Đánh dấu đơn</label><div class="row" data-marks style="gap:10px"></div></div>` : ''}
         <div class="row">
-          <button class="btn ${it.flag ? 'on' : ''}" data-flag>${icon('flag')}${it.flag ? 'Bỏ gắn cờ' : 'Gắn cờ khiếu nại'}</button>
+          ${multiFlags() ? '' : `<button class="btn ${it.flag ? 'on' : ''}" data-flag>${icon('flag')}${it.flag ? 'Bỏ gắn cờ' : 'Gắn cờ khiếu nại'}</button>`}
           <button class="btn pri" data-save>${icon('check')}Lưu</button>
         </div>
         <div class="grow"></div>
-        ${isStaff() ? '' : `<button class="btn danger mt" data-del>${icon('trash')}Xóa video</button>`}
+        ${canManage() ? `<button class="btn danger mt" data-del>${icon('trash')}Xóa video</button>` : ''}
       </div></div>`,
   });
   const b = d.body;
@@ -290,7 +324,49 @@ export function openDetail(it, onChange) {
     else { await copyText(`${shareText}\n${it.link}`); toast('Đã sao chép link video'); }
   };
   if ($('[data-copy]', b)) $('[data-copy]', b).onclick = async () => { await copyText(it.link); toast('Đã sao chép link video'); };
-  $('[data-flag]', b).onclick = async e => {
+  // ---- nhiều cờ: bấm nhãn để gắn / bỏ, lưu ngay
+  const flagBox = $('[data-flags]', b);
+  const drawFlags = () => {
+    if (!flagBox) return;
+    const cur = flagsOf(it);
+    const names = [...new Set([...flagLabels().map(l => l.name), ...cur])];
+    flagBox.innerHTML = names.map(n => `<button type="button" class="flag-chip pick ${cur.includes(n) ? 'on' : ''}" data-fl="${esc(n)}" style="--c:${labelColor(n)}">${icon('flag', 's')}${esc(n)}</button>`).join('');
+    $$('[data-fl]', flagBox).forEach(x => x.onclick = () => setFlags(cur.includes(x.dataset.fl) ? cur.filter(v => v !== x.dataset.fl) : [...cur, x.dataset.fl]));
+  };
+  async function setFlags(next) {
+    flagBox.style.opacity = .5;
+    try {
+      const r = await call('update', {id: it.id, flags: next});
+      Object.assign(it, r.item);
+      onChange?.(r.item);
+    } catch (ex) { toast(ex.message, 'bad'); } finally { flagBox.style.opacity = 1; drawFlags(); }
+  }
+  drawFlags();
+  if ($('[data-addflag]', b)) {
+    const add = () => {
+      const inp = $('[data-newflag]', b);
+      const n = addFlagLabel(inp.value);
+      if (!n) return;
+      inp.value = '';
+      if (!flagsOf(it).includes(n)) setFlags([...flagsOf(it), n]);
+    };
+    $('[data-addflag]', b).onclick = add;
+    $('[data-newflag]', b).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  }
+  // ---- đánh dấu
+  const markBox = $('[data-marks]', b);
+  const drawMarks = () => {
+    if (!markBox) return;
+    markBox.innerHTML = MARKS.map(m => `<button type="button" class="mark-dot ${it.mark === m.id ? 'on' : ''}" data-mk="${m.id}" style="--m:${m.color}" title="${m.name}"></button>`).join('')
+      + `<button type="button" class="btn sm ghost" data-mk="">${icon('x', 's')}Bỏ</button>`;
+    $$('[data-mk]', markBox).forEach(x => x.onclick = async () => {
+      markBox.style.opacity = .5;
+      try { const r = await call('update', {id: it.id, mark: x.dataset.mk}); Object.assign(it, r.item); onChange?.(r.item); }
+      catch (ex) { toast(ex.message, 'bad'); } finally { markBox.style.opacity = 1; drawMarks(); }
+    });
+  };
+  drawMarks();
+  if ($('[data-flag]', b)) $('[data-flag]', b).onclick = async e => {
     const btn = e.currentTarget;
     setBusy(btn, true);
     try {

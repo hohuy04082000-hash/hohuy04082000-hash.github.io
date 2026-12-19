@@ -1,7 +1,8 @@
 // Khung ứng dụng: đăng nhập, menu, chuyển trang, cập nhật phiên bản
 import {$, $$, esc, initials, isMobile} from './util.js';
 import {icon, toast} from './ui.js';
-import {APP, session, settings, isStaff, accounts} from './store.js';
+import {APP, session, settings, isStaff, isManager, accounts} from './store.js';
+import * as sync from './sync.js';
 import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
@@ -44,7 +45,7 @@ function shell() {
       <div class="side-foot">
         <div id="upStatus" class="mb"></div>
         <div class="shop-chip"><div class="avatar">${esc(initials(s.account?.name || s.shopName))}</div>
-          <div class="grow"><div class="ellipsis" style="font-weight:650">${esc(s.account ? `${s.account.name} · ${s.account.station}` : s.shopName)}</div><div class="xs faint ellipsis" id="devName"></div></div></div>
+          <div class="grow"><div class="ellipsis" style="font-weight:650">${esc(whoLabel(s))}</div><div class="xs faint ellipsis" id="devName"></div></div></div>
       </div>
     </aside>
     <div class="main">
@@ -57,6 +58,14 @@ function shell() {
   window.addEventListener('scroll', () => $('#top')?.classList.toggle('scrolled', scrollY > 4), {passive: true});
   renderStatus();
   renderLicense();
+}
+
+/** Tên hiển thị của tài khoản đang đăng nhập */
+export function whoLabel(s = session.get()) {
+  if (!s) return '';
+  if (s.role === 'staff' && s.account) return `${s.account.name} · ${s.account.station}${s.account.branch ? ' · ' + s.account.branch : ''}`;
+  if (s.role === 'manager' && s.account) return `${s.account.name} · CN ${s.account.branch}`;
+  return s.shopName;
 }
 
 // ---------------------------------------------------------------- bản quyền: thanh thông báo + màn hình khóa
@@ -160,6 +169,7 @@ async function route() {
   $('#topRight').innerHTML = '';
   const page = $('#page');
   page.className = 'content' + (key === 'quay' ? ' full' : '');
+  document.body.className = document.body.className.replace(/\broute-\S+/g, '').trim() + ' route-' + key;
   page.innerHTML = '';
   scrollTo(0, 0);
   cleanup = await r.mod.render(page, {topRight: $('#topRight'), go: k => location.hash = '#/' + k}) || null;
@@ -171,15 +181,49 @@ export function onLoggedIn() {
   root.innerHTML = '';
   rig.reload(); // bàn theo tài khoản vừa đăng nhập
   uploader.kick();
-  refreshShop().then(() => license.check());
+  refreshShop().then(() => { license.check(); pullPrefs(); });
   // kiểm tra lại tài khoản định kỳ: quản lý đổi bàn / khóa tài khoản thì áp dụng ngay
-  if (!refreshTimer) refreshTimer = setInterval(() => { if (session.get()?.key && navigator.onLine) refreshShop(); }, 5 * 60e3);
+  if (!refreshTimer) refreshTimer = setInterval(() => { if (session.get()?.key && navigator.onLine && !document.hidden) refreshShop(); }, 5 * 60e3);
   if (!location.hash || location.hash === '#/') location.hash = '#/quay'; // hashchange -> route()
   else route();
 }
 
+// ---------------------------------------------------------------- tự làm mới: cấu hình tài khoản + dữ liệu, không cần tải lại trang
+let pendingApply = false;
+async function pullPrefs() {
+  try { await sync.pull(); } catch { /* mất mạng: dùng cấu hình đang có */ }
+}
+function applySynced() {
+  applyTheme();
+  if (rig.recordingCount) { pendingApply = true; return; } // đang quay: áp dụng khi xong đơn
+  pendingApply = false;
+  rig.reload();
+  const key = (location.hash.match(/^#\/([\w-]+)/) || [])[1];
+  const busy = document.querySelector('.overlay') || (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));
+  if (key === 'cai-dat' && busy) { toast('Cấu hình vừa được cập nhật từ thiết bị khác'); return; }
+  if (key !== 'quay') route();
+}
+sync.events.addEventListener('change', applySynced);
+rig.addEventListener('change', () => { if (pendingApply && !rig.recordingCount) applySynced(); });
+
+let lastWake = 0;
+function wake() {
+  if (document.hidden || !session.get()?.key || !navigator.onLine) return;
+  const now = Date.now();
+  if (now - lastWake < 20e3) return;
+  lastWake = now;
+  pullPrefs();
+  window.dispatchEvent(new Event('qd:refresh')); // các trang tự tải lại dữ liệu
+  if (now - (wake.shop || 0) > 60e3) { wake.shop = now; refreshShop(); }
+}
+document.addEventListener('visibilitychange', wake);
+window.addEventListener('focus', wake);
+window.addEventListener('online', wake);
+setInterval(() => { lastWake = 0; wake(); }, 60e3);
+
 export async function logout(msg) {
   await rig.stopAll();
+  await sync.flush();
   session.clear();
   if (cleanup) { try { cleanup(); } catch { /* bỏ qua */ } cleanup = null; }
   root.innerHTML = '';
@@ -192,7 +236,7 @@ async function refreshShop() {
     const d = await call('login', {}, {timeout: 30000});
     session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
       shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null,
-      hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null});
+      hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || []});
     renderLicense();
     if (JSON.stringify([session.get().role, session.get().account]) !== before) {
       // quản lý vừa đổi tên / bàn của tài khoản này
@@ -202,7 +246,7 @@ async function refreshShop() {
     }
   } catch (e) {
     if (e.auth) { const ss = session.get(); if (ss) accounts.forgetKey(ss.url, ss.key); }
-    if (e.auth) logout(isStaff() ? 'Mật khẩu của bạn đã được quản lý đổi hoặc tài khoản bị khóa. Hãy đăng nhập lại.' : 'Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
+    if (e.auth) logout(isStaff() || isManager() ? 'Mật khẩu của bạn đã được đổi hoặc tài khoản bị khóa. Hãy đăng nhập lại.' : 'Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
   }
 }
 
@@ -210,28 +254,40 @@ async function refreshShop() {
 rig.addEventListener('search-code', e => { location.hash = '#/don-hang?q=' + encodeURIComponent(e.detail); });
 
 // ---------------------------------------------------------------- cập nhật phiên bản
+// Bản mới tự cài: không cần bấm Cập nhật hay tải lại trang. Chỉ chờ khi đang quay đơn / đang nhập liệu.
 function watchUpdates() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('sw.js').then(reg => {
-    const show = w => {
-      if (document.querySelector('.banner')) return;
-      const b = document.createElement('div');
-      b.className = 'banner';
-      b.innerHTML = `${icon('refresh')}<span class="grow">Đã có phiên bản mới</span><button class="btn sm pri">Cập nhật</button>`;
-      b.querySelector('button').onclick = () => {
-        if (rig.recordingCount) { toast('Hãy kết thúc các đơn đang quay trước khi cập nhật', 'warn'); return; }
-        w.postMessage('skip');
-      };
-      document.body.appendChild(b);
+    let waiting = null, tries = 0;
+    const idle = () => !rig.recordingCount && !uploader.current && (document.hidden || (!document.querySelector('.overlay') &&
+      !(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))));
+    const apply = () => {
+      if (!waiting) return;
+      if (idle() || tries > 90) { waiting.postMessage('skip'); waiting = null; return; }
+      tries++;
+      setTimeout(apply, 10e3);
     };
-    if (reg.waiting && navigator.serviceWorker.controller) show(reg.waiting);
+    const got = w => {
+      waiting = w;
+      if (!document.querySelector('.banner') && rig.recordingCount) {
+        const b = document.createElement('div');
+        b.className = 'banner';
+        b.innerHTML = `${icon('refresh')}<span class="grow">Có phiên bản mới · tự cập nhật khi xong đơn đang quay</span>`;
+        document.body.appendChild(b);
+        setTimeout(() => b.remove(), 8000);
+      }
+      apply();
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) got(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
-      w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) show(w); });
+      w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) got(w); });
     });
-    setInterval(() => reg.update().catch(() => {}), 30 * 60000);
+    const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+    setInterval(check, 5 * 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   }).catch(() => {});
-  // chỉ tải lại khi người dùng bấm Cập nhật (không tải lại ở lần cài đầu tiên)
+  // tải lại khi bản mới đã cài xong (không tải lại ở lần cài đầu tiên)
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });

@@ -4,7 +4,7 @@ import {$, esc, fmtDur, fmtTimeS, fmtTime, fmtDate, TYPES} from '../util.js';
 import {icon, toast, promptBox} from '../ui.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
-import {settings, isStaff} from '../store.js';
+import {settings, isStaff, stations, setStationOn} from '../store.js';
 import {license} from '../license.js';
 
 export function render(page, {topRight, go}) {
@@ -36,8 +36,15 @@ export function render(page, {topRight, go}) {
     tiles.clear();
     wrap.classList.toggle('one', rig.list.length === 1);
     if (!rig.list.length) {
-      wrap.innerHTML = `<div class="card empty">${icon('video', 'xl')}<h3>Chưa có bàn quay nào</h3><p>Thêm bàn và chọn camera trong Cài đặt.</p><button class="btn pri" id="goAdd">${icon('plus')}Thêm bàn</button></div>`;
+      // tài khoản có bàn nhưng chưa bật bàn nào trên máy này (vd. đăng nhập máy mới)
+      const off = isStaff() ? [] : stations();
+      wrap.innerHTML = off.length
+        ? `<div class="card empty">${icon('video', 'xl')}<h3>Chưa bật bàn nào trên thiết bị này</h3><p>Tài khoản có ${off.length} bàn. Chọn bàn sẽ quay bằng camera của máy này:</p>
+            <div class="row" style="justify-content:center">${off.map((x, i) => `<button class="btn pri" data-on="${i}">${icon(x.source?.kind === 'ip' ? 'cctv' : 'camera')}${esc(x.name)}</button>`).join('')}</div>
+            <button class="btn ghost mt" id="goAdd">${icon('plus')}Thêm bàn mới</button></div>`
+        : `<div class="card empty">${icon('video', 'xl')}<h3>Chưa có bàn quay nào</h3><p>Thêm bàn và chọn camera trong Cài đặt.</p><button class="btn pri" id="goAdd">${icon('plus')}Thêm bàn</button></div>`;
       $('#goAdd', wrap).onclick = () => go('cai-dat?tab=ban');
+      wrap.querySelectorAll('[data-on]').forEach(b => b.onclick = () => { setStationOn(off[+b.dataset.on].id, true); rig.reload(); });
       return;
     }
     for (const st of rig.list) {
@@ -166,6 +173,7 @@ export function render(page, {topRight, go}) {
       ? `<span class="small muted">${icon('scan', 's')} Máy quét cầm tay đang nhận cho: <b>${esc(rig.active?.cfg.name || '')}</b> (bấm vào bàn để đổi)</span>`
       : '';
     upMini();
+    fit();
   }
   function upMini() {
     const n = uploader.count;
@@ -176,10 +184,29 @@ export function render(page, {topRight, go}) {
         : n ? `<span class="pill warn">${icon('cloud', 's')}${n} chờ tải lên</span>` : `<span class="pill ok">${icon('check', 's')}Đã lưu hết</span>`;
   }
 
+  // điện thoại: khung camera vừa khít phần màn hình còn lại (không bị dài hơn màn hình)
+  function fit() {
+    const one = wrap.classList.contains('one');
+    for (const [, el] of tiles) {
+      const v = el.querySelector('.tile-view');
+      if (!one || innerWidth > 900) { v.style.height = ''; continue; }
+      const vh = window.visualViewport?.height || innerHeight;
+      const top = v.getBoundingClientRect().top + scrollY;
+      const below = el.querySelector('[data-order]').offsetHeight + el.querySelector('.tile-foot').offsetHeight;
+      const nav = document.querySelector('.bottom-nav')?.offsetHeight || 0;
+      v.style.height = Math.max(160, Math.round(vh - top - below - nav - 8)) + 'px';
+    }
+  }
+  const ro = window.ResizeObserver ? new ResizeObserver(() => fit()) : null;
+  ['#licBar', '.rec-bar', '#top'].forEach(q => { const n = document.querySelector(q); if (n && ro) ro.observe(n); });
+  addEventListener('resize', fit);
+  window.visualViewport?.addEventListener('resize', fit);
+
   build();
   update();
+  fit();
   const onChange = () => {
-    if (rig.list.length !== tiles.size || rig.list.some(s => !tiles.has(s))) build();
+    if (rig.list.length !== tiles.size || rig.list.some(s => !tiles.has(s))) { build(); update(); fit(); return; }
     update();
   };
   rig.addEventListener('change', onChange);
@@ -189,6 +216,9 @@ export function render(page, {topRight, go}) {
   if (!rig.running && rig.list.length && settings.get('autoStart') !== false && sessionStorage.getItem('qd_started')) rig.startAll();
   sessionStorage.setItem('qd_started', '1');
   return () => {
+    ro?.disconnect();
+    removeEventListener('resize', fit);
+    window.visualViewport?.removeEventListener('resize', fit);
     rig.removeEventListener('change', onChange);
     uploader.removeEventListener('change', upMini);
     clearInterval(timer);

@@ -9,7 +9,7 @@
  * KHÔNG CẦN SỬA GÌ TRONG FILE NÀY.
  */
 
-const SERVER_VERSION = 4;
+const SERVER_VERSION = 5;
 const SHEET_TITLE = 'Quay Đơn - Quản lý khách hàng';
 const SHOP_COLS = ['Mã cửa hàng', 'Tên cửa hàng', 'Email chủ shop', 'Ngày đăng ký', 'Gói', 'Trạng thái', 'Hết hạn',
   'Tính năng riêng', 'Cấu hình riêng', 'Thông báo riêng', 'Ghi chú', 'Liên hệ', 'Lần cuối online', 'Phiên bản app',
@@ -37,7 +37,7 @@ const DEFAULT_CONFIG = {
   expiredMode: 'readonly',    // hết hạn: readonly = chỉ xem/tìm, không quay | lock = khóa hẳn
   offlineGraceDays: 7,        // mất mạng tới máy chủ quản lý tối đa N ngày vẫn dùng bình thường
   minVersion: '',             // ứng dụng cũ hơn phải cập nhật
-  latestScriptVersion: 5,     // phiên bản mã Google mới nhất (nhắc chủ shop cập nhật)
+  latestScriptVersion: 6,     // phiên bản mã Google mới nhất (nhắc chủ shop cập nhật)
   announcement: { text: '', level: 'info' },
   vendor: { name: '', phone: '', zalo: '', email: '', web: '' },
   config: {},                 // cấu hình áp dụng cho mọi shop (ghi đè cài đặt trên thiết bị)
@@ -60,7 +60,8 @@ function doPost(e) {
       adminLogin: adminLogin_, overview: overview_, shops: shops_, shopGet: shopGet_, shopUpdate: shopUpdate_,
       shopExtend: shopExtend_, shopDelete: shopDelete_, deviceRemove: deviceRemove_, configGet: configGet_,
       configSet: configSet_, logs: logs_, adminPassword: adminPassword_, shopCreate: shopCreate_, shopConnect: shopConnect_,
-      shopOwnerPassword: shopOwnerPassword_, oauthGet: oauthGet_, oauthSet: oauthSet_
+      shopOwnerPassword: shopOwnerPassword_, oauthGet: oauthGet_, oauthSet: oauthSet_,
+      shopBranches: shopBranches_, shopBranchSave: shopBranchSave_, shopBranchDelete: shopBranchDelete_
     };
     // cửa hàng do quản trị tạo: đăng nhập, quay, tra cứu…
     if (T_OPEN[req.action] || T_SECURED[req.action]) return json_(Object.assign({ ok: true }, tHandle_(req)));
@@ -342,7 +343,7 @@ function shopGet_(req) {
   }).sort(function (a, b) { return b.last - a.last; });
   s.license = effective_(s, config_());
   if (s.kind === 'hosted') {
-    try { const T = tOpen_(s.id); s.owner = cleanOwner_(T.cfg.owner); s.staff = (T.cfg.accounts || []).length; } catch (e) { s.owner = { name: '', phone: '' }; }
+    try { const T = tOpen_(s.id); s.owner = cleanOwner_(T.cfg.owner); s.staff = (T.cfg.accounts || []).length; s.branches = tMgrPublic_(T); } catch (e) { s.owner = { name: '', phone: '' }; }
   }
   return { shop: s, devices: devices };
 }
@@ -472,18 +473,25 @@ function logs_(req) {
 // - Dữ liệu đơn lưu trong Google Sheet riêng của từng cửa hàng (trong Drive nhà cung cấp).
 // =====================================================================================
 const T_COLS = ['File ID', 'Bắt đầu', 'Kết thúc', 'Mã đơn', 'Mã khác', 'Loại', 'Bàn', 'Thiết bị',
-  'Thời lượng (giây)', 'Dung lượng (MB)', 'Link video', 'Ghi chú', 'Gắn cờ', 'Lý do kết thúc', 'Người đóng'];
+  'Thời lượng (giây)', 'Dung lượng (MB)', 'Link video', 'Ghi chú', 'Gắn cờ', 'Lý do kết thúc', 'Người đóng',
+  'Chi nhánh', 'Đánh dấu'];
 const TC = { id: 0, start: 1, end: 2, code: 3, aliases: 4, type: 5, station: 6, device: 7,
-  seconds: 8, mb: 9, link: 10, note: 11, flag: 12, reason: 13, staff: 14 };
+  seconds: 8, mb: 9, link: 10, note: 11, flag: 12, reason: 13, staff: 14, branch: 15, mark: 16 };
+const T_FEATURES = { prefs: 1, flags: 1, mark: 1, branches: 1 };
+const LEGACY_FLAG = 'Khiếu nại';
 const T_TYPES = { dong: 'Đóng hàng', hoan: 'Hàng hoàn', kiem: 'Kiểm hàng' };
-const T_VERSION = 6;
+const T_VERSION = 7;
 const DRIVE_SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 const DRIVE_FOLDER = 'QuayQuanLyDon';
 
 const T_OPEN = { shopLogin: 1, connectInfo: 1, oauthDone: 1 };
 const T_SECURED = { login: 1, init: 1, chunk: 1, status: 1, finalize: 1, list: 1, get: 1, stats: 1, update: 1, remove: 1,
-  settings: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1, driveLink: 1, profile: 1 };
-const T_OWNER_ONLY = { profile: 1, remove: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1, driveLink: 1 };
+  settings: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1, driveLink: 1, profile: 1,
+  prefsGet: 1, prefsSet: 1, branches: 1, branchSave: 1, branchDelete: 1 };
+// chỉ quản lý cửa hàng (chủ)
+const T_OWNER_ONLY = { profile: 1, driveLink: 1, branches: 1, branchSave: 1, branchDelete: 1 };
+// quản lý cửa hàng + quản lý chi nhánh (trong chi nhánh của mình)
+const T_MANAGER = { remove: 1, password: 1, accounts: 1, accountSave: 1, accountDelete: 1 };
 
 function tHandle_(req) {
   if (req.action === 'shopLogin') return tShopLogin_(req);
@@ -491,14 +499,17 @@ function tHandle_(req) {
   if (req.action === 'oauthDone') return tOauthDone_(req);
   const T = tOpen_(req.shop);
   req.who = tAuth_(T, req.key);
-  if (req.who.role !== 'owner' && (T_OWNER_ONLY[req.action] ||
+  const role = req.who.role;
+  if (role !== 'owner' && (T_OWNER_ONLY[req.action] ||
     (req.action === 'settings' && (req.shopName != null || req.retentionMonths != null)))) {
     throw new Error('Chỉ quản lý cửa hàng mới làm được việc này');
   }
+  if (role === 'staff' && T_MANAGER[req.action]) throw new Error('Chỉ quản lý mới làm được việc này');
   const fn = {
     login: tLogin_, init: tInit_, chunk: tChunk_, status: tStatus_, finalize: tFinalizeDirect_, list: tList_, get: tGet_,
     stats: tStats_, update: tUpdate_, remove: tRemove_, settings: tSettings_, password: tPassword_, accounts: tAccounts_,
-    accountSave: tAccountSave_, accountDelete: tAccountDelete_, driveLink: tDriveLink_, profile: tProfile_
+    accountSave: tAccountSave_, accountDelete: tAccountDelete_, driveLink: tDriveLink_, profile: tProfile_,
+    prefsGet: tPrefsGet_, prefsSet: tPrefsSet_, branches: tBranches_, branchSave: tBranchSave_, branchDelete: tBranchDelete_
   }[req.action];
   return fn(req, T);
 }
@@ -566,8 +577,13 @@ function tAuth_(T, key) {
   const fails = Number(cache.get(fk) || 0);
   if (fails >= 30) throw new Error('Mật khẩu: nhập sai quá nhiều lần, thử lại sau 10 phút');
   if (key && T.cfg.pwHash && hash_(T.cfg.salt + ':' + key) === T.cfg.pwHash) return { role: 'owner' };
+  const mgr = key ? (T.cfg.managers || []).filter(function (a) { return !a.disabled && hash_(a.salt + ':' + key) === a.hash; })[0] : null;
+  if (mgr) return { role: 'manager', id: mgr.id, name: mgr.name, branch: mgr.branch, branchId: mgr.id };
   const acc = key ? (T.cfg.accounts || []).filter(function (a) { return !a.disabled && hash_(a.salt + ':' + key) === a.hash; })[0] : null;
-  if (acc) return { role: 'staff', id: acc.id, name: acc.name, station: acc.station };
+  if (acc) {
+    const b = tBranchOf_(T, acc.branch);
+    return { role: 'staff', id: acc.id, name: acc.name, station: acc.station, branchId: b ? b.id : '', branch: b ? b.branch : '' };
+  }
   cache.put(fk, String(fails + 1), 600);
   throw new Error('Mật khẩu không đúng hoặc đã được đổi');
 }
@@ -589,7 +605,11 @@ function tLogin_(req, T) {
   const who = req.who || { role: 'owner' };
   const info = tInfo_(T);
   info.role = who.role;
-  if (who.role === 'staff') info.account = { name: who.name, station: who.station };
+  if (who.role === 'staff') info.account = { name: who.name, station: who.station, branch: who.branch || '' };
+  if (who.role === 'manager') info.account = { name: who.name, branch: who.branch, manager: true };
+  info.branches = who.role === 'owner' ? tMgrPublic_(T).map(function (b) { return { id: b.id, branch: b.branch, name: b.name }; })
+    : who.branch ? [{ id: who.branchId, branch: who.branch }] : [];
+  tEnsureCols_(T);
   const last = T.sh.getLastRow();
   info.total = Math.max(0, last - 1);
   info.month = 0;
@@ -606,7 +626,7 @@ function tLogin_(req, T) {
 function tInfo_(T) {
   const connected = !!props_().getProperty('rt:' + T.id);
   return {
-    hosted: true, shopId: T.id, shopName: T.reg.name, ownerEmail: T.reg.email, version: T_VERSION,
+    hosted: true, shopId: T.id, shopName: T.reg.name, ownerEmail: T.reg.email, version: T_VERSION, features: T_FEATURES,
     retentionMonths: Number(T.cfg.retention || 0),
     folderUrl: T.cfg.folderId ? 'https://drive.google.com/drive/folders/' + T.cfg.folderId : '',
     sheetUrl: '',
@@ -800,7 +820,9 @@ function tFinalizeDirect_(req, T) {
 }
 function tFinalize_(T, fileId, m, size, who) {
   if (who && who.role === 'staff') { m.staff = who.name; m.station = who.station; }
+  else if (who && who.role === 'manager') { if (!m.staff) m.staff = who.name; }
   else if (!m.staff) m.staff = 'Quản lý';
+  const branch = who && who.role !== 'owner' ? String(who.branch || '') : '';
   try { tDrive_(T, 'post', 'files/' + fileId + '/permissions', { role: 'reader', type: 'anyone' }); } catch (e) { /* bỏ qua */ }
   const link = 'https://drive.google.com/file/d/' + fileId + '/view';
   withLock_(function () {
@@ -809,7 +831,7 @@ function tFinalize_(T, fileId, m, size, who) {
       fileId, new Date(m.start), new Date(m.end), String(m.code), String(m.aliases || ''),
       T_TYPES[m.type] ? m.type : 'dong', String(m.station || ''), String(m.device || ''),
       Math.round((m.end - m.start) / 1000), Math.round(size / 104857.6) / 10, link, '', false, String(m.reason || ''),
-      String(m.staff || '').slice(0, 60)
+      String(m.staff || '').slice(0, 60), branch, ''
     ]);
   });
   return { id: fileId, link: link };
@@ -826,9 +848,39 @@ function tItem_(r) {
     id: String(r[TC.id]), start: t(r[TC.start]), end: t(r[TC.end]), code: String(r[TC.code]),
     aliases: String(r[TC.aliases] || ''), type: String(r[TC.type] || 'dong'), station: String(r[TC.station] || ''),
     device: String(r[TC.device] || ''), seconds: Number(r[TC.seconds]) || 0, mb: Number(r[TC.mb]) || 0,
-    link: String(r[TC.link] || ''), note: String(r[TC.note] || ''), flag: r[TC.flag] === true || r[TC.flag] === 'TRUE',
-    reason: String(r[TC.reason] || ''), staff: String(r[TC.staff] || '')
+    link: String(r[TC.link] || ''), note: String(r[TC.note] || ''), flags: tFlags_(r[TC.flag]),
+    reason: String(r[TC.reason] || ''), staff: String(r[TC.staff] || ''), branch: String(r[TC.branch] || ''),
+    mark: String(r[TC.mark] || '')
   };
+}
+/** Cột "Gắn cờ": bản cũ là TRUE/FALSE, bản mới là danh sách nhãn "A|B" (không giới hạn) */
+function tFlags_(v) {
+  if (v === true || v === 'TRUE') return [LEGACY_FLAG];
+  if (v === false || v === 'FALSE' || v == null || v === '') return [];
+  return String(v).split('|').map(function (x) { return x.trim(); }).filter(Boolean);
+}
+function tCleanFlags_(list) {
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach(function (x) {
+    const n = String(x == null ? '' : x).replace(/[|\s]+/g, ' ').trim().slice(0, 40);
+    if (n && out.indexOf(n) < 0 && n !== 'TRUE' && n !== 'FALSE') out.push(n);
+  });
+  return out.slice(0, 50);
+}
+/** Thêm cột Chi nhánh / Đánh dấu cho bảng đơn cũ */
+function tEnsureCols_(T) {
+  try {
+    if (String(T.sh.getRange(1, TC.mark + 1).getValue()) !== T_COLS[TC.mark]) {
+      T.sh.getRange(1, 1, 1, T_COLS.length).setValues([T_COLS]).setFontWeight('bold').setBackground('#eef2ff');
+      T.sh.getRange(1, TC.flag + 1, T.sh.getMaxRows(), 1).setNumberFormat('@');
+    }
+  } catch (e) { /* bỏ qua */ }
+}
+/** Chi nhánh mà tài khoản này bị giới hạn ('' = cả cửa hàng) */
+function tScope_(who) { return who && who.role !== 'owner' && who.branch ? String(who.branch) : null; }
+function tCanTouch_(who, it) {
+  const sc = tScope_(who);
+  if (sc != null && it.branch !== sc) throw new Error('Đơn này thuộc chi nhánh khác');
 }
 function tFindRow_(T, id) {
   const last = T.sh.getLastRow();
@@ -842,7 +894,10 @@ function tMatch_(it, req) {
   if (req.station && it.station !== req.station) return false;
   if (req.staff && it.staff !== req.staff) return false;
   if (req.type && it.type !== req.type) return false;
-  if (req.flag && !it.flag) return false;
+  if (req.flag && !it.flags.length) return false;
+  if (req.flagName && it.flags.indexOf(String(req.flagName)) < 0) return false;
+  if (req.mark && (req.mark === 'any' ? !it.mark : it.mark !== req.mark)) return false;
+  if (req.branch != null && req.branch !== '' && it.branch !== (req.branch === '-' ? '' : String(req.branch))) return false;
   if (req.q) {
     const q = String(req.q).trim().toUpperCase();
     if ((it.code + ' ' + it.aliases + ' ' + it.note).toUpperCase().indexOf(q) < 0) return false;
@@ -850,6 +905,8 @@ function tMatch_(it, req) {
   return true;
 }
 function tList_(req, T) {
+  const sc = tScope_(req.who);
+  if (sc != null) req.branch = sc;
   const all = tRows_(T).map(tItem_).filter(function (it) { return it.id && tMatch_(it, req); });
   all.sort(function (a, b) { return b.start - a.start; });
   const offset = Math.max(0, Number(req.offset) || 0);
@@ -859,7 +916,9 @@ function tList_(req, T) {
 function tGet_(req, T) {
   const r = tFindRow_(T, req.id);
   if (!r) throw new Error('Không tìm thấy đơn');
-  return { item: tItem_(T.sh.getRange(r, 1, 1, T_COLS.length).getValues()[0]) };
+  const it = tItem_(T.sh.getRange(r, 1, 1, T_COLS.length).getValues()[0]);
+  tCanTouch_(req.who, it);
+  return { item: it };
 }
 function tStats_(req, T) {
   const tz = Session.getScriptTimeZone();
@@ -870,19 +929,26 @@ function tStats_(req, T) {
   const month = today.slice(0, 7);
   const byDay = {};
   for (let i = days - 1; i >= 0; i--) byDay[dayKey(now.getTime() - i * 86400000)] = 0;
-  const st = {}, ty = {}, sf = {};
-  const out = { today: 0, week: 0, month: 0, total: 0, totalMB: 0, flagged: 0, returns: 0, avgSeconds: 0 };
+  const st = {}, ty = {}, sf = {}, br = {}, fl = {};
+  const out = { today: 0, week: 0, month: 0, total: 0, totalMB: 0, flagged: 0, marked: 0, returns: 0, avgSeconds: 0 };
+  const sc = tScope_(req.who);
+  if (sc != null) req.branch = sc;
   let secSum = 0;
   const weekAgo = now.getTime() - 7 * 86400000;
   tRows_(T).forEach(function (r) {
     const it = tItem_(r);
     if (!it.id) return;
+    if (req.branch != null && req.branch !== '' && it.branch !== (req.branch === '-' ? '' : String(req.branch))) return;
     const k = dayKey(it.start);
     out.total++; out.totalMB += it.mb; secSum += it.seconds;
     if (k === today) out.today++;
     if (it.start >= weekAgo) out.week++;
     if (k.slice(0, 7) === month) out.month++;
-    if (it.flag) out.flagged++;
+    if (it.flags.length) out.flagged++;
+    if (it.mark) out.marked++;
+    it.flags.forEach(function (n) { fl[n] = (fl[n] || 0) + 1; });
+    const b = br[it.branch || '-'] || (br[it.branch || '-'] = { name: it.branch || '-', n: 0, sec: 0, today: 0 });
+    b.n++; b.sec += it.seconds; if (k === today) b.today++;
     if (it.type === 'hoan') out.returns++;
     if (k in byDay) byDay[k]++;
     const s = st[it.station || '-'] || (st[it.station || '-'] = { name: it.station || '-', n: 0, sec: 0, today: 0 });
@@ -901,6 +967,8 @@ function tStats_(req, T) {
   out.byStation = pack(st);
   out.byStaff = pack(sf);
   out.byType = ty;
+  out.byBranch = pack(br);
+  out.byFlag = fl;
   return out;
 }
 
@@ -909,8 +977,14 @@ function tUpdate_(req, T) {
   return withLock_(function () {
     const r = tFindRow_(T, req.id);
     if (!r) throw new Error('Không tìm thấy đơn');
+    const cur = tItem_(T.sh.getRange(r, 1, 1, T_COLS.length).getValues()[0]);
+    tCanTouch_(req.who, cur);
     if (req.note != null) T.sh.getRange(r, TC.note + 1).setValue(String(req.note).slice(0, 1000));
-    if (req.flag != null) T.sh.getRange(r, TC.flag + 1).setValue(!!req.flag);
+    let flags = null;
+    if (req.flags != null) flags = tCleanFlags_(req.flags);
+    else if (req.flag != null) flags = req.flag ? (cur.flags.length ? cur.flags : [LEGACY_FLAG]) : [];
+    if (flags) T.sh.getRange(r, TC.flag + 1).setNumberFormat('@').setValue(flags.join('|'));
+    if (req.mark != null) T.sh.getRange(r, TC.mark + 1).setNumberFormat('@').setValue(String(req.mark).replace(/[^\w#-]/g, '').slice(0, 20));
     if (req.type != null && T_TYPES[req.type]) T.sh.getRange(r, TC.type + 1).setValue(req.type);
     return { item: tItem_(T.sh.getRange(r, 1, 1, T_COLS.length).getValues()[0]) };
   });
@@ -919,6 +993,8 @@ function tTrash_(T, id) {
   try { tDrive_(T, 'patch', 'files/' + encodeURIComponent(id), { trashed: true }); } catch (e) { /* file đã bị xóa */ }
 }
 function tRemove_(req, T) {
+  const r0 = tFindRow_(T, req.id);
+  if (r0) tCanTouch_(req.who, tItem_(T.sh.getRange(r0, 1, 1, T_COLS.length).getValues()[0]));
   tTrash_(T, req.id);
   return withLock_(function () {
     const r = tFindRow_(T, req.id);
@@ -957,11 +1033,32 @@ function tNameFree_(name, exceptId) {
     if (r[S.id] && String(r[S.id]) !== exceptId && normName_(r[S.name]) === n) throw new Error('Đã có cửa hàng tên "' + r[S.name] + '". Hãy chọn tên khác.');
   });
 }
+/** Mật khẩu đã có người dùng? (trả về tên người dùng) */
+function tKeyUser_(T, key, except) {
+  if (except !== 'owner' && T.cfg.pwHash && hash_(T.cfg.salt + ':' + key) === T.cfg.pwHash) return 'quản lý cửa hàng';
+  let who = '';
+  (T.cfg.managers || []).forEach(function (x) { if (!who && x.id !== except && hash_(x.salt + ':' + key) === x.hash) who = 'quản lý chi nhánh ' + x.branch; });
+  (T.cfg.accounts || []).forEach(function (x) { if (!who && x.id !== except && hash_(x.salt + ':' + key) === x.hash) who = 'nhân viên ' + x.name; });
+  return who;
+}
 function tPassword_(req, T) {
   if (!req.newKey || String(req.newKey).length < 32) throw new Error('Mật khẩu mới không hợp lệ');
+  if (req.who && req.who.role === 'manager') {
+    return withLock_(function () {
+      const m = (T.cfg.managers || []).filter(function (x) { return x.id === req.who.id; })[0];
+      if (!m) throw new Error('Không tìm thấy tài khoản');
+      if (req.currentKey != null && hash_(m.salt + ':' + req.currentKey) !== m.hash) throw new Error('Mật khẩu hiện tại không đúng');
+      const u = tKeyUser_(T, req.newKey, m.id);
+      if (u) throw new Error('Mật khẩu này đang là của ' + u + '. Hãy đặt mật khẩu khác.');
+      m.salt = Utilities.getUuid(); m.hash = hash_(m.salt + ':' + req.newKey);
+      T.save();
+      return {};
+    });
+  }
   if (req.currentKey != null && hash_(T.cfg.salt + ':' + req.currentKey) !== T.cfg.pwHash) throw new Error('Mật khẩu hiện tại không đúng');
   return withLock_(function () {
-    (T.cfg.accounts || []).forEach(function (x) { if (hash_(x.salt + ':' + req.newKey) === x.hash) throw new Error('Mật khẩu này đang là của nhân viên ' + x.name); });
+    const u = tKeyUser_(T, req.newKey, 'owner');
+    if (u) throw new Error('Mật khẩu này đang là của ' + u);
     T.cfg.salt = Utilities.getUuid();
     T.cfg.pwHash = hash_(T.cfg.salt + ':' + req.newKey);
     T.save();
@@ -1022,46 +1119,189 @@ function tProfile_(req, T) {
 }
 
 // ---------------------------------------------------------------- tài khoản nhân viên
-function tAccPublic_(list) {
-  return list.map(function (a) { return { id: a.id, name: a.name, station: a.station, disabled: !!a.disabled, created: a.created || 0 }; });
+function tBranchOf_(T, id) { return id ? (T.cfg.managers || []).filter(function (m) { return m.id === id; })[0] || null : null; }
+function tAccPublic_(list, T) {
+  return list.map(function (a) {
+    const b = T ? tBranchOf_(T, a.branch) : null;
+    return { id: a.id, name: a.name, station: a.station, disabled: !!a.disabled, created: a.created || 0,
+      branchId: b ? b.id : '', branch: b ? b.branch : '' };
+  });
 }
-function tAccounts_(req, T) { return { accounts: tAccPublic_(T.cfg.accounts || []) }; }
+/** Nhân viên mà tài khoản này được quản lý */
+function tMyAccounts_(T, who) {
+  const all = T.cfg.accounts || [];
+  if (who && who.role === 'manager') return all.filter(function (a) { return a.branch === who.branchId; });
+  return all;
+}
+function tAccounts_(req, T) { return { accounts: tAccPublic_(tMyAccounts_(T, req.who), T) }; }
 function tAccountSave_(req, T) {
   return withLock_(function () {
+    T.cfg = parse_(T.cfgSh.getRange(1, 1).getValue(), {});
     const list = T.cfg.accounts || (T.cfg.accounts = []);
     const name = String(req.name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
     const station = String(req.station || '').trim().replace(/\s+/g, ' ').slice(0, 40);
     if (!name) throw new Error('Nhập tên nhân viên');
     if (!station) throw new Error('Nhập tên bàn');
+    const isMgr = req.who && req.who.role === 'manager';
     let a = req.id ? list.filter(function (x) { return x.id === req.id; })[0] : null;
     if (req.id && !a) throw new Error('Không tìm thấy tài khoản');
+    if (a && isMgr && a.branch !== req.who.branchId) throw new Error('Nhân viên này thuộc chi nhánh khác');
+    let branch = isMgr ? req.who.branchId : (req.branchId != null ? String(req.branchId) : (a ? a.branch || '' : ''));
+    if (branch && !tBranchOf_(T, branch)) branch = '';
     list.forEach(function (x) {
       if (a && x.id === a.id) return;
       if (normName_(x.name) === normName_(name)) throw new Error('Đã có nhân viên tên "' + x.name + '"');
-      if (normName_(x.station) === normName_(station)) throw new Error('"' + x.station + '" đã giao cho ' + x.name + '. Mỗi tài khoản một bàn riêng.');
+      if ((x.branch || '') === branch && normName_(x.station) === normName_(station)) throw new Error('"' + x.station + '" đã giao cho ' + x.name + '. Mỗi tài khoản một bàn riêng.');
     });
     if (req.newKey) {
       if (String(req.newKey).length < 32) throw new Error('Mật khẩu không hợp lệ');
-      if (hash_(T.cfg.salt + ':' + req.newKey) === T.cfg.pwHash) throw new Error('Mật khẩu nhân viên phải khác mật khẩu quản lý');
-      list.forEach(function (x) {
-        if ((!a || x.id !== a.id) && hash_(x.salt + ':' + req.newKey) === x.hash) throw new Error('Mật khẩu này đã dùng cho ' + x.name + '. Hãy đặt mật khẩu khác.');
-      });
+      const u = tKeyUser_(T, req.newKey, a ? a.id : '');
+      if (u) throw new Error('Mật khẩu này đang là của ' + u + '. Hãy đặt mật khẩu khác.');
     } else if (!a) throw new Error('Đặt mật khẩu cho nhân viên');
     if (!a) { a = { id: Utilities.getUuid(), created: Date.now() }; list.push(a); }
-    a.name = name; a.station = station;
+    a.name = name; a.station = station; a.branch = branch;
     if (req.disabled != null) a.disabled = !!req.disabled;
     if (req.newKey) { a.salt = Utilities.getUuid(); a.hash = hash_(a.salt + ':' + req.newKey); }
-    if (list.length > 100) throw new Error('Tối đa 100 tài khoản');
+    if (list.length > 300) throw new Error('Tối đa 300 tài khoản');
     T.save();
-    return { accounts: tAccPublic_(list) };
+    return { accounts: tAccPublic_(tMyAccounts_(T, req.who), T) };
   });
 }
 function tAccountDelete_(req, T) {
   return withLock_(function () {
-    T.cfg.accounts = (T.cfg.accounts || []).filter(function (x) { return x.id !== req.id; });
+    T.cfg = parse_(T.cfgSh.getRange(1, 1).getValue(), {});
+    const isMgr = req.who && req.who.role === 'manager';
+    T.cfg.accounts = (T.cfg.accounts || []).filter(function (x) { return x.id !== req.id || (isMgr && x.branch !== req.who.branchId); });
     T.save();
-    return { accounts: tAccPublic_(T.cfg.accounts) };
+    return { accounts: tAccPublic_(tMyAccounts_(T, req.who), T) };
   });
+}
+
+// ---------------------------------------------------------------- chi nhánh: mỗi chi nhánh một tài khoản quản lý
+function tMgrPublic_(T) {
+  const accs = T.cfg.accounts || [];
+  return (T.cfg.managers || []).map(function (m) {
+    return { id: m.id, branch: m.branch, name: m.name, phone: m.phone || '', disabled: !!m.disabled, created: m.created || 0,
+      staff: accs.filter(function (a) { return a.branch === m.id; }).length };
+  });
+}
+function tBranches_(req, T) { return { branches: tMgrPublic_(T) }; }
+function tBranchSave_(req, T) {
+  return withLock_(function () {
+    T.cfg = parse_(T.cfgSh.getRange(1, 1).getValue(), {});
+    const list = T.cfg.managers || (T.cfg.managers = []);
+    const branch = String(req.branch || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    const name = String(req.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    const phone = String(req.phone || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+    if (!branch) throw new Error('Nhập tên chi nhánh');
+    if (!name) throw new Error('Nhập tên người quản lý chi nhánh');
+    if (phone && !/^[0-9+().\s-]{6,30}$/.test(phone)) throw new Error('Số điện thoại không hợp lệ');
+    let m = req.id ? list.filter(function (x) { return x.id === req.id; })[0] : null;
+    if (req.id && !m) throw new Error('Không tìm thấy chi nhánh');
+    list.forEach(function (x) {
+      if (m && x.id === m.id) return;
+      if (normName_(x.branch) === normName_(branch)) throw new Error('Đã có chi nhánh "' + x.branch + '"');
+    });
+    if (req.newKey) {
+      if (String(req.newKey).length < 32) throw new Error('Mật khẩu không hợp lệ');
+      const u = tKeyUser_(T, req.newKey, m ? m.id : '');
+      if (u) throw new Error('Mật khẩu này đang là của ' + u + '. Hãy đặt mật khẩu khác.');
+    } else if (!m) throw new Error('Đặt mật khẩu cho quản lý chi nhánh');
+    if (!m) { m = { id: Utilities.getUuid(), created: Date.now() }; list.push(m); }
+    const old = m.branch;
+    m.branch = branch; m.name = name; m.phone = phone;
+    if (req.disabled != null) m.disabled = !!req.disabled;
+    if (req.newKey) { m.salt = Utilities.getUuid(); m.hash = hash_(m.salt + ':' + req.newKey); }
+    if (list.length > 50) throw new Error('Tối đa 50 chi nhánh');
+    T.save();
+    // đổi tên chi nhánh: đổi luôn trên các đơn cũ
+    if (old && old !== branch && T.sh.getLastRow() >= 2) {
+      try {
+        T.sh.getRange(2, TC.branch + 1, T.sh.getLastRow() - 1, 1).createTextFinder(old).matchEntireCell(true).replaceAllWith(branch);
+      } catch (e) { /* bỏ qua */ }
+    }
+    return { branches: tMgrPublic_(T) };
+  });
+}
+function tBranchDelete_(req, T) {
+  return withLock_(function () {
+    T.cfg = parse_(T.cfgSh.getRange(1, 1).getValue(), {});
+    T.cfg.managers = (T.cfg.managers || []).filter(function (x) { return x.id !== req.id; });
+    // nhân viên của chi nhánh đã xóa: chuyển về cửa hàng chính
+    (T.cfg.accounts || []).forEach(function (a) { if (a.branch === req.id) a.branch = ''; });
+    T.save();
+    return { branches: tMgrPublic_(T) };
+  });
+}
+// quản trị (nhà cung cấp) quản lý chi nhánh của một cửa hàng
+function shopBranches_(req) { return tBranches_(req, tOpen_(req.shopId)); }
+function shopBranchSave_(req) {
+  const T = tOpen_(req.shopId);
+  const r = tBranchSave_(req, T);
+  log_(req.id ? 'Sửa chi nhánh' : 'Thêm chi nhánh', T.reg.name, String(req.branch || ''));
+  return r;
+}
+function shopBranchDelete_(req) {
+  const T = tOpen_(req.shopId);
+  log_('Xóa chi nhánh', T.reg.name, '');
+  return tBranchDelete_(req, T);
+}
+
+// ---------------------------------------------------------------- cấu hình theo tài khoản (đồng bộ mọi thiết bị)
+function tPrefKey_(who) {
+  if (!who || who.role === 'owner') return 'owner';
+  return (who.role === 'manager' ? 'm:' : 's:') + who.id;
+}
+function tPrefSheet_(T) {
+  let sh = T.ss.getSheetByName('_prefs');
+  if (!sh) {
+    sh = T.ss.insertSheet('_prefs');
+    sh.getRange('A:B').setNumberFormat('@');
+    try { sh.hideSheet(); } catch (e) { /* bỏ qua */ }
+  }
+  return sh;
+}
+function tPrefRow_(sh, key) {
+  const last = sh.getLastRow();
+  if (last < 1) return 0;
+  const c = sh.getRange(1, 1, last, 1).createTextFinder(key).matchEntireCell(true).findNext();
+  return c ? c.getRow() : 0;
+}
+function tPrefsGet_(req, T) {
+  const sh = tPrefSheet_(T);
+  const key = tPrefKey_(req.who);
+  const r = tPrefRow_(sh, key);
+  const v = r ? sh.getRange(r, 1, 1, 3).getValues()[0] : null;
+  return { prefs: v ? parse_(String(v[1]), {}) : null, t: v ? Number(v[2]) || 0 : 0,
+    shared: T.cfg.shared || {}, sharedT: Number(T.cfg.sharedT || 0) };
+}
+function tPrefsSet_(req, T) {
+  const out = {};
+  withLock_(function () {
+    if (req.prefs && typeof req.prefs === 'object') {
+      const json = JSON.stringify(req.prefs);
+      if (json.length > 45000) throw new Error('Cấu hình quá lớn');
+      const sh = tPrefSheet_(T);
+      const key = tPrefKey_(req.who);
+      const t = Number(req.t) || Date.now();
+      const r = tPrefRow_(sh, key) || sh.getLastRow() + 1;
+      sh.getRange(r, 1, 1, 3).setValues([[key, json, t]]);
+      out.t = t;
+    }
+    if (req.shared && typeof req.shared === 'object' && req.who && req.who.role !== 'staff') {
+      T.cfg = parse_(T.cfgSh.getRange(1, 1).getValue(), {});
+      const sh0 = T.cfg.shared || {};
+      Object.keys(req.shared).forEach(function (k) {
+        if (/^[a-zA-Z]{1,30}$/.test(k)) sh0[k] = req.shared[k];
+      });
+      if (JSON.stringify(sh0).length > 30000) throw new Error('Cấu hình chung quá lớn');
+      T.cfg.shared = sh0;
+      T.cfg.sharedT = Date.now();
+      T.save();
+      out.sharedT = T.cfg.sharedT;
+    }
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------- quản trị: tạo / sửa cửa hàng
@@ -1096,7 +1336,8 @@ function shopConnect_(req) {
 function shopOwnerPassword_(req) {
   const T = tOpen_(req.shopId);
   if (!req.ownerKey || String(req.ownerKey).length < 32) throw new Error('Mật khẩu không hợp lệ');
-  (T.cfg.accounts || []).forEach(function (x) { if (hash_(x.salt + ':' + req.ownerKey) === x.hash) throw new Error('Mật khẩu này đang là của nhân viên ' + x.name); });
+  const u = tKeyUser_(T, req.ownerKey, 'owner');
+  if (u) throw new Error('Mật khẩu này đang là của ' + u);
   T.cfg.salt = Utilities.getUuid();
   T.cfg.pwHash = hash_(T.cfg.salt + ':' + req.ownerKey);
   T.save();
@@ -1135,7 +1376,7 @@ function dailyCleanup() {
         let removed = 0;
         for (let i = data.length - 1; i >= 0 && removed < 300; i--) {
           const it = tItem_(data[i]);
-          if (it.start && it.start < cutoff.getTime() && !it.flag) { tTrash_(T, it.id); T.sh.deleteRow(i + 2); removed++; }
+          if (it.start && it.start < cutoff.getTime() && !it.flags.length && !it.mark) { tTrash_(T, it.id); T.sh.deleteRow(i + 2); removed++; }
         }
       });
     } catch (e) { log_('Lỗi dọn video', r[S.name], String(e.message || e)); }

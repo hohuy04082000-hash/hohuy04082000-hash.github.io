@@ -18,7 +18,7 @@ let defaultUrl = '';
 let FEATURES = {};
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
-const NEED_SRV = 4; // phiên bản mã máy chủ mà bản ứng dụng này cần
+const NEED_SRV = 5; // phiên bản mã máy chủ mà bản ứng dụng này cần
 
 async function api(action, body = {}, opt = {}) {
   const a = adm.get();
@@ -220,7 +220,7 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng tính năng đổi thông tin quản lý và sửa lỗi đổi tên cửa hàng.
+      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng chi nhánh, cấu hình theo tài khoản, gắn nhiều cờ và đánh dấu đơn.
         Bấm <b>Sao chép mã máy chủ</b> → mở dự án máy chủ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → xóa hết mã cũ, dán mã mới, bấm Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai</b>. Link máy chủ giữ nguyên.
         <div class="mt-s"><button class="btn sm" id="copySrvTop">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></div>` : ''}<div id="page"></div></main>
     </div>
@@ -397,6 +397,14 @@ async function openShop(id, onChange) {
           <div class="list-item"><div class="ico-box">${icon('drive')}</div><div class="grow"><b>Google Drive</b><div class="small muted">${s.connected ? 'Đã kết nối: ' + esc(s.drive) : 'Chưa kết nối. Gửi link kết nối cho chủ email ' + esc(s.email || '(chưa có email)')}</div></div><button class="btn sm" id="connLink">${icon('link', 's')}Link kết nối</button></div>
           <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Mật khẩu quản lý</b><div class="small muted">Đặt lại khi khách quên mật khẩu</div></div><button class="btn sm" id="ownerPw">Đặt lại</button></div>
         </div>`) : ''}
+        ${s.kind === 'hosted' ? card(`Chi nhánh (${(s.branches || []).length})`, `
+          <p class="small muted">Mỗi chi nhánh một tài khoản quản lý. Quản lý chi nhánh đăng nhập bằng tên cửa hàng <b>${esc(s.name)}</b> + mật khẩu chi nhánh, chỉ thấy nhân viên và đơn của chi nhánh mình.</p>
+          ${s.branches ? `<div class="list">${s.branches.map((x, i) => `
+            <div class="list-item"><div class="ico-box">${icon('branch')}</div>
+              <div class="grow" style="min-width:0"><b>${esc(x.branch)}</b>${x.disabled ? ' <span class="pill bad">Đã khóa</span>' : ''}<div class="xs faint">${esc(x.name)}${x.phone ? ' · ' + esc(x.phone) : ''} · ${fmtNum(x.staff || 0)} nhân viên</div></div>
+              <button class="btn sm" data-br="${i}">${icon('edit', 's')}Sửa</button></div>`).join('') || '<p class="small muted">Chưa có chi nhánh.</p>'}</div>
+            <button class="btn mt" id="addBr">${icon('plus')}Thêm chi nhánh</button>`
+            : `<p class="small muted">Máy chủ cần cập nhật lên bản ${NEED_SRV} để dùng chi nhánh.</p>`}`) : ''}
         ${card('Thông báo riêng cho cửa hàng', `<div class="field"><textarea class="input" id="message" maxlength="500" placeholder="Hiện trên đầu ứng dụng của cửa hàng này. Ví dụ: Bản quyền hết hạn ngày 30/12, vui lòng gia hạn.">${esc(s.message)}</textarea></div>
           <div class="row mt-s"><button class="btn" id="saveMsg">${icon('check')}Gửi thông báo</button>${s.message ? `<button class="btn ghost" id="clearMsg">Xóa thông báo</button>` : ''}</div>`)}
         ${card(`Thiết bị (${devs.length})`, devs.length ? `<div class="list">${devs.map(x => `
@@ -454,6 +462,38 @@ async function openShop(id, onChange) {
       if (pw.length < 6) return toast('Mật khẩu tối thiểu 6 ký tự', 'bad');
       try { await api('shopOwnerPassword', {shopId: id, ownerKey: await passKey(pw)}); toast('Đã đặt lại mật khẩu quản lý'); } catch (ex) { toast(ex.message, 'bad'); }
     });
+    const editBr = x => {
+      const bd = dialog({
+        title: x ? `Sửa chi nhánh · ${esc(x.branch)}` : `Thêm chi nhánh · ${esc(s.name)}`,
+        body: `<div class="form">
+          <div class="field"><label>Tên chi nhánh</label><input class="input" id="bName" maxlength="60" value="${esc(x?.branch || '')}" placeholder="vd. Quận 1"></div>
+          <div class="grid grid-2">
+            <div class="field"><label>Người quản lý chi nhánh</label><input class="input" id="bMgr" maxlength="60" value="${esc(x?.name || '')}"></div>
+            <div class="field"><label>Số điện thoại</label><input class="input" id="bPhone" type="tel" maxlength="30" value="${esc(x?.phone || '')}"></div></div>
+          <div class="field"><label>${x ? 'Mật khẩu mới (để trống nếu giữ nguyên)' : 'Mật khẩu quản lý chi nhánh'}</label><input class="input" id="bPw" autocomplete="off" placeholder="Tối thiểu 6 ký tự"></div>
+          ${x ? `<label class="switch"><div><div style="font-weight:600">Khóa tài khoản chi nhánh</div></div><input type="checkbox" id="bOff" ${x.disabled ? 'checked' : ''}></label>` : ''}</div>`,
+        actions: [
+          ...(x ? [{label: 'Xóa', kind: 'ghost danger', onClick: async () => {
+            if (!await confirmBox(`Xóa chi nhánh <b>${esc(x.branch)}</b>? Nhân viên của chi nhánh chuyển về cửa hàng chính. Đơn cũ giữ nguyên.`, {danger: true, ok: 'Xóa'})) return false;
+            try { await api('shopBranchDelete', {shopId: id, id: x.id}); data = await api('shopGet', {shopId: id}); draw(); toast('Đã xóa chi nhánh'); } catch (ex) { toast(ex.message, 'bad'); return false; }
+          }}] : []),
+          {label: 'Hủy'},
+          {label: x ? 'Lưu' : 'Thêm', kind: 'pri', onClick: async () => {
+            const q = k => $(k, bd.body);
+            const pw = q('#bPw').value;
+            if (!q('#bName').value.trim()) { toast('Nhập tên chi nhánh', 'bad'); return false; }
+            if (!q('#bMgr').value.trim()) { toast('Nhập tên người quản lý', 'bad'); return false; }
+            if ((!x || pw) && pw.length < 6) { toast('Mật khẩu tối thiểu 6 ký tự', 'bad'); return false; }
+            try {
+              await api('shopBranchSave', {shopId: id, id: x?.id || '', branch: q('#bName').value.trim(), name: q('#bMgr').value.trim(), phone: q('#bPhone').value.trim(),
+                ...(pw ? {newKey: await passKey(pw)} : {}), ...(x ? {disabled: q('#bOff').checked} : {})});
+              data = await api('shopGet', {shopId: id}); draw(); toast(x ? 'Đã lưu chi nhánh' : 'Đã thêm chi nhánh');
+            } catch (ex) { toast(ex.message, 'bad', 6000); return false; }
+          }}],
+      });
+    };
+    $$('[data-br]', b).forEach(x => x.onclick = () => editBr(s.branches[+x.dataset.br]));
+    $('#addBr', b)?.addEventListener('click', () => editBr(null));
     $('#saveMsg', b).onclick = e => upd(e.currentTarget, {message: $('#message', b).value.trim()}, 'Đã gửi thông báo');
     $('#clearMsg', b)?.addEventListener('click', e => upd(e.currentTarget, {message: ''}, 'Đã xóa thông báo'));
     $$('[data-rmdev]', b).forEach(x => x.onclick = async e => {
