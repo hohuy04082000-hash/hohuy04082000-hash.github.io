@@ -494,7 +494,9 @@ export async function readBranchForm(b, x) {
 function editBranch(x, onSaved) {
   const d = dialog({
     title: x ? `Sửa chi nhánh · ${esc(x.branch)}` : 'Thêm chi nhánh',
-    body: branchForm(x),
+    body: branchForm(x) + (x && hasFeature('branchAdopt') ? `<div class="alert info mt">${icon('info')}<div class="grow small">
+      <b>Chuyển dữ liệu cửa hàng chính vào chi nhánh này</b><div class="muted">Nhân viên và đơn cũ chưa thuộc chi nhánh nào sẽ thuộc ${esc(x.branch)}.</div>
+      <button type="button" class="btn sm mt-s" id="adoptBr">${icon('branch', 's')}Chuyển dữ liệu vào đây</button></div></div>` : ''),
     actions: [
       ...(x ? [{label: 'Xóa', kind: 'ghost danger', onClick: async () => {
         if (!await confirmBox(`Xóa chi nhánh <b>${esc(x.branch)}</b>? Tài khoản quản lý chi nhánh bị xóa, nhân viên của chi nhánh chuyển về cửa hàng chính. Đơn cũ vẫn giữ tên chi nhánh.`, {danger: true, ok: 'Xóa'})) return false;
@@ -510,6 +512,17 @@ function editBranch(x, onSaved) {
         } catch (ex) { toast(ex.message, 'bad', 6000); return false; }
       }}],
   });
+  const ad = $('#adoptBr', d.body);
+  if (ad) ad.onclick = async () => {
+    if (!await confirmBox(`Chuyển <b>tất cả nhân viên</b> và <b>tất cả đơn cũ</b> đang thuộc <b>cửa hàng chính</b> vào chi nhánh <b>${esc(x.branch)}</b>?<br><br>Video trên Drive giữ nguyên. Quản lý chi nhánh ${esc(x.branch)} sẽ thấy và quản lý các nhân viên, đơn này. Đơn đã thuộc chi nhánh khác không bị đổi.`, {ok: 'Chuyển dữ liệu'})) return;
+    setBusy(ad, true);
+    try {
+      const r = await call('branchAdopt', {id: x.id});
+      onSaved(r.branches);
+      toast(`Đã chuyển ${r.staff} nhân viên và ${r.orders} đơn vào ${x.branch}`, 'ok', 6000);
+      d.close?.();
+    } catch (ex) { toast(ex.message, 'bad', 6000); } finally { setBusy(ad, false); }
+  };
 }
 
 // ---------------------------------------------------------------- nhãn cờ (không giới hạn)
