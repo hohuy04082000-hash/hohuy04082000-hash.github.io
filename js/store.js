@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '4.5.0',
+  version: '4.6.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -135,6 +135,8 @@ export const isOwner = () => role() === 'owner';
 /** Quản lý (cửa hàng hoặc chi nhánh): xem tổng quan, quản lý nhân viên, xóa đơn, gắn cờ */
 export const canManage = () => !isStaff();
 export const hasFeature = f => !!session.get()?.features?.[f];
+/** Tài khoản quản lý cửa hàng có chi nhánh = quản lý tất cả chi nhánh, không quay đơn (quay bằng tài khoản chi nhánh / nhân viên) */
+export const canRecord = () => !(isOwner() && (session.get()?.branches || []).length > 0);
 
 // camera nào chạy trên thiết bị này: danh sách camera đồng bộ theo tài khoản, còn việc bật camera trên máy nào là của từng máy
 // Mỗi camera hiện bằng tên người đóng (không còn khái niệm "bàn"); tên nội bộ chỉ để phân biệt camera.

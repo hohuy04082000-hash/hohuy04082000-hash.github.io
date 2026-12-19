@@ -2,7 +2,7 @@
 import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, passKey} from '../api.js';
-import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, stationOn, setStationOn, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
+import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, canRecord, stationOn, setStationOn, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
 import {license, serverUrlOf} from '../license.js';
 import {rig} from '../rig.js';
@@ -35,7 +35,8 @@ export function render(page) {
   const allow = isStaff() ? ['taikhoan', 'ban', 'ghihinh', 'quetma', 'amthanh', 'chiase', 'gioithieu']
     : isManager() ? ['taikhoan', 'nhanvien', 'ban', 'ghihinh', 'quetma', 'nhan', 'amthanh', 'chiase', 'gioithieu']
       : ['cuahang', 'chinhanh', 'nhanvien', 'ban', 'ghihinh', 'quetma', 'nhan', 'amthanh', 'chiase', 'gioithieu'];
-  const tabs = TABS.filter(t => allow.includes(t[0]) && (t[0] !== 'chinhanh' || hasFeature('branches')) && (t[0] !== 'nhan' || multiFlags()));
+  const tabs = TABS.filter(t => allow.includes(t[0]) && (t[0] !== 'chinhanh' || hasFeature('branches')) && (t[0] !== 'nhan' || multiFlags())
+    && (canRecord() || !['ban', 'ghihinh'].includes(t[0])));
   let tab = tabs.find(t => t[0] === params.get('tab'))?.[0] || (isStaff() ? 'ban' : tabs[0][0]);
   page.innerHTML = `<div class="settings">
     <nav class="settings-nav">${tabs.map(([k, ic, t]) => `<button data-t="${k}">${icon(ic)}${t}</button>`).join('')}</nav>
@@ -449,10 +450,17 @@ function chinhanh(el) {
   const s = session.get();
   el.innerHTML = card('Chi nhánh', `
     <p class="small muted">Mỗi chi nhánh có <b>một tài khoản quản lý riêng</b>. Quản lý chi nhánh đăng nhập bằng tài khoản <b>${esc(s.shopName)}</b> và mật khẩu của chi nhánh, chỉ thấy và quản lý <b>nhân viên, camera, đơn hàng của chi nhánh mình</b>. Bạn (quản lý cửa hàng) thấy tất cả và lọc được theo chi nhánh.</p>
+    <p class="small muted">Khi đã có chi nhánh, tài khoản quản lý cửa hàng <b>chỉ quản lý, không quay đơn</b>. Việc quay đơn làm bằng tài khoản quản lý chi nhánh hoặc tài khoản nhân viên.</p>
     <div id="brList"><div class="skel" style="height:44px"></div></div>
     <button class="btn pri mt" id="addBr">${icon('plus')}Thêm chi nhánh</button>`);
   const renderList = list => {
+    const could = canRecord();
     session.patch({branches: list.map(x => ({id: x.id, branch: x.branch, name: x.name}))});
+    if (could !== canRecord()) {
+      rig.reload();
+      document.querySelectorAll('[data-r="quay"]').forEach(a => { a.hidden = !canRecord(); });
+      if (!canRecord()) toast('Cửa hàng đã có chi nhánh: tài khoản quản lý cửa hàng chỉ quản lý, không quay đơn. Quay bằng tài khoản chi nhánh hoặc nhân viên.', 'info', 7000);
+    }
     const box = $('#brList', el);
     if (!box) return;
     box.innerHTML = list.length ? `<div class="list">${list.map((x, i) => `

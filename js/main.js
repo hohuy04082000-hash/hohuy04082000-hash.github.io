@@ -1,7 +1,7 @@
 // Khung ứng dụng: đăng nhập, menu, chuyển trang, cập nhật phiên bản
 import {$, $$, esc, initials, isMobile} from './util.js';
 import {icon, toast} from './ui.js';
-import {APP, session, settings, isStaff, isManager, isOwner, accounts} from './store.js';
+import {APP, session, settings, isStaff, isManager, isOwner, accounts, canRecord} from './store.js';
 import * as sync from './sync.js';
 import {call} from './api.js';
 import {uploader} from './uploader.js';
@@ -172,11 +172,12 @@ window.addEventListener('offline', renderStatus);
 async function route() {
   if (!session.get()?.key) return;
   let key = (location.hash.match(/^#\/([\w-]+)/) || [])[1];
-  if (!ROUTES[key] || (key === 'tong-quan' && isStaff())) { location.replace('#/quay'); return; }
+  if (!ROUTES[key] || (key === 'tong-quan' && isStaff()) || (key === 'quay' && !canRecord())) { location.replace(homeRoute()); return; }
   if (!$('#page')) shell();
   const r = ROUTES[key];
   if (cleanup) { try { cleanup(); } catch { /* bỏ qua */ } cleanup = null; }
   $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === key));
+  $$('[data-r="quay"]').forEach(a => { a.hidden = !canRecord(); });
   $('#pageTitle').textContent = r.title;
   document.title = `${r.title} · ${APP.name}`;
   $('#topRight').innerHTML = '';
@@ -188,6 +189,8 @@ async function route() {
   cleanup = await r.mod.render(page, {topRight: $('#topRight'), go: k => location.hash = '#/' + k}) || null;
 }
 window.addEventListener('hashchange', route);
+/** Trang đầu: quay đơn; quản lý cửa hàng có chi nhánh thì vào Tổng quan */
+const homeRoute = () => canRecord() ? '#/quay' : '#/tong-quan';
 
 // ---------------------------------------------------------------- đăng nhập / đăng xuất
 export function onLoggedIn() {
@@ -197,7 +200,7 @@ export function onLoggedIn() {
   refreshShop().then(() => { license.check(); pullPrefs(); });
   // kiểm tra lại tài khoản định kỳ: quản lý đổi tên / khóa tài khoản thì áp dụng ngay
   if (!refreshTimer) refreshTimer = setInterval(() => { if (session.get()?.key && navigator.onLine && !document.hidden) refreshShop(); }, 5 * 60e3);
-  if (!location.hash || location.hash === '#/') location.hash = '#/quay'; // hashchange -> route()
+  if (!location.hash || location.hash === '#/') location.hash = homeRoute(); // hashchange -> route()
   else route();
 }
 
@@ -245,13 +248,13 @@ export async function logout(msg) {
 
 async function refreshShop() {
   try {
-    const before = JSON.stringify([session.get()?.role, session.get()?.account]);
+    const before = JSON.stringify([session.get()?.role, session.get()?.account, canRecord()]);
     const d = await call('login', {}, {timeout: 30000});
     session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
       shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null,
       hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || []});
     renderLicense();
-    if (JSON.stringify([session.get().role, session.get().account]) !== before) {
+    if (JSON.stringify([session.get().role, session.get().account, canRecord()]) !== before) {
       // quản lý vừa đổi tên của tài khoản này
       rig.reload();
       root.innerHTML = '';

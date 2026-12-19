@@ -1,6 +1,6 @@
 // Quản lý các camera quay đang chạy trên thiết bị này (giữ chạy khi chuyển trang)
 import {Station} from './station.js';
-import {stations as loadStations, settings, stationOn} from './store.js';
+import {stations as loadStations, settings, stationOn, canRecord} from './store.js';
 import {initScanner} from './scanner.js';
 import {makeTicker} from './util.js';
 import {play} from './sound.js';
@@ -22,7 +22,7 @@ class Rig extends EventTarget {
   emit() { this.dispatchEvent(new Event('change')); }
 
   reload() {
-    const cfgs = loadStations().filter(stationOn)
+    const cfgs = (canRecord() ? loadStations() : []).filter(stationOn)
       .filter(c => license.feature('ipCamera') || c.source?.kind !== 'ip')
       .slice(0, Math.max(1, +license.feature('maxStations') || 1));
     const keep = [];
@@ -50,6 +50,7 @@ class Rig extends EventTarget {
   get recordingCount() { return this.list.filter(s => s.state === 'recording').length; }
 
   allowed() {
+    if (!canRecord()) { toast('Tài khoản quản lý cửa hàng không quay đơn. Hãy quay bằng tài khoản chi nhánh hoặc nhân viên.', 'warn', 5000); return false; }
     if (license.canRecord) return true;
     toast(license.state === 'expired' ? 'Đã hết hạn sử dụng — không quay được đơn mới. Liên hệ nhà cung cấp để gia hạn.' : 'Chưa được phép quay trên thiết bị này.', 'bad', 5000);
     return false;
@@ -123,7 +124,7 @@ class Rig extends EventTarget {
     }, true);
   }
   async onKeyboardCode(code) {
-    if (!location.hash.startsWith('#/quay')) {
+    if (!location.hash.startsWith('#/quay') || !canRecord()) {
       this.dispatchEvent(new CustomEvent('search-code', {detail: code}));
       return;
     }
