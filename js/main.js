@@ -1,7 +1,7 @@
 // Khung ứng dụng: đăng nhập, menu, chuyển trang, cập nhật phiên bản
 import {$, $$, esc, initials, isMobile} from './util.js';
 import {icon, toast} from './ui.js';
-import {APP, session, settings, isStaff, isManager, accounts} from './store.js';
+import {APP, session, settings, isStaff, isManager, isOwner, accounts} from './store.js';
 import * as sync from './sync.js';
 import {call} from './api.js';
 import {uploader} from './uploader.js';
@@ -88,7 +88,7 @@ function renderLicense() {
       pending: ['clock', 'Đang chờ kích hoạt', `Cửa hàng của bạn đã được ghi nhận và đang chờ nhà cung cấp kích hoạt. Mã cửa hàng: <b class="mono">${esc((s.shopId || '').slice(0, 8).toUpperCase())}</b>`],
       device: ['phone', 'Đã đủ số thiết bị của gói', `Gói hiện tại cho phép tối đa ${esc(l?.features?.maxDevices)} thiết bị. Hãy liên hệ nhà cung cấp để nâng gói hoặc gỡ thiết bị cũ.`],
       update: ['refresh', 'Cần cập nhật ứng dụng', 'Đã có phiên bản mới bắt buộc. Bấm Cập nhật để tiếp tục sử dụng.'],
-      script: ['drive', 'Cửa hàng cần chuyển lên máy chủ mới', 'Cửa hàng đang dùng mã Google cũ. Liên hệ nhà cung cấp để được chuyển lên máy chủ trung tâm (giữ nguyên đơn hàng và video).'],
+      script: ['drive', 'Cần cập nhật mã Google của cửa hàng', 'Mã Google của cửa hàng quá cũ. Liên hệ nhà cung cấp để được hỗ trợ cập nhật (giữ nguyên đơn hàng và video).'],
       expired: ['alert', 'Đã hết hạn sử dụng', 'Liên hệ nhà cung cấp để gia hạn. Video đã lưu vẫn còn nguyên trong Google Drive của bạn.'],
       offline: ['wifi-off', 'Không kiểm tra được bản quyền', `Thiết bị chưa kết nối được máy chủ bản quyền quá ${days} ngày. Hãy kiểm tra mạng rồi bấm Kiểm tra lại.`],
     }[st] || ['alert', 'Không dùng được', ''];
@@ -120,7 +120,7 @@ function renderLicense() {
   if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.`]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
   if (s?.hosted && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
-  if (s && !s.hosted && s.shopId) msgs.push(['info', isStaff() ? 'Cửa hàng đang dùng mã Google cũ. Báo quản lý chuyển cửa hàng lên máy chủ trung tâm để luôn có bản mới nhất.' : 'Cửa hàng đang dùng mã Google tự cài. <a href="#/cai-dat?tab=cuahang">Chuyển lên máy chủ trung tâm</a> để luôn dùng bản mới nhất, không phải tự cập nhật mã.']);
+  if (s && !s.hosted && s.shopId && l?.latestScriptVersion > (s.scriptVersion || 0)) msgs.push(['info', isOwner() ? `Có bản cập nhật mã Google của cửa hàng (bản ${l.latestScriptVersion}). <a href="#/cai-dat?tab=cuahang">Cập nhật ngay</a>, chỉ cần đăng nhập Google.` : 'Có bản cập nhật mã Google của cửa hàng. Báo quản lý cửa hàng vào Cài đặt → Cửa hàng bấm Cập nhật.']);
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
 }
 const licSigOf = () => JSON.stringify([license.state, license.lic?.features, license.lic?.config]);

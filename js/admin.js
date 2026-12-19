@@ -18,7 +18,7 @@ let defaultUrl = '';
 let FEATURES = {};
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
-const NEED_SRV = 6; // phiên bản mã máy chủ mà bản ứng dụng này cần
+const NEED_SRV = 7; // phiên bản mã máy chủ mà bản ứng dụng này cần
 // Mã máy chủ KHÔNG để công khai trên web: web chỉ có bản mã hóa (Server.gs.enc), máy chủ đã cài đưa khóa giải mã cho quản trị.
 // Lần đầu (máy chủ chưa có khóa): lấy mã trong kho GitHub riêng tư, chỉ tài khoản GitHub của nhà cung cấp mở được.
 const GH_CODE = 'https://github.com/hohuy04082000-hash/video-dong-hang/blob/claude/festive-faraday-k41b22/vendor-server/Server.gs';
@@ -242,7 +242,7 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng chi nhánh, cấu hình theo tài khoản, gắn nhiều cờ, đánh dấu đơn và chuyển cửa hàng tự cài lên máy chủ.
+      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng chi nhánh, cấu hình theo tài khoản, gắn nhiều cờ, đánh dấu đơn và cho cửa hàng tự lưu trữ <b>cập nhật mã Google bằng 1 nút</b>.
         Bấm <b>Sao chép mã máy chủ</b> → mở dự án máy chủ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → xóa hết mã cũ, dán mã mới, bấm Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai</b>. Link máy chủ giữ nguyên.
         <div class="mt-s"><button class="btn sm" id="copySrvTop">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></div>` : ''}<div id="page"></div></main>
     </div>
@@ -677,8 +677,8 @@ async function pConfig(page, top) {
       ${card('Cập nhật phiên bản', `<div class="form">
         <div class="field"><label>Phiên bản ứng dụng tối thiểu</label><input class="input" id="minVersion" value="${esc(c.minVersion)}" placeholder="Ví dụ: ${esc(APP.version)}">
           <div class="hint">Thiết bị dùng bản cũ hơn sẽ bị yêu cầu cập nhật mới dùng tiếp. Bản hiện tại: <b>${esc(APP.version)}</b>. Để trống nếu không bắt buộc.</div></div>
-        <div class="field"><label>Phiên bản mã Google mới nhất</label><input class="input" type="number" min="1" id="latestScriptVersion" value="${c.latestScriptVersion}">
-          <div class="hint">Cửa hàng có mã cũ hơn sẽ thấy nhắc cập nhật (kèm nút sao chép mã mới).</div></div>
+        <div class="field"><label>Phiên bản mã Google mới nhất</label><input class="input" type="number" min="1" id="latestScriptVersion" value="${c.latestScriptVersion}" ${c.shopCodeAuto ? 'disabled' : ''}>
+          <div class="hint">${c.shopCodeAuto ? 'Tự theo mã cửa hàng đóng gói trong máy chủ. ' : ''}Cửa hàng tự lưu trữ có mã cũ hơn sẽ thấy nút <b>Cập nhật</b> trong ứng dụng: chủ cửa hàng bấm, đăng nhập Google là xong.</div></div>
       </div>`)}
     </div>
     <div>
@@ -743,15 +743,27 @@ async function pAccount(page) {
       ${defaultUrl === a.url ? '' : `<div class="alert warn mt">${icon('alert')}<div class="small">Ứng dụng của khách chỉ báo về máy chủ có URL trong tệp <code>config.json</code> của trang web ứng dụng. Hãy đặt <code>"licenseServer"</code> bằng URL trên rồi đăng lại trang web.</div></div>`}
       <div class="row mt">${a.sheetUrl ? `<a class="btn" href="${esc(a.sheetUrl)}" target="_blank" rel="noopener">${icon('table')}Mở Google Sheet dữ liệu</a>` : ''}
         <button class="btn" id="copySrv">${icon('copy')}Sao chép mã máy chủ mới nhất</button></div>`)}
-    ${card('Ứng dụng của khách', `<p class="small muted">Gửi link này cho khách để họ cài ứng dụng và tạo cửa hàng.</p>
+    ${card('Ứng dụng của khách', `<p class="small muted">Link ứng dụng cho khách:</p>
       <div class="row nowrap"><input class="input mono" readonly value="${esc(appUrl)}"><button class="btn" id="copyApp">${icon('copy')}Sao chép</button></div>
-      <p class="small muted mt-s">Mọi cửa hàng chạy trên máy chủ trung tâm của bạn: khách không cần cài mã gì. Bạn cập nhật máy chủ một lần là mọi cửa hàng dùng bản mới; ứng dụng của khách tự cập nhật.</p>`)}
+      <p class="small muted mt">Ứng dụng của khách tự cập nhật. Khi bạn cập nhật máy chủ có mã cửa hàng mới, cửa hàng tự lưu trữ thấy nút <b>Cập nhật</b>: chủ cửa hàng bấm, đăng nhập Google là xong, không phải sao chép mã.</p>`)}
+    ${card('Cửa hàng tự lưu trữ (Google của khách)', `<p class="small muted">Mã của ứng dụng được cài vào <b>tài khoản Google của khách</b>: video và dữ liệu đơn hàng nằm trong Google Drive của khách. Tạo link rồi gửi cho khách: khách mở link, đăng nhập Google, đặt tên và mật khẩu cửa hàng. Link dùng 1 lần, hạn 24 giờ.</p>
+      <div class="row mt"><button class="btn pri" id="instLink">${icon('link')}Tạo link cài cho khách</button></div><div id="instOut" class="mt-s"></div>`)}
     ${card('Bảo mật', `<div class="list">
       <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu quản trị</b><div class="small muted">Các trình duyệt khác đang đăng nhập sẽ phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
       <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất</b><div class="small muted">Trên trình duyệt này</div></div><button class="btn danger" id="out">Đăng xuất</button></div></div>`)}
     <p class="center xs faint">Bảng quản trị · ứng dụng phiên bản ${esc(APP.version)}</p></div>`;
   $('#copySrv').onclick = e => copyServerCode(e.currentTarget);
   $('#copyApp').onclick = () => copyText(appUrl).then(() => toast('Đã sao chép link'));
+  $('#instLink').onclick = async e => {
+    const b = e.currentTarget; setBusy(b, true);
+    try {
+      const r = await api('scriptLink');
+      const link = appBase() + 'ket-noi.html?c=' + encodeURIComponent(r.connect);
+      $('#instOut').innerHTML = `<div class="row nowrap"><input class="input mono" readonly value="${esc(link)}"><button class="btn" id="copyInst">${icon('copy')}Sao chép</button></div>`;
+      $('#copyInst').onclick = () => copyText(link).then(() => toast('Đã sao chép link cài'));
+    } catch (ex) { toast(/không hợp lệ/.test(ex.message) ? 'Máy chủ chưa hỗ trợ. Cập nhật máy chủ lên bản ' + NEED_SRV + '.' : ex.message, 'bad', 6000); }
+    setBusy(b, false);
+  };
   $('#out').onclick = async () => { if (await confirmBox('Đăng xuất khỏi bảng quản trị?', {ok: 'Đăng xuất'})) { adm.patch({key: ''}); boot(); } };
   $('#chPw').onclick = () => {
     const d = dialog({

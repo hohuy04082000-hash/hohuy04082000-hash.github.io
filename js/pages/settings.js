@@ -5,7 +5,6 @@ import {call, passKey} from '../api.js';
 import {APP, session, settings, stations, saveStations, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, stationOn, setStationOn, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
 import {license, serverUrlOf} from '../license.js';
-import {startSession} from './auth.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
 import {logout, applyTheme, vendorButtons} from '../main.js';
@@ -56,7 +55,7 @@ export function render(page) {
 // ---------------------------------------------------------------- tiện ích form
 const syncNote = () => hasFeature('prefs')
   ? `<div class="alert ok mb">${icon('cloud')}<div class="small">Cấu hình được <b>lưu theo tài khoản</b>: đăng nhập máy nào cũng dùng đúng cấu hình này, sửa ở một máy thì máy khác tự cập nhật.</div></div>`
-  : `<div class="alert mb">${icon('info')}<div class="small">Cấu hình đang lưu trên thiết bị này. ${session.get()?.hosted ? 'Máy chủ sẽ được cập nhật để lưu theo tài khoản.' : 'Chuyển cửa hàng lên máy chủ trung tâm (Cài đặt → Cửa hàng) để lưu theo tài khoản.'}</div></div>`;
+  : `<div class="alert mb">${icon('info')}<div class="small">Cấu hình đang lưu trên thiết bị này. ${session.get()?.hosted ? 'Máy chủ sẽ được cập nhật để lưu theo tài khoản.' : 'Cập nhật mã Google của cửa hàng (Cài đặt → Cửa hàng → Cập nhật) để lưu theo tài khoản.'}</div></div>`;
 const card = (title, body, extra = '') => `<div class="card mb"><div class="card-head"><h3 class="grow">${title}</h3>${extra}</div><div class="card-body">${body}</div></div>`;
 const LOCK = k => isForced(k) ? ` <span class="lockpill">${icon('lock', 's')}do nhà cung cấp đặt</span>` : '';
 const DIS = k => isForced(k) ? 'disabled' : '';
@@ -74,7 +73,7 @@ function bindSettings(el, after) {
 }
 
 // ---------------------------------------------------------------- bản quyền
-const STATE_TXT = {trial: ['Dùng thử', 'warn'], active: ['Đang hoạt động', 'ok'], expired: ['Hết hạn', 'bad'], locked: ['Bị khóa', 'bad'], pending: ['Chờ kích hoạt', 'warn'], device: ['Quá số thiết bị', 'bad'], offline: ['Chưa kiểm tra được', 'warn'], script: ['Cần chuyển máy chủ', 'warn'], update: ['Cần cập nhật ứng dụng', 'warn'], unknown: ['Đang kiểm tra…', '']};
+const STATE_TXT = {trial: ['Dùng thử', 'warn'], active: ['Đang hoạt động', 'ok'], expired: ['Hết hạn', 'bad'], locked: ['Bị khóa', 'bad'], pending: ['Chờ kích hoạt', 'warn'], device: ['Quá số thiết bị', 'bad'], offline: ['Chưa kiểm tra được', 'warn'], script: ['Cần cập nhật mã Google', 'warn'], update: ['Cần cập nhật ứng dụng', 'warn'], unknown: ['Đang kiểm tra…', '']};
 function licenseCard(s) {
   if (!license.enabled) return '';
   const l = license.lic, [txt, k] = STATE_TXT[license.state] || ['—', ''];
@@ -88,43 +87,35 @@ function licenseCard(s) {
         <div class="muted">${[['ipCamera', 'Camera IP'], ['dashboard', 'Tổng quan'], ['export', 'Xuất Excel'], ['share', 'Chia sẻ link'], ['audio', 'Ghi âm']].map(([x, t]) => `${f(x) ? '✓' : '✗'} ${t}`).join(' · ')}</div></div></div>
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
     </div>
-    ${!s.hosted && isOwner() && serverUrlOf() ? migrateBox() : ''}
+    ${!s.hosted && serverUrlOf() ? scriptBox(s, l) : ''}
     <div class="row mt"><button class="btn sm" id="reLic">${icon('refresh', 's')}Kiểm tra lại bản quyền</button></div>`);
 }
-function migrateBox() {
-  return `<div class="alert warn mt">${icon('cloud')}<div class="grow small"><b>Chuyển lên máy chủ trung tâm</b>
-    <div class="mt-s">Cửa hàng đang chạy trên mã Google riêng. Chuyển lên máy chủ trung tâm để <b>luôn dùng bản mới nhất</b>, không phải tự cập nhật mã nữa. Đăng nhập vẫn bằng <b>tên cửa hàng</b> và <b>mật khẩu quản lý hiện tại</b>; toàn bộ đơn hàng được chuyển sang, video cũ vẫn xem được trong Drive cũ.</div>
-    <div class="mt-s">Sau khi chuyển: kết nối Google Drive lưu video và tạo lại tài khoản nhân viên.</div>
-    <div class="mt-s"><button class="btn pri sm" id="migrate">${icon('cloud', 's')}Chuyển lên máy chủ trung tâm</button></div></div></div>`;
+function scriptBox(s, l) {
+  const latest = Number(l?.latestScriptVersion) || 0, cur = Number(s.scriptVersion) || 0;
+  if (!latest) return '';
+  if (cur >= latest) return `<div class="list-item"><div class="ico-box">${icon('check')}</div><div class="grow small"><b>Mã Google của cửa hàng</b><div class="muted">Bản ${cur} · mới nhất</div></div></div>`;
+  if (!isOwner()) return `<div class="alert warn mt">${icon('alert')}<div class="small">Có bản cập nhật mã Google của cửa hàng (bản ${latest}). Báo <b>quản lý cửa hàng</b> vào Cài đặt → Cửa hàng bấm <b>Cập nhật</b>.</div></div>`;
+  return `<div class="alert warn mt">${icon('refresh')}<div class="grow small"><b>Có bản cập nhật mã Google của cửa hàng</b> (bản ${latest}, đang dùng bản ${cur || '?'}).
+    <div class="mt-s">Bấm <b>Cập nhật</b>, đăng nhập Google bằng tài khoản đã cài mã cửa hàng là xong. Đơn hàng, video, link và mật khẩu giữ nguyên.</div>
+    <div class="mt-s"><button class="btn pri sm" id="scriptUpd">${icon('refresh', 's')}Cập nhật</button></div></div></div>`;
 }
 
-async function migrateShop(btn) {
+async function scriptUpdate(btn) {
   const s = session.get(), server = serverUrlOf();
   if (!s || s.hosted || !server) return;
-  if (!await confirmBox(`Chuyển cửa hàng <b>${esc(s.shopName)}</b> lên máy chủ trung tâm?<br><br>• Đơn hàng được chép sang, video cũ giữ nguyên trong Drive cũ.<br>• Đăng nhập bằng tên cửa hàng và mật khẩu quản lý hiện tại.<br>• Tài khoản nhân viên cần tạo lại; các máy đang dùng mã cũ sẽ tự chuyển hoặc được yêu cầu đăng nhập lại.<br><br>Quá trình có thể mất vài phút, đừng đóng trang.`, {ok: 'Chuyển ngay'})) return;
   setBusy(btn, true);
   try {
-    const r = await call('migrateShop', {url: s.url}, {url: server, key: s.key, timeout: 300000});
-    const d = await call('shopLogin', {account: r.shopName}, {url: server, key: s.key, timeout: 45000});
-    if (!d.found) throw new Error('Đã chuyển nhưng chưa đăng nhập được. Hãy đăng nhập lại bằng tên cửa hàng ' + r.shopName);
-    accounts.list().filter(a => a.url === s.url).forEach(a => accounts.remove(a.id));
-    await rig.stopAll();
-    startSession(server, s.key, d, true);
-    const go = !r.already && r.connect;
-    await confirmBox(r.already ? 'Cửa hàng đã ở trên máy chủ trung tâm. Đã đăng nhập lại.'
-      : `Đã chuyển xong <b>${esc(String(r.imported || 0))}</b> đơn hàng.<br>Bước tiếp theo: bấm <b>Kết nối Google Drive</b>, đăng nhập Google bằng email lưu video${r.email ? ` (<b>${esc(r.email)}</b>)` : ''} và cho phép.`,
-      {ok: go ? 'Kết nối Google Drive' : 'OK'});
-    if (go) location.href = location.pathname.replace(/[^/]*$/, '') + 'ket-noi.html?c=' + encodeURIComponent(r.connect);
-    else location.reload();
+    const r = await call('scriptLink', {url: s.url}, {url: server, key: s.key, timeout: 60000});
+    location.href = location.pathname.replace(/[^/]*$/, '') + 'ket-noi.html?c=' + encodeURIComponent(r.connect);
   } catch (ex) {
-    toast(/Unknown action|not a function|Không rõ/i.test(ex.message) ? 'Máy chủ trung tâm chưa hỗ trợ chuyển. Báo nhà cung cấp cập nhật máy chủ.' : ex.message, 'bad', 8000);
+    toast(/không hợp lệ|Yêu cầu không hợp lệ/.test(ex.message) && !/Link/.test(ex.message) ? 'Máy chủ chưa hỗ trợ cập nhật 1 nút. Báo nhà cung cấp cập nhật máy chủ.' : ex.message, 'bad', 8000);
     setBusy(btn, false);
   }
 }
 
 function bindLicense(el) {
   $('#copyId', el)?.addEventListener('click', () => copyText(session.get().shopId).then(() => toast('Đã sao chép mã cửa hàng')));
-  $('#migrate', el)?.addEventListener('click', e => migrateShop(e.currentTarget));
+  $('#scriptUpd', el)?.addEventListener('click', e => scriptUpdate(e.currentTarget));
   $('#reLic', el)?.addEventListener('click', async e => { setBusy(e.currentTarget, true); await license.check(); cuahang(el); toast('Đã kiểm tra'); });
 }
 
@@ -292,8 +283,8 @@ function changePassword() {
 // ---------------------------------------------------------------- tài khoản nhân viên
 const ACC_SCRIPT = 5;
 function scriptUpdateBox(s) {
-  return `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Cửa hàng đang chạy mã Google cũ (bản ${s.scriptVersion || 1})</b> nên chưa tạo được tài khoản nhân viên.
-    Vào <b>Cài đặt → Cửa hàng</b> bấm <b>Chuyển lên máy chủ trung tâm</b> để dùng bản mới nhất.
+  return `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Mã Google của cửa hàng là bản cũ (bản ${s.scriptVersion || 1})</b> nên chưa tạo được tài khoản nhân viên.
+    Quản lý cửa hàng vào <b>Cài đặt → Cửa hàng</b> bấm <b>Cập nhật</b> (chỉ cần đăng nhập Google, không phải sao chép mã).
     <div class="row mt-s"><a class="btn sm pri" href="#/cai-dat?tab=cuahang">${icon('cloud', 's')}Mở mục Cửa hàng</a><button class="btn sm" id="recheck4">${icon('refresh', 's')}Kiểm tra lại</button></div></div></div>`;
 }
 
