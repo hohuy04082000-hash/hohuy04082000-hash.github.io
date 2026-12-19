@@ -1,7 +1,7 @@
 // Bộ nhớ đệm để ứng dụng dùng được khi mất mạng.
 // 4.0: mã ứng dụng lấy MỚI từ mạng trước (luôn là bản mới nhất), mất mạng mới dùng bản đã lưu.
 // Mỗi lần phát hành bản mới: tăng VERSION -> ứng dụng tự cài bản mới (không cần bấm Cập nhật).
-const VERSION = 'qd-4.3.0';
+const VERSION = 'qd-4.4.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/util.js', 'js/ui.js', 'js/store.js', 'js/api.js', 'js/db.js', 'js/uploader.js',
