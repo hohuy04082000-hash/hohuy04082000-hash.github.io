@@ -27,7 +27,7 @@ export function render(root, {onDone, invite, message} = {}) {
 const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** Lưu phiên đăng nhập + nhớ tài khoản trên thiết bị */
-function startSession(url, key, d, remember) {
+export function startSession(url, key, d, remember) {
   session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
     shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0,
     role: d.role || 'owner', account: d.account || null, hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null,

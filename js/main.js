@@ -6,7 +6,7 @@ import * as sync from './sync.js';
 import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
-import {license, loadAppConfig} from './license.js';
+import {license, loadAppConfig, serverUrlOf} from './license.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
 import * as ordersPage from './pages/orders.js';
@@ -88,7 +88,7 @@ function renderLicense() {
       pending: ['clock', 'Đang chờ kích hoạt', `Cửa hàng của bạn đã được ghi nhận và đang chờ nhà cung cấp kích hoạt. Mã cửa hàng: <b class="mono">${esc((s.shopId || '').slice(0, 8).toUpperCase())}</b>`],
       device: ['phone', 'Đã đủ số thiết bị của gói', `Gói hiện tại cho phép tối đa ${esc(l?.features?.maxDevices)} thiết bị. Hãy liên hệ nhà cung cấp để nâng gói hoặc gỡ thiết bị cũ.`],
       update: ['refresh', 'Cần cập nhật ứng dụng', 'Đã có phiên bản mới bắt buộc. Bấm Cập nhật để tiếp tục sử dụng.'],
-      script: ['drive', 'Chủ cửa hàng cần cập nhật mã Google', 'Mã Google của cửa hàng đã cũ. Chủ cửa hàng mở Apps Script, dán mã mới và triển khai phiên bản mới (xem hướng dẫn bên dưới).'],
+      script: ['drive', 'Cửa hàng cần chuyển lên máy chủ mới', 'Cửa hàng đang dùng mã Google cũ. Liên hệ nhà cung cấp để được chuyển lên máy chủ trung tâm (giữ nguyên đơn hàng và video).'],
       expired: ['alert', 'Đã hết hạn sử dụng', 'Liên hệ nhà cung cấp để gia hạn. Video đã lưu vẫn còn nguyên trong Google Drive của bạn.'],
       offline: ['wifi-off', 'Không kiểm tra được bản quyền', `Thiết bị chưa kết nối được máy chủ bản quyền quá ${days} ngày. Hãy kiểm tra mạng rồi bấm Kiểm tra lại.`],
     }[st] || ['alert', 'Không dùng được', ''];
@@ -96,10 +96,9 @@ function renderLicense() {
     lock.innerHTML = `<div class="dialog mid"><div class="dialog-body" style="padding:28px">
       <div class="empty" style="padding:8px 0 16px">${icon(T[0], 'xl')}<h2 class="mt-s">${T[1]}</h2><p class="mt-s">${T[2]}</p>
       ${l?.message ? `<div class="alert warn" style="text-align:left">${icon('info')}<div>${esc(l.message)}</div></div>` : ''}</div>
-      ${st === 'script' ? `<ol class="steps small"><li><div>Bấm <b>Sao chép mã mới</b>.</div></li><li><div>Mở <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → dự án của cửa hàng → xóa hết mã cũ, dán mã mới, Lưu.</div></li><li><div><b>Triển khai → Quản lý các bản triển khai</b> → ✏️ → Phiên bản: <b>Phiên bản mới</b> → Triển khai.</div></li><li><div>Quay lại đây bấm <b>Kiểm tra lại</b>.</div></li></ol>` : ''}
+
       <div class="row" style="justify-content:center">
         ${st === 'update' ? `<button class="btn pri lg" data-upd>${icon('refresh')}Cập nhật</button>` : `<button class="btn pri" data-retry>${icon('refresh')}Kiểm tra lại</button>`}
-        ${st === 'script' ? `<button class="btn" data-code>${icon('copy')}Sao chép mã mới</button>` : ''}
         ${vendorButtons()}
       </div>
       <div class="center mt"><button class="btn ghost sm" data-out>${icon('logout', 's')}Đăng xuất</button></div></div></div>`;
@@ -108,10 +107,6 @@ function renderLicense() {
       const reg = await navigator.serviceWorker?.getRegistration();
       await reg?.update().catch(() => {});
       if (reg?.waiting) reg.waiting.postMessage('skip'); else location.reload();
-    });
-    lock.querySelector('[data-code]')?.addEventListener('click', async () => {
-      const code = await (await fetch('Code.gs.txt', {cache: 'no-store'})).text();
-      await navigator.clipboard.writeText(code).then(() => toast('Đã sao chép mã mới'), () => window.open('Code.gs.txt', '_blank'));
     });
     lock.querySelector('[data-out]').onclick = () => logout();
   } else if (lock) lock.remove();
@@ -125,7 +120,7 @@ function renderLicense() {
   if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.`]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
   if (s?.hosted && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
-  if (!s?.hosted && l?.latestScriptVersion && s?.scriptVersion && s.scriptVersion < l.latestScriptVersion) msgs.push(['info', 'Có bản cập nhật mã Google cho cửa hàng. Chủ cửa hàng vào <a href="#/cai-dat?tab=cuahang">Cài đặt → Cửa hàng</a> để cập nhật.']);
+  if (s && !s.hosted && s.shopId) msgs.push(['info', isStaff() ? 'Cửa hàng đang dùng mã Google cũ. Báo quản lý chuyển cửa hàng lên máy chủ trung tâm để luôn có bản mới nhất.' : 'Cửa hàng đang dùng mã Google tự cài. <a href="#/cai-dat?tab=cuahang">Chuyển lên máy chủ trung tâm</a> để luôn dùng bản mới nhất, không phải tự cập nhật mã.']);
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
 }
 const licSigOf = () => JSON.stringify([license.state, license.lic?.features, license.lic?.config]);
@@ -137,6 +132,24 @@ license.addEventListener('change', () => {
   licSig = sig;
   rig.reload();
   if (document.getElementById('page')) route();
+});
+
+// cửa hàng đã chuyển lên máy chủ trung tâm: máy này đang đăng nhập mã Google cũ -> đăng nhập lại máy chủ mới
+license.addEventListener('moved', async e => {
+  const s = session.get();
+  if (!s?.key || s.hosted) return;
+  try {
+    const d = await call('shopLogin', {account: e.detail.shopName}, {url: serverUrlOf(), key: s.key, timeout: 45000});
+    if (!d.found) throw new Error('not found');
+    accounts.list().filter(a => a.url === s.url).forEach(a => accounts.remove(a.id));
+    await rig.stopAll();
+    authPage.startSession(serverUrlOf(), s.key, d, true);
+    toast('Cửa hàng đã chuyển lên máy chủ mới');
+    location.reload();
+  } catch {
+    accounts.list().filter(a => a.url === s.url).forEach(a => accounts.remove(a.id));
+    logout('Cửa hàng đã chuyển lên máy chủ mới. Hãy đăng nhập lại (nhân viên xin quản lý cấp lại mật khẩu).');
+  }
 });
 
 function renderStatus() {

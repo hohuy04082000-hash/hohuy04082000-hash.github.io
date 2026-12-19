@@ -18,7 +18,32 @@ let defaultUrl = '';
 let FEATURES = {};
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
-const NEED_SRV = 5; // phiên bản mã máy chủ mà bản ứng dụng này cần
+const NEED_SRV = 6; // phiên bản mã máy chủ mà bản ứng dụng này cần
+// Mã máy chủ KHÔNG để công khai trên web: web chỉ có bản mã hóa (Server.gs.enc), máy chủ đã cài đưa khóa giải mã cho quản trị.
+// Lần đầu (máy chủ chưa có khóa): lấy mã trong kho GitHub riêng tư, chỉ tài khoản GitHub của nhà cung cấp mở được.
+const GH_CODE = 'https://github.com/hohuy04082000-hash/video-dong-hang/blob/claude/festive-faraday-k41b22/vendor-server/Server.gs';
+async function serverCode() {
+  const {codeKey} = await api('codeKey');
+  if (!codeKey) throw new Error('no key');
+  const enc = await (await fetch('Server.gs.enc', {cache: 'no-store'})).json();
+  const b64 = v => Uint8Array.from(atob(v), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('raw', b64(codeKey), 'AES-GCM', false, ['decrypt']);
+  const out = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64(enc.iv)}, key, b64(enc.data));
+  return new TextDecoder().decode(out);
+}
+function githubGuide() {
+  dialog({title: 'Lấy mã máy chủ', body: `<ol class="steps small">
+    <li><div>Mở <a href="${GH_CODE}" target="_blank" rel="noopener"><b>mã máy chủ trên GitHub</b></a> (kho riêng tư, đăng nhập GitHub của bạn mới xem được).</div></li>
+    <li><div>Bấm nút <b>Copy raw file</b> (biểu tượng 2 ô vuông ở đầu khung mã). Trên điện thoại: bấm <b>…</b> → <b>Copy</b>, hoặc mở bằng máy tính cho dễ.</div></li>
+    <li><div>Dán vào Mã.gs, Lưu, rồi <b>Triển khai → Quản lý các tùy chọn triển khai → ✏️ → Phiên bản mới → Triển khai</b>.</div></li></ol>
+    <p class="small muted">Từ bản 6 trở đi, nút <b>Sao chép mã máy chủ</b> tự lấy mã mới nhất, không cần GitHub nữa.</p>`, actions: [{label: 'Đóng'}]});
+}
+async function copyServerCode(btn) {
+  setBusy(btn, true);
+  try { await copyText(await serverCode()); toast('Đã sao chép mã máy chủ mới nhất'); }
+  catch { githubGuide(); }
+  finally { setBusy(btn, false); }
+}
 
 async function api(action, body = {}, opt = {}) {
   const a = adm.get();
@@ -147,10 +172,7 @@ function authScreen(msg, {edit = false} = {}) {
         <li><div><b>Triển khai → Tùy chọn triển khai mới → Ứng dụng web</b>. Thực thi dưới dạng: <b>Tôi</b>. Quyền truy cập: <b>Bất kỳ ai</b>. Cấp quyền khi được hỏi.</div></li>
         <li><div>Dán <b>URL ứng dụng web</b> vào ô trên. Để ứng dụng của khách tự báo về máy chủ này, URL cũng phải được đặt trong tệp <code>config.json</code> của ứng dụng.</div></li>
       </ol></details>`;
-  $('#copySrv').onclick = async () => {
-    const code = await (await fetch('Server.gs.txt', {cache: 'no-store'})).text();
-    await copyText(code); toast('Đã sao chép mã máy chủ');
-  };
+  $('#copySrv').onclick = () => githubGuide();
   $('#f').onsubmit = async e => {
     e.preventDefault();
     const url = $('#url').value.trim();
@@ -220,14 +242,14 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng chi nhánh, cấu hình theo tài khoản, gắn nhiều cờ và đánh dấu đơn.
+      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng chi nhánh, cấu hình theo tài khoản, gắn nhiều cờ, đánh dấu đơn và chuyển cửa hàng tự cài lên máy chủ.
         Bấm <b>Sao chép mã máy chủ</b> → mở dự án máy chủ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → xóa hết mã cũ, dán mã mới, bấm Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai</b>. Link máy chủ giữ nguyên.
         <div class="mt-s"><button class="btn sm" id="copySrvTop">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></div>` : ''}<div id="page"></div></main>
     </div>
     <nav class="bottom-nav">${navM}</nav>
   </div>`;
   window.addEventListener('scroll', () => $('#top')?.classList.toggle('scrolled', scrollY > 4), {passive: true});
-  $('#copySrvTop')?.addEventListener('click', async () => { await copyText(await (await fetch('Server.gs.txt', {cache: 'no-store'})).text()); toast('Đã sao chép mã máy chủ'); });
+  $('#copySrvTop')?.addEventListener('click', e => copyServerCode(e.currentTarget));
   route();
 }
 
@@ -723,14 +745,12 @@ async function pAccount(page) {
         <button class="btn" id="copySrv">${icon('copy')}Sao chép mã máy chủ mới nhất</button></div>`)}
     ${card('Ứng dụng của khách', `<p class="small muted">Gửi link này cho khách để họ cài ứng dụng và tạo cửa hàng.</p>
       <div class="row nowrap"><input class="input mono" readonly value="${esc(appUrl)}"><button class="btn" id="copyApp">${icon('copy')}Sao chép</button></div>
-      <div class="row mt-s"><button class="btn sm" id="copyCode">${icon('copy', 's')}Sao chép mã Google của cửa hàng</button></div>`)}
+      <p class="small muted mt-s">Mọi cửa hàng chạy trên máy chủ trung tâm của bạn: khách không cần cài mã gì. Bạn cập nhật máy chủ một lần là mọi cửa hàng dùng bản mới; ứng dụng của khách tự cập nhật.</p>`)}
     ${card('Bảo mật', `<div class="list">
       <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu quản trị</b><div class="small muted">Các trình duyệt khác đang đăng nhập sẽ phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
       <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất</b><div class="small muted">Trên trình duyệt này</div></div><button class="btn danger" id="out">Đăng xuất</button></div></div>`)}
     <p class="center xs faint">Bảng quản trị · ứng dụng phiên bản ${esc(APP.version)}</p></div>`;
-  const copyFile = async f => { const t = await (await fetch(f, {cache: 'no-store'})).text(); await copyText(t); toast('Đã sao chép'); };
-  $('#copySrv').onclick = () => copyFile('Server.gs.txt');
-  $('#copyCode').onclick = () => copyFile('Code.gs.txt');
+  $('#copySrv').onclick = e => copyServerCode(e.currentTarget);
   $('#copyApp').onclick = () => copyText(appUrl).then(() => toast('Đã sao chép link'));
   $('#out').onclick = async () => { if (await confirmBox('Đăng xuất khỏi bảng quản trị?', {ok: 'Đăng xuất'})) { adm.patch({key: ''}); boot(); } };
   $('#chPw').onclick = () => {

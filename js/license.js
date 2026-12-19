@@ -76,6 +76,7 @@ class License extends EventTarget {
       const d = await r.json();
       if (!d.ok) throw new Error(d.error || 'Máy chủ quản lý báo lỗi');
       this.data = {...d.license, shopId: s.shopId};
+      if (d.license.moved && !s.hosted) this.dispatchEvent(new CustomEvent('moved', {detail: d.license.moved}));
       localStorage.setItem(KEY, JSON.stringify(this.data));
       this.error = '';
     } catch (e) {
