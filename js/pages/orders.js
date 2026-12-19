@@ -48,8 +48,7 @@ export function render(page, {topRight}) {
         <option value="all">Tất cả thời gian</option><option value="today">Hôm nay</option><option value="7">7 ngày qua</option>
         <option value="30">30 ngày qua</option><option value="month">Tháng này</option><option value="custom">Chọn ngày…</option></select>
       <input class="input sm hide" type="date" id="from"><input class="input sm hide" type="date" id="to">
-      <select class="input sm" id="station"><option value="">Tất cả bàn</option></select>
-      <select class="input sm hide" id="staff"><option value="">Tất cả người đóng</option></select>
+      <select class="input sm" id="staff"><option value="">Tất cả người đóng</option></select>
       <select class="input sm" id="carrier"><option value="">Tất cả đơn vị VC</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
       <select class="input sm" id="type"><option value="">Tất cả loại</option>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select>
       ${branches.length ? `<select class="input sm" id="branch"><option value="">Tất cả chi nhánh</option><option value="-">Cửa hàng chính</option>${branches.map(x => `<option value="${esc(x.branch)}">${esc(x.branch)}</option>`).join('')}</select>` : ''}
@@ -73,7 +72,6 @@ export function render(page, {topRight}) {
   };
   $('#from', page).onchange = e => { f.from = e.target.value; reload(); };
   $('#to', page).onchange = e => { f.to = e.target.value; reload(); };
-  $('#station', page).onchange = e => { f.station = e.target.value; reload(); };
   $('#staff', page).onchange = e => { f.staff = e.target.value; reload(); };
   $('#type', page).onchange = e => { f.type = e.target.value; reload(); };
   $('#carrier', page).value = f.carrier;
@@ -106,11 +104,7 @@ export function render(page, {topRight}) {
       const names = staffNames || [];
       sf.innerHTML = '<option value="">Tất cả người đóng</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
       sf.value = f.staff;
-      sf.classList.toggle('hide', !names.length);
     }
-    const sel = $('#station', page);
-    if (sel) sel.innerHTML = '<option value="">Tất cả bàn</option>' + stationNames.map(n => `<option>${esc(n)}</option>`).join('');
-    if (sel) sel.value = f.station;
   }
 
   async function load(reset, quiet = false) {
@@ -197,7 +191,7 @@ export function render(page, {topRight}) {
       <div class="card-body" style="padding-top:6px;padding-bottom:6px"><div class="list">${list.map(it => `
         <div class="list-item"><div class="ico-box">${icon('video')}</div><div class="grow">
           <div class="mono" style="font-weight:650">${esc(it.code)}</div>
-          <div class="xs faint">${fmtDateTime(it.start)} · ${esc(it.station || '')} · ${fmtBytes(it.size)}</div>
+          <div class="xs faint">${fmtDateTime(it.start)} ${it.staff ? ' · ' + esc(it.staff) : ''} · ${fmtBytes(it.size)}</div>
           ${uploader.current?.id === it.id ? `<div class="progress mt-s"><i style="width:${uploader.current.pct}%"></i></div>` : ''}</div>
           <button class="btn sm" data-play="${esc(it.id)}">${icon('play', 's')}</button>
           ${isStaff() ? '' : `<button class="btn sm danger" data-del="${esc(it.id)}">${icon('trash', 's')}</button>`}</div>`).join('')}</div></div></div>`;
@@ -222,9 +216,9 @@ export function render(page, {topRight}) {
     try {
       const d = await call('list', {...query(), offset: 0, limit: 5000}, {timeout: 90000});
       if (f.carrier) d.items = d.items.filter(it => carrierOf(it).id === f.carrier);
-      const head = ['Ngày', 'Giờ', 'Mã đơn', 'Mã khác', 'Đơn vị vận chuyển', 'Loại', 'Chi nhánh', 'Bàn', 'Người đóng', 'Thiết bị', 'Thời lượng (giây)', 'Dung lượng (MB)', 'Gắn cờ', 'Đánh dấu', 'Ghi chú', 'Link video'];
+      const head = ['Ngày', 'Giờ', 'Mã đơn', 'Mã khác', 'Đơn vị vận chuyển', 'Loại', 'Chi nhánh', 'Người đóng', 'Thiết bị', 'Thời lượng (giây)', 'Dung lượng (MB)', 'Gắn cờ', 'Đánh dấu', 'Ghi chú', 'Link video'];
       const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const rows = d.items.map(it => [fmtDate(it.start), fmtTime(it.start), it.code, it.aliases, carrierOf(it).name, typeLabel(it.type), it.branch || '', it.station, it.staff || '', it.device, it.seconds, it.mb, flagsOf(it).join(', '), markOf(it.mark)?.name || '', it.note, it.link].map(q).join(','));
+      const rows = d.items.map(it => [fmtDate(it.start), fmtTime(it.start), it.code, it.aliases, carrierOf(it).name, typeLabel(it.type), it.branch || '', it.staff || '', it.device, it.seconds, it.mb, flagsOf(it).join(', '), markOf(it.mark)?.name || '', it.note, it.link].map(q).join(','));
       const n = new Date();
       download(`don-hang_${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}.csv`, '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n'), 'text/csv;charset=utf-8');
       toast(`Đã xuất ${d.items.length} đơn`);
@@ -252,14 +246,13 @@ function typePill(t) {
 
 function table(items) {
   return `<div class="card table-wrap"><table class="table"><thead><tr>
-    <th>Mã đơn</th><th>Đơn vị VC</th><th>Thời gian</th><th>Loại</th><th>Bàn</th><th>Người đóng</th><th class="num">Thời lượng</th><th class="num">Dung lượng</th><th></th></tr></thead><tbody>
+    <th>Mã đơn</th><th>Đơn vị VC</th><th>Thời gian</th><th>Loại</th><th>Người đóng</th><th class="num">Thời lượng</th><th class="num">Dung lượng</th><th></th></tr></thead><tbody>
     ${items.map((it, i) => `<tr data-i="${i}" class="${it.mark ? 'marked' : ''}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
       <td><div class="code">${esc(it.code)}</div>${flagChips(it)}${it.aliases ? `<div class="xs faint ellipsis" style="max-width:260px">${esc(it.aliases)}</div>` : ''}${it.note ? `<div class="xs muted ellipsis" style="max-width:260px">📝 ${esc(it.note)}</div>` : ''}</td>
       <td>${carrierPill(carrierOf(it))}</td>
       <td><div>${fmtTime(it.start)}</div><div class="xs faint">${relDay(it.start)}</div></td>
       <td>${typePill(it.type)}</td>
-      <td>${esc(it.station)}${it.branch ? `<div class="xs faint">${esc(it.branch)}</div>` : ''}</td>
-      <td>${esc(it.staff || '')}</td>
+      <td>${esc(it.staff || '—')}${it.branch ? `<div class="xs faint">${esc(it.branch)}</div>` : ''}</td>
       <td class="num">${fmtDur(it.seconds)}</td>
       <td class="num">${fmtMB(it.mb)}</td>
       <td class="num"><div class="row nowrap" style="justify-content:flex-end;gap:4px">${markBtn(it, `data-mark="${i}"`)}<span class="btn sm">${icon('play', 's')}Xem</span></div></td></tr>`).join('')}
@@ -271,7 +264,7 @@ function cards(items) {
     <div class="thumb">${icon('play')}</div>
     <div class="grow"><div class="code ellipsis">${esc(it.code)}</div>
       <div style="margin:2px 0">${carrierPill(carrierOf(it))}</div>
-      <div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)} · ${esc(it.station)}${it.staff ? ' · ' + esc(it.staff) : ''} · ${fmtDur(it.seconds)}</div>
+      <div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)}${it.staff ? ' · ' + esc(it.staff) : ''} · ${fmtDur(it.seconds)}</div>
       ${it.note ? `<div class="xs muted ellipsis">📝 ${esc(it.note)}</div>` : ''}${flagChips(it)}</div>
     ${it.type !== 'dong' ? typePill(it.type) : ''}${markBtn(it, `data-mark="${i}"`)}</div>`).join('')}</div>`;
 }
@@ -298,7 +291,6 @@ export function openDetail(it, onChange) {
           <dt>Thời gian</dt><dd>${fmtDateTime(it.start)}</dd>
           <dt>Thời lượng</dt><dd>${fmtDur(it.seconds)}</dd>
           ${it.branch ? `<dt>Chi nhánh</dt><dd>${esc(it.branch)}</dd>` : ''}
-          <dt>Bàn</dt><dd>${esc(it.station || '-')}</dd>
           <dt>Người đóng</dt><dd><b>${esc(it.staff || '-')}</b></dd>
           <dt>Thiết bị</dt><dd>${esc(it.device || '-')}</dd>
           ${it.aliases ? `<dt>Mã khác</dt><dd class="mono">${esc(it.aliases)}</dd>` : ''}

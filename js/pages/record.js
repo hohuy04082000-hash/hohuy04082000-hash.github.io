@@ -1,10 +1,10 @@
-// Trang Quay đơn: các bàn quay, camera, trạng thái
+// Trang Quay đơn: các camera quay, trạng thái
 import {carrierPill, detectCarrier} from '../carrier.js';
 import {$, esc, fmtDur, fmtTimeS, fmtTime, fmtDate, TYPES} from '../util.js';
 import {icon, toast, promptBox} from '../ui.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
-import {settings, isStaff, stations, setStationOn} from '../store.js';
+import {settings, isStaff, stations, setStationOn, camLabel} from '../store.js';
 import {license} from '../license.js';
 
 export function render(page, {topRight, go}) {
@@ -12,7 +12,7 @@ export function render(page, {topRight, go}) {
   page.innerHTML = `
     <div class="rec-bar">
       <div class="grow" id="recHint"></div>
-      <button class="btn" id="addSt">${icon(isStaff() ? 'camera' : 'plus')}<span class="hide-m">${isStaff() ? 'Camera' : 'Bàn / camera'}</span></button>
+      <button class="btn" id="addSt">${icon(isStaff() ? 'camera' : 'plus')}<span class="hide-m">Camera</span></button>
       <button class="btn pri" id="toggleAll"></button>
     </div>
     <div class="stations" id="stations"></div>`;
@@ -36,13 +36,13 @@ export function render(page, {topRight, go}) {
     tiles.clear();
     wrap.classList.toggle('one', rig.list.length === 1);
     if (!rig.list.length) {
-      // tài khoản có bàn nhưng chưa bật bàn nào trên máy này (vd. đăng nhập máy mới)
+      // tài khoản có camera nhưng chưa bật camera nào trên máy này (vd. đăng nhập máy mới)
       const off = isStaff() ? [] : stations();
       wrap.innerHTML = off.length
-        ? `<div class="card empty">${icon('video', 'xl')}<h3>Chưa bật bàn nào trên thiết bị này</h3><p>Tài khoản có ${off.length} bàn. Chọn bàn sẽ quay bằng camera của máy này:</p>
-            <div class="row" style="justify-content:center">${off.map((x, i) => `<button class="btn pri" data-on="${i}">${icon(x.source?.kind === 'ip' ? 'cctv' : 'camera')}${esc(x.name)}</button>`).join('')}</div>
-            <button class="btn ghost mt" id="goAdd">${icon('plus')}Thêm bàn mới</button></div>`
-        : `<div class="card empty">${icon('video', 'xl')}<h3>Chưa có bàn quay nào</h3><p>Thêm bàn và chọn camera trong Cài đặt.</p><button class="btn pri" id="goAdd">${icon('plus')}Thêm bàn</button></div>`;
+        ? `<div class="card empty">${icon('video', 'xl')}<h3>Chưa bật camera nào trên thiết bị này</h3><p>Tài khoản có ${off.length} camera. Chọn camera sẽ quay trên máy này:</p>
+            <div class="row" style="justify-content:center">${off.map((x, i) => `<button class="btn pri" data-on="${i}">${icon(x.source?.kind === 'ip' ? 'cctv' : 'camera')}${esc(camLabel(x))}</button>`).join('')}</div>
+            <button class="btn ghost mt" id="goAdd">${icon('plus')}Thêm camera mới</button></div>`
+        : `<div class="card empty">${icon('video', 'xl')}<h3>Chưa có camera nào</h3><p>Thêm camera và người đóng trong Cài đặt.</p><button class="btn pri" id="goAdd">${icon('plus')}Thêm camera</button></div>`;
       $('#goAdd', wrap).onclick = () => go('cai-dat?tab=ban');
       wrap.querySelectorAll('[data-on]').forEach(b => b.onclick = () => { setStationOn(off[+b.dataset.on].id, true); rig.reload(); });
       return;
@@ -53,7 +53,7 @@ export function render(page, {topRight, go}) {
       const srcLabel = st.cfg.source.kind === 'ip' ? `Camera IP · ${st.cfg.source.label || ''}` : (st.cfg.source.label || 'Camera thiết bị');
       el.innerHTML = `
         <div class="tile-head">
-          <div class="grow"><div class="tile-name ellipsis">${esc(st.cfg.name)}</div><div class="xs faint ellipsis">${esc(srcLabel)}</div><div data-staff></div></div>
+          <div class="grow"><div class="tile-name ellipsis">${esc(camLabel(st.cfg))}</div><div class="xs faint ellipsis">${esc(srcLabel)}</div><div data-staff></div></div>
           <span data-pill></span>
           <select class="input sm" data-type style="width:auto" title="Loại đơn">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select>
         </div>
@@ -70,16 +70,16 @@ export function render(page, {topRight, go}) {
           <button class="btn rec" data-end>${icon('stop')}Kết thúc đơn</button>
           <button class="btn" data-manual>${icon('keyboard')}Nhập mã</button>
           <button class="btn icon hide" data-torch title="Đèn">${icon('zap')}</button>
-          <button class="btn icon" data-power title="Bật / tắt camera bàn này">${icon('power')}</button>
+          <button class="btn icon" data-power title="Bật / tắt camera này">${icon('power')}</button>
         </div>`;
       el.querySelector('.tile-view').prepend(st.canvas);
       el.addEventListener('pointerdown', () => { if (rig.activeId !== st.cfg.id) rig.setActive(st.cfg.id); });
-      el.querySelector('[data-staff]').onclick = () => go(isStaff() ? 'cai-dat?tab=ban' : 'cai-dat?tab=nhanvien');
+      el.querySelector('.tile-name').onclick = () => go('cai-dat?tab=ban');
       el.querySelector('[data-type]').value = st.type;
       el.querySelector('[data-type]').onchange = e => st.setType(e.target.value);
       el.querySelector('[data-end]').onclick = () => st.closeOrder('stopped');
       el.querySelector('[data-manual]').onclick = async () => {
-        const code = await promptBox(`Nhập mã đơn · ${st.cfg.name}`, {label: 'Mã vận đơn', placeholder: 'Gõ hoặc dùng máy quét', ok: 'Bắt đầu quay', hint: 'Đơn đang quay (nếu có) sẽ được lưu lại.'});
+        const code = await promptBox(`Nhập mã đơn · ${camLabel(st.cfg)}`, {label: 'Mã vận đơn', placeholder: 'Gõ hoặc dùng máy quét', ok: 'Bắt đầu quay', hint: 'Đơn đang quay (nếu có) sẽ được lưu lại.'});
         if (code) {
           if (st.state !== 'ready' && st.state !== 'recording') await rig.startOne(st);
           st.manual(code).catch(e => toast(e.message, 'bad'));
@@ -111,9 +111,11 @@ export function render(page, {topRight, go}) {
     el.querySelector('[data-pill]').innerHTML = pill;
     const who = st.order ? st.order.staff : st.cfg.staff;
     const sEl = el.querySelector('[data-staff]');
-    sEl.className = 'tile-staff ellipsis';
-    sEl.title = 'Người đóng hàng (quản lý đặt trong Cài đặt → Nhân viên)';
-    sEl.innerHTML = `${icon('user', 's')}${who ? esc(who) : 'Quản lý'}`;
+    // ô camera hiện tên người đóng (không còn "bàn"); chỉ quản lý đổi được tên
+    const nEl = el.querySelector('.tile-name');
+    nEl.innerHTML = `${icon('user', 's')} ${who ? esc(who) : 'Quản lý'}`;
+    nEl.title = 'Người đóng hàng (chỉ quản lý đổi được, trong Cài đặt → Camera)';
+    sEl.className = 'hide';
     const ph = el.querySelector('[data-ph]');
     ph.classList.toggle('hide', on);
     st.canvas.style.visibility = on ? 'visible' : 'hidden';
@@ -170,7 +172,7 @@ export function render(page, {topRight, go}) {
     hint.innerHTML = !license.canRecord
       ? `<span class="pill bad">${icon('lock', 's')}${license.state === 'expired' ? 'Hết hạn · không quay được' : 'Chưa được phép quay'}</span>`
       : rig.list.length > 1 && kb
-      ? `<span class="small muted">${icon('scan', 's')} Máy quét cầm tay đang nhận cho: <b>${esc(rig.active?.cfg.name || '')}</b> (bấm vào bàn để đổi)</span>`
+      ? `<span class="small muted">${icon('scan', 's')} Máy quét cầm tay đang nhận cho: <b>${esc(rig.active ? camLabel(rig.active.cfg) : '')}</b> (bấm vào camera để đổi)</span>`
       : '';
     upMini();
     fit();

@@ -1,4 +1,4 @@
-// Quản lý các bàn quay đang chạy trên thiết bị này (giữ chạy khi chuyển trang)
+// Quản lý các camera quay đang chạy trên thiết bị này (giữ chạy khi chuyển trang)
 import {Station} from './station.js';
 import {stations as loadStations, settings, stationOn} from './store.js';
 import {initScanner} from './scanner.js';
@@ -129,7 +129,7 @@ class Rig extends EventTarget {
     }
     const st = this.active;
     if (!st || (st.state !== 'ready' && st.state !== 'recording')) {
-      play('error', {say: 'Hãy bật camera trước khi quét'}); toast('Hãy bật camera của bàn trước khi quét', 'warn');
+      play('error', {say: 'Hãy bật camera trước khi quét'}); toast('Hãy bật camera trước khi quét', 'warn');
       return;
     }
     try { await st.manual(code); } catch (e) { toast(e.message, 'bad'); }

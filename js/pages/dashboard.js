@@ -1,4 +1,4 @@
-// Trang Tổng quan: số liệu, biểu đồ, năng suất từng bàn
+// Trang Tổng quan: số liệu, biểu đồ, năng suất từng người đóng
 import {$, $$, esc, fmtNum, fmtDur, fmtMB, fmtBytes, fmtTime, relDay, TYPES} from '../util.js';
 import {icon, setBusy} from '../ui.js';
 import {call} from '../api.js';
@@ -13,7 +13,7 @@ let cache = null; // {at, stats, recent, storage}
 export function render(page, {topRight, go}) {
   if (!license.feature('dashboard')) {
     page.innerHTML = `<div class="card empty" style="max-width:560px;margin:24px auto">${icon('lock', 'xl')}<h3>Tổng quan chưa có trong gói hiện tại</h3>
-      <p>Biểu đồ số đơn, năng suất từng bàn và dung lượng lưu trữ có ở gói cao hơn. Liên hệ nhà cung cấp để nâng gói.</p><div class="row" style="justify-content:center">${vendorButtons()}</div></div>`;
+      <p>Biểu đồ số đơn, năng suất từng người đóng và dung lượng lưu trữ có ở gói cao hơn. Liên hệ nhà cung cấp để nâng gói.</p><div class="row" style="justify-content:center">${vendorButtons()}</div></div>`;
     return;
   }
   topRight.innerHTML = `<select class="input sm" id="days" style="width:auto"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option></select>
@@ -75,10 +75,6 @@ export function render(page, {topRight, go}) {
           <table class="table"><thead><tr><th>Chi nhánh</th><th class="num">Hôm nay</th><th class="num">Tổng</th><th class="num">TB / đơn</th></tr></thead><tbody>
             ${s.byBranch.map(b => `<tr style="cursor:default"><td><b>${b.name === '-' ? 'Cửa hàng chính' : esc(b.name)}</b></td><td class="num">${fmtNum(b.today)}</td><td class="num">${fmtNum(b.n)}</td><td class="num">${fmtDur(b.avgSeconds)}</td></tr>`).join('')}
           </tbody></table></div>` : ''}
-        <div class="card"><div class="card-head"><h3 class="grow">Năng suất theo bàn</h3></div>
-          ${s.byStation.length ? `<table class="table"><thead><tr><th>Bàn</th><th class="num">Hôm nay</th><th class="num">Tổng</th><th class="num">TB / đơn</th></tr></thead><tbody>
-            ${s.byStation.map(b => `<tr style="cursor:default"><td><b>${esc(b.name)}</b></td><td class="num">${fmtNum(b.today)}</td><td class="num">${fmtNum(b.n)}</td><td class="num">${fmtDur(b.avgSeconds)}</td></tr>`).join('')}
-          </tbody></table>` : `<div class="empty small">Chưa có dữ liệu</div>`}</div>
         ${s.byStaff ? `<div class="card"><div class="card-head"><h3 class="grow">Năng suất theo người đóng</h3></div>
           ${s.byStaff.length ? `<table class="table"><thead><tr><th>Người đóng</th><th class="num">Hôm nay</th><th class="num">Tổng</th><th class="num">TB / đơn</th></tr></thead><tbody>
             ${s.byStaff.map(b => `<tr style="cursor:default"><td><b>${b.name === '-' ? '<span class="muted">Chưa gán</span>' : esc(b.name)}</b></td><td class="num">${fmtNum(b.today)}</td><td class="num">${fmtNum(b.n)}</td><td class="num">${fmtDur(b.avgSeconds)}</td></tr>`).join('')}
@@ -86,7 +82,7 @@ export function render(page, {topRight, go}) {
         <div class="card"><div class="card-head"><h3 class="grow">Đơn mới nhất</h3><a class="btn sm" href="#/don-hang">Xem tất cả</a></div>
           <div class="card-body" style="padding-top:4px;padding-bottom:4px"><div class="list">
           ${recent.length ? recent.map((it, i) => `<div class="list-item" data-i="${i}" style="cursor:pointer"><div class="ico-box">${icon('play')}</div>
-            <div class="grow"><div class="mono ellipsis" style="font-weight:650">${esc(it.code)}</div><div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)} · ${esc(it.station)}${it.staff ? ' · ' + esc(it.staff) : ''}</div></div>
+            <div class="grow"><div class="mono ellipsis" style="font-weight:650">${esc(it.code)}</div><div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)}${it.staff ? ' · ' + esc(it.staff) : ''}</div></div>
             <span class="small muted">${fmtDur(it.seconds)}</span></div>`).join('') : '<div class="empty small">Chưa có đơn nào</div>'}
           </div></div></div>
       </div>`;

@@ -2,7 +2,7 @@
 import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, passKey} from '../api.js';
-import {APP, session, settings, stations, saveStations, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, stationOn, setStationOn, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
+import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, stationOn, setStationOn, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
 import {license, serverUrlOf} from '../license.js';
 import {rig} from '../rig.js';
@@ -19,7 +19,7 @@ const TABS = [
   ['taikhoan', 'user', 'Tài khoản'],
   ['chinhanh', 'branch', 'Chi nhánh'],
   ['nhanvien', 'users', 'Nhân viên'],
-  ['ban', 'cctv', 'Bàn & camera'],
+  ['ban', 'cctv', 'Camera'],
   ['ghihinh', 'video', 'Ghi hình'],
   ['quetma', 'scan', 'Quét mã'],
   ['nhan', 'flag', 'Nhãn cờ'],
@@ -83,7 +83,7 @@ function licenseCard(s) {
       <div class="list-item"><div class="ico-box">${icon('shield')}</div><div class="grow"><b>${esc(l?.planName || 'Gói')}</b> <span class="pill ${k}">${txt}</span>
         <div class="small muted">${l?.expires ? `Hạn dùng đến ${new Date(l.expires).toLocaleDateString('vi-VN')}${license.daysLeft != null ? ` · còn ${Math.max(0, license.daysLeft)} ngày` : ''}` : 'Không giới hạn thời gian'}</div></div></div>
       <div class="list-item"><div class="ico-box">${icon('grid')}</div><div class="grow small">
-        Tối đa <b>${esc(f('maxStations'))}</b> bàn mỗi thiết bị · <b>${esc(f('maxDevices'))}</b> thiết bị
+        Tối đa <b>${esc(f('maxStations'))}</b> camera mỗi thiết bị · <b>${esc(f('maxDevices'))}</b> thiết bị
         <div class="muted">${[['ipCamera', 'Camera IP'], ['dashboard', 'Tổng quan'], ['export', 'Xuất Excel'], ['share', 'Chia sẻ link'], ['audio', 'Ghi âm']].map(([x, t]) => `${f(x) ? '✓' : '✗'} ${t}`).join(' · ')}</div></div></div>
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
     </div>
@@ -132,7 +132,7 @@ function cuahang(el) {
       </div>`) +
     (s.hosted ? card('Thông tin quản lý', `<div id="ownerBox">${ownerView(s)}</div>
       <div class="row mt"><button class="btn" id="editOwner">${icon('edit', 's')}Sửa thông tin quản lý</button></div>
-      <div class="hint mt-s">Đổi thông tin quản lý, email Drive hay mật khẩu quản lý <b>không ảnh hưởng</b> tới tài khoản nhân viên, bàn, đơn hàng và các cài đặt khác của cửa hàng.</div>`) : '') +
+      <div class="hint mt-s">Đổi thông tin quản lý, email Drive hay mật khẩu quản lý <b>không ảnh hưởng</b> tới tài khoản nhân viên, camera, đơn hàng và các cài đặt khác của cửa hàng.</div>`) : '') +
     card('Kho lưu trữ Google Drive', `
       ${s.hosted ? `<div class="list-item" style="padding-top:0"><div class="ico-box">${icon('drive')}</div><div class="grow" id="driveSt">${driveStatus(s)}</div><button class="btn ${s.drive?.connected ? '' : 'pri'}" id="connDrive">${icon('link', 's')}${s.drive?.connected ? 'Kết nối lại' : 'Kết nối Google Drive'}</button></div>
       <div class="row mb"><button class="btn sm" id="chMail">${icon('edit', 's')}Đổi email lưu trữ</button><span class="small muted">Chuyển video mới sang Google Drive của email khác</span></div>` : ''}
@@ -299,20 +299,20 @@ function nhanvien(el) {
   const sup = (s.scriptVersion || 0) >= ACC_SCRIPT;
   el.innerHTML = (sup ? '' : scriptUpdateBox(s)) +
     card(isManager() ? `Nhân viên chi nhánh ${esc(s.account?.branch || '')}` : 'Tài khoản nhân viên', `
-      <p class="small muted">Mỗi nhân viên có <b>mật khẩu riêng</b> do bạn cấp, gắn cố định với <b>tên</b> và <b>một bàn</b>${isManager() ? ' của chi nhánh này' : ''}. Nhân viên đăng nhập bằng tài khoản <b>${esc(s.shopName)}</b> (tên cửa hàng) và mật khẩu đó. Video tự ghi tên người đóng; nhân viên tự cài camera và cấu hình máy của bàn mình, nhưng không đổi được tên, bàn và không xóa video.</p>
+      <p class="small muted">Mỗi nhân viên có <b>mật khẩu riêng</b> do bạn cấp, gắn cố định với <b>tên nhân viên</b>${isManager() ? ' của chi nhánh này' : ''}. Nhân viên đăng nhập bằng tài khoản <b>${esc(s.shopName)}</b> (tên cửa hàng) và mật khẩu đó. Video tự ghi tên người đóng; nhân viên tự cài camera và cấu hình máy của mình, nhưng <b>không đổi được tên</b> và không xóa video. Chỉ quản lý đổi được tên nhân viên.</p>
       <div id="accList">${sup ? '<div class="skel" style="height:44px"></div>' : ''}</div>
       <button class="btn pri mt" id="addAcc" ${sup ? '' : 'disabled'}>${icon('plus')}Tạo tài khoản nhân viên</button>`) +
     card('Đăng nhập trên máy nhân viên', `
       <ol class="steps small">
-        <li><div>Mở ứng dụng trên điện thoại/máy của bàn đó (gửi <b>link mời</b> ở tab <b>Chia sẻ & thiết bị</b>).</div></li>
+        <li><div>Mở ứng dụng trên điện thoại/máy của nhân viên đó (gửi <b>link mời</b> ở tab <b>Chia sẻ & thiết bị</b>).</div></li>
         <li><div>Chọn <b>Đăng nhập cửa hàng</b> → Tài khoản: <b>${esc(s.shopName)}</b> → Mật khẩu: mật khẩu của nhân viên.</div></li>
-        <li><div>Ứng dụng tự hiện đúng bàn và tên nhân viên. Đổi mật khẩu hoặc khóa tài khoản thì máy đó tự đăng xuất trong vài phút.</div></li>
+        <li><div>Ứng dụng tự hiện đúng tên nhân viên. Đổi mật khẩu hoặc khóa tài khoản thì máy đó tự đăng xuất trong vài phút.</div></li>
       </ol>`) +
-    card('Người đóng ở các bàn của bạn', `
-      <p class="small muted">Áp dụng khi <b>quản lý</b> tự đăng nhập và quay các bàn. Bàn để trống sẽ ghi người đóng là "Quản lý".</p>
+    card('Người đóng ở các camera của bạn', `
+      <p class="small muted">Áp dụng khi <b>quản lý</b> tự đăng nhập và quay. Camera để trống sẽ ghi người đóng là "Quản lý".</p>
       <div class="list">${stations().map((st, i) => `
         <div class="list-item"><div class="ico-box">${icon('user')}</div>
-          <div class="grow"><b>${esc(st.name)}</b><div class="small muted">${st.staff ? esc(st.staff) : 'Quản lý'}</div></div>
+          <div class="grow"><b>${st.staff ? esc(st.staff) : 'Quản lý'}</b><div class="small muted ellipsis">${esc(st.source?.label || 'Camera của thiết bị')}</div></div>
           <button class="btn sm" data-assign="${i}">${icon('edit', 's')}Đổi</button></div>`).join('')}</div>`);
   const again = () => nhanvien(el);
   $('#recheck4', el)?.addEventListener('click', async e => {
@@ -330,7 +330,7 @@ function nhanvien(el) {
     if (!box) return;
     box.innerHTML = list.length ? `<div class="list">${list.map((a, i) => `
       <div class="list-item"><div class="ico-box">${icon('user')}</div>
-        <div class="grow"><b>${esc(a.name)}</b>${a.disabled ? ' <span class="pill bad">Đã khóa</span>' : ''}<div class="small muted">${esc(a.station)}${isOwner() && hasFeature('branches') ? ` · ${a.branch ? 'CN ' + esc(a.branch) : 'Cửa hàng chính'}` : ''}</div></div>
+        <div class="grow"><b>${esc(a.name)}</b>${a.disabled ? ' <span class="pill bad">Đã khóa</span>' : ''}${isOwner() && hasFeature('branches') ? `<div class="small muted">${a.branch ? 'CN ' + esc(a.branch) : 'Cửa hàng chính'}</div>` : ''}</div>
         <button class="btn sm" data-acc="${i}">${icon('edit', 's')}Sửa</button></div>`).join('')}</div>`
       : `<div class="small muted">Chưa có tài khoản nhân viên nào.</div>`;
     $$('[data-acc]', box).forEach(b => b.onclick = () => editAccount(list[+b.dataset.acc], renderList));
@@ -344,15 +344,11 @@ function nhanvien(el) {
 function editAccount(a, onSaved) {
   const isNew = !a;
   const brs = isOwner() && hasFeature('branches') ? (session.get().branches || []) : [];
-  const used = (accCache || []).filter(x => (!a || x.id !== a.id) && (x.branchId || '') === (a?.branchId || '')).map(x => x.station.toLowerCase());
-  let n = 1; while (used.includes(`bàn ${n}`)) n++;
   const d = dialog({
     title: isNew ? 'Tạo tài khoản nhân viên' : `Sửa tài khoản · ${esc(a.name)}`,
     body: `<div class="form">
-      <div class="grid grid-2">
-        <div class="field"><label>Tên nhân viên (người đóng)</label><input class="input" id="aName" maxlength="40" value="${esc(a?.name || '')}" placeholder="vd. Lan" autofocus></div>
-        <div class="field"><label>Bàn</label><input class="input" id="aSt" maxlength="40" value="${esc(a?.station || `Bàn ${n}`)}"></div>
-      </div>
+      <div class="field"><label>Tên nhân viên (người đóng)</label><input class="input" id="aName" maxlength="40" value="${esc(a?.name || '')}" placeholder="vd. Lan" autofocus>
+        <div class="hint">Tên in lên video và ghi vào đơn. Nhân viên không tự đổi được, chỉ quản lý đổi.</div></div>
       ${brs.length ? `<div class="field"><label>Chi nhánh</label><select class="input" id="aBr"><option value="">Cửa hàng chính</option>${brs.map(x => `<option value="${esc(x.id)}" ${a?.branchId === x.id ? 'selected' : ''}>${esc(x.branch)}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label>${isNew ? 'Mật khẩu' : 'Mật khẩu mới (để trống nếu giữ nguyên)'}</label><input class="input" id="aPw" autocomplete="off" placeholder="Tối thiểu 4 ký tự"><div class="hint">Mỗi nhân viên một mật khẩu khác nhau, khác mật khẩu quản lý. Ghi lại để đưa cho nhân viên.</div></div>
       ${isNew ? '' : `<label class="switch"><div><div style="font-weight:600">Khóa tài khoản</div><div class="hint">Nhân viên nghỉ: khóa để không đăng nhập được nữa. Đơn cũ vẫn giữ tên.</div></div><input type="checkbox" id="aOff" ${a.disabled ? 'checked' : ''}></label>`}
@@ -365,9 +361,10 @@ function editAccount(a, onSaved) {
       }}]),
       {label: 'Hủy'},
       {label: isNew ? 'Tạo tài khoản' : 'Lưu', kind: 'pri', onClick: async () => {
-        const name = $('#aName', d.body).value.trim(), station = $('#aSt', d.body).value.trim(), pw = $('#aPw', d.body).value;
+        const name = $('#aName', d.body).value.trim(), pw = $('#aPw', d.body).value;
         if (!name) { toast('Nhập tên nhân viên', 'bad'); return false; }
-        if (!station) { toast('Nhập tên bàn', 'bad'); return false; }
+        if ((accCache || []).some(x => x.id !== a?.id && x.name.trim().toLowerCase() === name.toLowerCase())) { toast('Đã có nhân viên tên này', 'bad'); return false; }
+        const station = name; // không còn "bàn": máy chủ cũ vẫn cần trường này, dùng luôn tên nhân viên
         if ((isNew || pw) && pw.length < 4) { toast('Mật khẩu tối thiểu 4 ký tự', 'bad'); return false; }
         try {
           const body = {id: a?.id || '', name, station};
@@ -379,7 +376,7 @@ function editAccount(a, onSaved) {
           accCache = r.accounts;
           onSaved(r.accounts);
           toast(isNew ? `Đã tạo tài khoản cho ${name}` : 'Đã lưu');
-        } catch (ex) { toast(ex.message, 'bad', 6000); return false; }
+        } catch (ex) { toast(String(ex.message).replace(/Mỗi tài khoản một bàn riêng\./, 'Tên nhân viên đã có.'), 'bad', 6000); return false; }
       }}],
   });
 }
@@ -388,7 +385,7 @@ async function assignStaff(st, done) {
   let names = [];
   try { names = (accCache || await loadAccounts()).map(a => a.name); } catch { /* bỏ qua */ }
   const d = dialog({
-    title: `Người đóng · ${esc(st.name)}`,
+    title: `Người đóng · ${esc(st.source?.label || 'Camera')}`,
     body: `<div class="form">
       ${names.length ? `<div class="field"><label>Chọn nhân viên</label><div class="pick-list">${names.map(n => `<button class="btn ${n === st.staff ? 'pri' : ''}" data-pick="${esc(n)}">${icon('user', 's')}${esc(n)}</button>`).join('')}</div></div>` : ''}
       <div class="field"><label>${names.length ? 'Hoặc nhập tên khác' : 'Tên người đóng'}</label><input class="input" id="staffName" maxlength="40" value="${esc(names.includes(st.staff) ? '' : st.staff || '')}" placeholder="vd. Lan"></div></div>`,
@@ -409,7 +406,7 @@ async function assignStaff(st, done) {
     all[i] = {...all[i], staff: n};
     saveStations(all);
     rig.reload();
-    toast(n ? `${st.name}: ${n}` : 'Đã để trống');
+    toast(n ? `Người đóng: ${n}` : 'Đã để trống');
     done();
   }
 }
@@ -419,9 +416,9 @@ function staffAccountCard() {
   const s = session.get();
   return card('Tài khoản đang đăng nhập', `
     <div class="list"><div class="list-item"><div class="ico-box">${icon('user')}</div>
-      <div class="grow"><b>${esc(s.account?.name || '')}</b><div class="small muted">${esc(s.account?.station || '')} · ${esc(s.shopName)}</div></div>
+      <div class="grow"><b>${esc(s.account?.name || '')}</b><div class="small muted">${esc(s.shopName)}</div></div>
       <button class="btn danger" id="logoutStaff">${icon('logout')}Đăng xuất</button></div></div>
-    <p class="small muted mt-s">Tên người đóng và bàn do quản lý cửa hàng đặt. Muốn đổi, hãy báo quản lý.</p>`);
+    <p class="small muted mt-s">Tên người đóng do quản lý đặt, bạn không tự đổi được. Muốn đổi, hãy báo quản lý.</p>`);
 }
 
 // ---------------------------------------------------------------- tài khoản (quản lý chi nhánh / nhân viên)
@@ -438,7 +435,7 @@ function taikhoan(el) {
       <div class="list-item"><div class="ico-box">${icon('branch')}</div><div class="grow"><div class="small muted">Chi nhánh</div><b>${esc(s.account?.branch || '')}</b></div></div>
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow"><div class="small muted">Cửa hàng (tài khoản đăng nhập)</div><b>${esc(s.shopName)}</b></div></div>
     </div>
-    <p class="small muted mt-s">Bạn quản lý nhân viên, bàn quay và đơn hàng của chi nhánh này. Tên chi nhánh do quản lý cửa hàng đặt.</p>`) +
+    <p class="small muted mt-s">Bạn quản lý nhân viên, camera và đơn hàng của chi nhánh này. Tên chi nhánh do quản lý cửa hàng đặt.</p>`) +
     card('Bảo mật', `<div class="list">
       <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu của bạn</b><div class="small muted">Máy khác đang đăng nhập tài khoản này phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
       <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất trên thiết bị này</b><div class="small muted">Video chưa tải lên vẫn được giữ trên máy</div></div><button class="btn danger" id="logout">Đăng xuất</button></div>
@@ -451,7 +448,7 @@ function taikhoan(el) {
 function chinhanh(el) {
   const s = session.get();
   el.innerHTML = card('Chi nhánh', `
-    <p class="small muted">Mỗi chi nhánh có <b>một tài khoản quản lý riêng</b>. Quản lý chi nhánh đăng nhập bằng tài khoản <b>${esc(s.shopName)}</b> và mật khẩu của chi nhánh, chỉ thấy và quản lý <b>nhân viên, bàn, đơn hàng của chi nhánh mình</b>. Bạn (quản lý cửa hàng) thấy tất cả và lọc được theo chi nhánh.</p>
+    <p class="small muted">Mỗi chi nhánh có <b>một tài khoản quản lý riêng</b>. Quản lý chi nhánh đăng nhập bằng tài khoản <b>${esc(s.shopName)}</b> và mật khẩu của chi nhánh, chỉ thấy và quản lý <b>nhân viên, camera, đơn hàng của chi nhánh mình</b>. Bạn (quản lý cửa hàng) thấy tất cả và lọc được theo chi nhánh.</p>
     <div id="brList"><div class="skel" style="height:44px"></div></div>
     <button class="btn pri mt" id="addBr">${icon('plus')}Thêm chi nhánh</button>`);
   const renderList = list => {
@@ -557,22 +554,22 @@ function nhan(el) {
   draw();
 }
 
-// ---------------------------------------------------------------- bàn & camera
+// ---------------------------------------------------------------- camera
 function ban(el) {
   const list = stations();
   const max = Math.max(1, +license.feature('maxStations') || 1), ipOk = license.feature('ipCamera');
   const staff = isStaff();
   const full = staff || list.length >= max;
-  el.innerHTML = syncNote() + card(staff ? 'Bàn của bạn' : 'Bàn quay', `
-      <p class="small muted">${staff ? 'Bạn tự cài camera (camera máy hoặc camera IP) và loại đơn cho bàn của mình. Tên bàn và người đóng do quản lý đặt.' : 'Mỗi bàn dùng một camera. Máy tính có thể chạy nhiều bàn cùng lúc (nhiều webcam USB hoặc camera IP). Danh sách bàn lưu theo tài khoản; mỗi máy tự chọn <b>bàn nào quay trên máy đó</b>.'}</p>
+  el.innerHTML = syncNote() + card(staff ? 'Camera của bạn' : 'Camera quay', `
+      <p class="small muted">${staff ? 'Bạn tự cài camera (camera máy hoặc camera IP) và loại đơn. Tên người đóng do quản lý đặt, bạn không tự đổi được.' : 'Mỗi camera gắn với <b>một người đóng</b>. Máy tính có thể chạy nhiều camera cùng lúc (nhiều webcam USB hoặc camera IP). Danh sách camera lưu theo tài khoản; mỗi máy tự chọn <b>camera nào quay trên máy đó</b>.'}</p>
       <div class="list">${list.map((s, i) => `
         <div class="list-item"><div class="ico-box">${icon(s.source.kind === 'ip' ? 'cctv' : 'camera')}</div>
-          <div class="grow"><b>${esc(s.name)}</b>${staff ? '' : stationOn(s) ? ' <span class="pill ok">Quay trên máy này</span>' : ' <span class="pill">Không quay trên máy này</span>'}<div class="small muted ellipsis">${s.source.kind === 'ip' ? 'Camera IP · ' + esc(s.source.label || '') : esc(s.source.label || 'Camera của thiết bị')}</div><div class="small ellipsis">${icon('user', 's')} ${s.staff ? esc(s.staff) : '<span class="muted">Quản lý</span>'}</div></div>
+          <div class="grow">${icon('user', 's')} <b>${esc(s.staff || (staff ? '' : 'Quản lý'))}</b>${staff ? '' : stationOn(s) ? ' <span class="pill ok">Quay trên máy này</span>' : ' <span class="pill">Không quay trên máy này</span>'}<div class="small muted ellipsis">${s.source.kind === 'ip' ? 'Camera IP · ' + esc(s.source.label || '') : esc(s.source.label || 'Camera của thiết bị')}</div></div>
           <button class="btn sm" data-edit="${i}">${icon('edit', 's')}Sửa</button></div>`).join('')}</div>
-      ${full && !staff ? `<div class="alert warn mt">${icon('lock')}<div class="small">Gói hiện tại cho phép tối đa <b>${max}</b> bàn. Liên hệ nhà cung cấp để nâng gói.</div></div>` : ''}
-      ${staff ? '' : `<button class="btn pri mt" id="add" ${full ? 'disabled' : ''}>${icon('plus')}Thêm bàn</button>`}`) +
+      ${full && !staff ? `<div class="alert warn mt">${icon('lock')}<div class="small">Gói hiện tại cho phép tối đa <b>${max}</b> camera mỗi thiết bị. Liên hệ nhà cung cấp để nâng gói.</div></div>` : ''}
+      ${staff ? '' : `<button class="btn pri mt" id="add" ${full ? 'disabled' : ''}>${icon('plus')}Thêm camera</button>`}`) +
     (!ipOk ? card('Camera IP', `<div class="alert">${icon('lock')}<div class="small">Gói hiện tại chưa có tính năng <b>camera IP / wifi</b> (Imou, Hikvision…). Liên hệ nhà cung cấp để nâng gói.</div></div>`) : card('Trạm camera IP (cho máy tính)', `
-      <p class="small muted">Trình duyệt không mở trực tiếp được camera wifi (Imou, Dahua, Hikvision, Ezviz, Tapo…). Cài <b>Trạm camera</b> miễn phí trên máy tính Windows ở kho, rồi thêm bàn loại <b>Camera IP</b> trên chính máy tính đó.</p>
+      <p class="small muted">Trình duyệt không mở trực tiếp được camera wifi (Imou, Dahua, Hikvision, Ezviz, Tapo…). Cài <b>Trạm camera</b> miễn phí trên máy tính Windows ở kho, rồi thêm camera loại <b>Camera IP</b> trên chính máy tính đó.</p>
       <div class="row"><a class="btn" href="tram-camera.zip" download>${icon('download')}Tải Trạm camera (Windows)</a><button class="btn" id="checkHelper">${icon('refresh')}Kiểm tra kết nối</button></div>
       <div id="helperState" class="mt-s small"></div>
       <div class="field mt"><label>Địa chỉ Trạm camera</label><input class="input" data-k="helperUrl" value="${esc(settings.get('helperUrl'))}"><div class="hint">Mặc định http://127.0.0.1:8787 (chạy trên chính máy này)</div></div>`));
@@ -607,13 +604,16 @@ const BRANDS = {
 
 async function editStation(st, done) {
   const isNew = !st;
-  st = st ? JSON.parse(JSON.stringify(st)) : {id: uid(), name: `Bàn ${stations().length + 1}`, enabled: true, dev: deviceId(), type: settings.get('defaultType'), source: {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'}};
+  const taken = stations().map(x => String(x.name || '').toLowerCase());
+  let cn = 1; while (taken.includes(`camera ${cn}`)) cn++;
+  st = st ? JSON.parse(JSON.stringify(st)) : {id: uid(), name: `Camera ${cn}`, enabled: true, dev: deviceId(), type: settings.get('defaultType'), source: {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'}};
   const ipc = st.source.ip || {brand: 'imou', ip: '', user: 'admin', pass: '', ch: 1, sub: false, raw: ''};
   const d = dialog({
-    title: isNew ? 'Thêm bàn quay' : 'Sửa bàn quay', size: 'mid',
+    title: isNew ? 'Thêm camera' : 'Sửa camera', size: 'mid',
     body: `<div class="form">
       <div class="grid grid-2">
-        <div class="field"><label>Tên bàn</label><input class="input" id="name" value="${esc(st.name)}" maxlength="40" ${isStaff() ? 'disabled' : ''}></div>
+        <div class="field"><label>Người đóng</label><input class="input" id="staffIn" list="staffList" value="${esc(st.staff || '')}" maxlength="40" placeholder="${isStaff() ? '' : 'Để trống: Quản lý'}" ${isStaff() ? 'disabled' : ''}><datalist id="staffList"></datalist>
+          ${isStaff() ? '<div class="hint">Chỉ quản lý đổi được tên người đóng.</div>' : ''}</div>
         <div class="field"><label>Loại đơn mặc định</label><select class="input" id="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === st.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>
       </div>
       <div class="field"><label>Nguồn camera</label><div class="tabs" id="kind"><button data-kind="device">${icon('camera', 's')} Camera của thiết bị</button><button data-kind="ip">${icon('cctv', 's')} Camera IP / wifi</button></div></div>
@@ -641,12 +641,12 @@ async function editStation(st, done) {
         <div class="row"><button class="btn sm" id="test">${icon('play', 's')}Xem thử</button><span id="testOut" class="small"></span></div>
         <div class="player hide" id="prev" style="aspect-ratio:16/9"><canvas style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"></canvas></div>
       </div>
-      <label class="switch ${isStaff() ? 'hide' : ''}"><div><div style="font-weight:600">Quay bàn này trên thiết bị này</div><div class="hint">Cùng tài khoản đăng nhập nhiều máy: mỗi máy chỉ bật những bàn đặt camera ở máy đó</div></div><input type="checkbox" id="enabled" ${isNew || stationOn(st) ? 'checked' : ''}></label>
+      <label class="switch ${isStaff() ? 'hide' : ''}"><div><div style="font-weight:600">Quay camera này trên thiết bị này</div><div class="hint">Cùng tài khoản đăng nhập nhiều máy: mỗi máy chỉ bật những camera nối với máy đó</div></div><input type="checkbox" id="enabled" ${isNew || stationOn(st) ? 'checked' : ''}></label>
     </div>`,
     actions: [
-      ...(isNew ? [] : [{label: 'Xóa bàn', kind: 'danger', icon: 'trash', onClick: async () => {
-        if (!await confirmBox(`Xóa "${esc(st.name)}"? Bàn bị xóa khỏi tài khoản trên mọi thiết bị.`, {danger: true, ok: 'Xóa'})) return false;
-        saveStations(stations().filter(s => s.id !== st.id)); rig.reload(); done(); toast('Đã xóa bàn');
+      ...(isNew || isStaff() ? [] : [{label: 'Xóa camera', kind: 'danger', icon: 'trash', onClick: async () => {
+        if (!await confirmBox(`Xóa camera của "${esc(camLabel(st))}"? Camera bị xóa khỏi tài khoản trên mọi thiết bị.`, {danger: true, ok: 'Xóa'})) return false;
+        saveStations(stations().filter(s => s.id !== st.id)); rig.reload(); done(); toast('Đã xóa camera');
       }}]),
       {label: 'Hủy'},
       {label: 'Lưu', kind: 'pri', onClick: () => save()},
@@ -654,6 +654,9 @@ async function editStation(st, done) {
     onClose: () => stopPreview(),
   });
   const b = d.body;
+  if (!isStaff()) (accCache ? Promise.resolve(accCache) : loadAccounts()).then(list => {
+    const dl = $('#staffList', b); if (dl) dl.innerHTML = list.filter(a => !a.disabled).map(a => `<option value="${esc(a.name)}">`).join('');
+  }).catch(() => {});
   let kind = st.source.kind;
   const setKind = k => {
     kind = k;
@@ -736,11 +739,8 @@ async function editStation(st, done) {
   };
 
   function save() {
-    const name = $('#name', b).value.trim();
-    if (!name) { toast('Nhập tên bàn', 'bad'); return false; }
     const all = stations();
-    if (all.some(s => s.id !== st.id && s.name.toLowerCase() === name.toLowerCase())) { toast('Tên bàn đã có', 'bad'); return false; }
-    st.name = name;
+    if (!isStaff()) st.staff = $('#staffIn', b).value.trim().replace(/\s+/g, ' ').slice(0, 40);
     st.type = $('#type', b).value;
     st.enabled = true;
     if (!isStaff()) setStationOn(st.id, $('#enabled', b).checked);
@@ -762,7 +762,7 @@ async function editStation(st, done) {
     saveStations(all);
     rig.reload();
     done();
-    toast(isNew ? 'Đã thêm bàn' : 'Đã lưu');
+    toast(isNew ? 'Đã thêm camera' : 'Đã lưu');
   }
 }
 
@@ -772,10 +772,10 @@ function ghihinh(el) {
       ${sel('maxMin', 'Tự kết thúc đơn sau', [[5, '5 phút'], [10, '10 phút'], [15, '15 phút'], [20, '20 phút'], [30, '30 phút'], [60, '60 phút']], 'Phòng khi quên kết thúc đơn cuối cùng trong ngày.')}
       </div>`) +
     card('Trên video', `
-      ${sw('overlay', 'In mã đơn, bàn và giờ lên video', 'Bằng chứng rõ ràng khi khiếu nại với sàn hoặc đơn vị vận chuyển')}
+      ${sw('overlay', 'In mã đơn, người đóng và giờ lên video', 'Bằng chứng rõ ràng khi khiếu nại với sàn hoặc đơn vị vận chuyển')}
       ${sw('overlayShop', 'In tên cửa hàng lên video')}
       ${license.feature('audio') ? sw('audio', 'Ghi âm thanh', 'Chỉ với camera của thiết bị. Tăng dung lượng video một chút.') : ''}`) +
-    card('Mặc định', `${sel('defaultType', 'Loại đơn mặc định cho bàn mới', Object.entries(TYPES).map(([k, t]) => [k, t.label]))}`);
+    card('Mặc định', `${sel('defaultType', 'Loại đơn mặc định cho camera mới', Object.entries(TYPES).map(([k, t]) => [k, t.label]))}`);
   bindSettings(el, k => { if (k === 'fps' && rig.running) rig.ensureLoop(); });
   bindQuality(el);
 }
@@ -867,7 +867,7 @@ function amthanh(el) {
   const groups = [
     ['beep', 'Âm bắt đầu / kết thúc ghi', 'Chuông đi lên khi bắt đầu ghi đơn, đi xuống khi kết thúc và lưu đơn. Quét đơn tiếp theo sẽ nghe cả hai. Gồm cả âm camera sẵn sàng và đã tải hết video.'],
     ['dupSound', 'Báo động đơn trùng', 'Còi 4 tiếng khi quét mã đã từng quay'],
-    ['alertSound', 'Âm cảnh báo', 'Lỗi camera, chưa bật bàn mà đã quét, đơn tự kết thúc vì quá giờ, hỏi quay lại đơn vừa quay, tải video lỗi'],
+    ['alertSound', 'Âm cảnh báo', 'Lỗi camera, chưa bật camera mà đã quét, đơn tự kết thúc vì quá giờ, hỏi quay lại đơn vừa quay, tải video lỗi'],
   ];
   const testBtn = k => `<button class="btn sm ghost" data-test="${k}" title="Nghe thử">${icon('play', 's')}Nghe</button>`;
   el.innerHTML = card('Âm thanh', `
@@ -882,7 +882,7 @@ function amthanh(el) {
   bindSettings(el, () => amthanh(el));
   $$('[data-test]', el).forEach(b => b.onclick = () => {
     const k = b.dataset.test;
-    play(k, {force: true, ...(k === 'dup' ? {say: 'Đơn trùng. Đã quay lúc 9 giờ 5 phút'} : k === 'ask' ? {say: 'Đơn này vừa quay. Quay lại?'} : k === 'error' ? {say: 'Lỗi camera Bàn 1'} : {})});
+    play(k, {force: true, ...(k === 'dup' ? {say: 'Đơn trùng. Đã quay lúc 9 giờ 5 phút'} : k === 'ask' ? {say: 'Đơn này vừa quay. Quay lại?'} : k === 'error' ? {say: 'Lỗi camera Lan'} : {})});
   });
 }
 

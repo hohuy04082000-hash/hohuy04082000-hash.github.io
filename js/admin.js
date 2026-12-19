@@ -73,7 +73,7 @@ const SETTING_KEYS = {
   fps: {label: 'Khung hình / giây', opts: [[10, '10'], [12, '12'], [15, '15'], [20, '20'], [24, '24'], [30, '30']], num: true},
   bitrate: {label: 'Mức nén video (kbps)', opts: [[400, '400 · siêu nhẹ'], [650, '650 · nhẹ'], [1000, '1000 · cân bằng'], [1600, '1600 · nét'], [3000, '3000 · rất nét']], num: true},
   maxMin: {label: 'Tự kết thúc đơn sau (phút)', opts: [[5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30'], [60, '60']], num: true},
-  overlay: {label: 'In mã đơn, bàn, giờ lên video', bool: true},
+  overlay: {label: 'In mã đơn, người đóng, giờ lên video', bool: true},
   overlayShop: {label: 'In tên cửa hàng lên video', bool: true},
   audio: {label: 'Ghi âm thanh', bool: true},
   beep: {label: 'Âm bắt đầu / kết thúc ghi', bool: true},
@@ -142,7 +142,7 @@ function authScreen(msg, {edit = false} = {}) {
       <p>Kích hoạt, gia hạn, khóa tài khoản. Cấp tính năng theo gói. Đổi cấu hình và gửi thông báo tới ứng dụng của khách từ xa.</p>
       <ul class="feat">
         <li>${icon('store')}<div><b>Danh sách cửa hàng</b><br><span style="opacity:.85">Tự ghi nhận khi khách cài đặt, xem thiết bị và số đơn</span></div></li>
-        <li>${icon('shield')}<div><b>Bản quyền & gói</b><br><span style="opacity:.85">Dùng thử, gia hạn, khóa, giới hạn số bàn và thiết bị</span></div></li>
+        <li>${icon('shield')}<div><b>Bản quyền & gói</b><br><span style="opacity:.85">Dùng thử, gia hạn, khóa, giới hạn số camera và thiết bị</span></div></li>
         <li>${icon('sliders')}<div><b>Cấu hình từ xa</b><br><span style="opacity:.85">Ép cài đặt, thông báo, bắt buộc cập nhật phiên bản</span></div></li>
       </ul>
     </section>

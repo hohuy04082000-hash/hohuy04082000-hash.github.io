@@ -52,7 +52,7 @@ const SOUNDS = {
   ask:      {cat: 'alertSound', label: 'Hỏi quay lại đơn vừa quay', notes: [[0, 660, .14, {vol: .4}], [.2, 990, .22, {vol: .4}]]},
   timeout:  {cat: 'alertSound', label: 'Đơn tự kết thúc vì quá giờ', notes: [[0, 988, .16, {vol: .4}], [.18, 784, .16, {vol: .4}], [.36, 587, .3, {vol: .4}]],
     say: 'Đơn đã tự kết thúc vì quá thời gian'},
-  error:    {cat: 'alertSound', label: 'Lỗi (camera, chưa bật bàn…)', notes: [[0, 220, .22, {type: 'sawtooth', vol: .16, bell: false}], [.26, 196, .3, {type: 'sawtooth', vol: .16, bell: false}]]},
+  error:    {cat: 'alertSound', label: 'Lỗi (camera, chưa bật camera…)', notes: [[0, 220, .22, {type: 'sawtooth', vol: .16, bell: false}], [.26, 196, .3, {type: 'sawtooth', vol: .16, bell: false}]]},
   uploadErr: {cat: 'alertSound', label: 'Tải video lên bị lỗi', notes: [[0, 523, .16, {type: 'triangle', vol: .4}], [.2, 392, .32, {type: 'triangle', vol: .4}]],
     say: 'Lỗi tải video lên'},
 };

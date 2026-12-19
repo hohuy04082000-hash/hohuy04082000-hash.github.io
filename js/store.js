@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '4.2.0',
+  version: '4.3.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -136,7 +136,9 @@ export const isOwner = () => role() === 'owner';
 export const canManage = () => !isStaff();
 export const hasFeature = f => !!session.get()?.features?.[f];
 
-// bàn nào chạy trên thiết bị này: cấu hình bàn đồng bộ theo tài khoản, còn việc bật bàn trên máy nào là của từng máy
+// camera nào chạy trên thiết bị này: danh sách camera đồng bộ theo tài khoản, còn việc bật camera trên máy nào là của từng máy
+// Mỗi camera hiện bằng tên người đóng (không còn khái niệm "bàn"); tên nội bộ chỉ để phân biệt camera.
+export const camLabel = st => (st?.staff || '').trim() || String(st?.name || 'Camera').replace(/^bàn\b/i, 'Camera');
 const devOn = () => read('dev_on', {});
 export function stationOn(st) {
   if (isStaff()) return true;
@@ -150,16 +152,16 @@ export function stations() {
   let s = settings.get('stations');
   const acc = isStaff() ? session.get().account : null;
   if (acc) {
-    // tài khoản nhân viên: đúng 1 bàn, tên bàn và người đóng do quản lý đặt
+    // tài khoản nhân viên: đúng 1 camera mang tên nhân viên, tên do quản lý đặt
     const base = Array.isArray(s) && s[0] ? s[0] : null;
     const one = {id: base?.id || uid(), type: base?.type || settings.get('defaultType'),
       source: base?.source || {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'},
-      name: acc.station, staff: acc.name, enabled: true};
+      name: acc.station || acc.name, staff: acc.name, enabled: true};
     if (!Array.isArray(s) || s.length !== 1 || JSON.stringify(s[0]) !== JSON.stringify(one)) settings.set('stations', [one]);
     return [one];
   }
   if (!Array.isArray(s) || !s.length) {
-    s = [{id: uid(), name: 'Bàn 1', enabled: true, dev: deviceId(), type: settings.get('defaultType'), source: {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'}}];
+    s = [{id: uid(), name: 'Camera 1', enabled: true, dev: deviceId(), type: settings.get('defaultType'), source: {kind: 'device', deviceId: '', facing: 'environment', label: 'Camera sau'}}];
     settings.set('stations', s);
   }
   return s;

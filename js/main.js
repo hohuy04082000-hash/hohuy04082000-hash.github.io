@@ -192,10 +192,10 @@ window.addEventListener('hashchange', route);
 // ---------------------------------------------------------------- đăng nhập / đăng xuất
 export function onLoggedIn() {
   root.innerHTML = '';
-  rig.reload(); // bàn theo tài khoản vừa đăng nhập
+  rig.reload(); // camera theo tài khoản vừa đăng nhập
   uploader.kick();
   refreshShop().then(() => { license.check(); pullPrefs(); });
-  // kiểm tra lại tài khoản định kỳ: quản lý đổi bàn / khóa tài khoản thì áp dụng ngay
+  // kiểm tra lại tài khoản định kỳ: quản lý đổi tên / khóa tài khoản thì áp dụng ngay
   if (!refreshTimer) refreshTimer = setInterval(() => { if (session.get()?.key && navigator.onLine && !document.hidden) refreshShop(); }, 5 * 60e3);
   if (!location.hash || location.hash === '#/') location.hash = '#/quay'; // hashchange -> route()
   else route();
@@ -252,7 +252,7 @@ async function refreshShop() {
       hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || []});
     renderLicense();
     if (JSON.stringify([session.get().role, session.get().account]) !== before) {
-      // quản lý vừa đổi tên / bàn của tài khoản này
+      // quản lý vừa đổi tên của tài khoản này
       rig.reload();
       root.innerHTML = '';
       route();

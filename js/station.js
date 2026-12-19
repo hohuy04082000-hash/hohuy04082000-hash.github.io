@@ -1,6 +1,6 @@
-// Một "bàn quay": nguồn camera -> vẽ khung hình + chữ -> đọc mã -> ghi video từng đơn
+// Một camera quay: nguồn camera -> vẽ khung hình + chữ -> đọc mã -> ghi video từng đơn
 import {license} from './license.js';
-import {settings, recentCodes, doneCodes, deviceName, session} from './store.js';
+import {settings, recentCodes, doneCodes, deviceName, session, camLabel} from './store.js';
 import {call} from './api.js';
 import {decode} from './scanner.js';
 import {uploader} from './uploader.js';
@@ -15,7 +15,7 @@ const QUALITY = {
 };
 // lỗi tiếng Anh của FFmpeg -> tiếng Việt (Trạm camera bản cũ chưa dịch)
 const camErr = m => /invalid argument|invalid data/i.test(m || '')
-  ? 'Địa chỉ camera không đúng. Vào Cài đặt → Bàn & camera → Sửa: ô Địa chỉ IP phải có dạng 192.168.1.25 (không phải địa chỉ MAC).'
+  ? 'Địa chỉ camera không đúng. Vào Cài đặt → Camera → Sửa: ô Địa chỉ IP phải có dạng 192.168.1.25 (không phải địa chỉ MAC).'
   : /401|unauthorized/i.test(m || '') ? 'Sai tên đăng nhập hoặc mật khẩu camera (Imou: dùng Safety Code dưới đáy camera)'
   : /403|forbidden|access denied/i.test(m || '') ? 'Camera từ chối đăng nhập: sai mật khẩu, hoặc camera tạm khóa do nhập sai nhiều lần (rút điện camera 1 phút rồi thử lại), hoặc chưa bật RTSP trong app Imou Life.' : m;
 // camera luôn mở tối thiểu 720p để đọc mã vạch rõ; video lưu được thu nhỏ theo cài đặt
@@ -118,7 +118,7 @@ class IpSource {
   close() { this.closed = true; this.ctl?.abort(); this.frame?.close?.(); this.frame = null; }
 }
 
-// ---------------------------------------------------------------- bàn quay
+// ---------------------------------------------------------------- camera quay
 export class Station extends EventTarget {
   constructor(cfg) {
     super();
@@ -158,7 +158,7 @@ export class Station extends EventTarget {
       else if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') msg = 'Không tìm thấy camera này. Kiểm tra dây cắm hoặc chọn camera khác.';
       else if (e.name === 'NotReadableError') msg = 'Camera đang được ứng dụng khác dùng. Hãy tắt ứng dụng đó rồi thử lại.';
       this.setState('error', msg);
-      play('error', {say: `Lỗi camera ${this.cfg.name}`});
+      play('error', {say: `Lỗi camera ${camLabel(this.cfg)}`});
     }
   }
 
@@ -198,7 +198,7 @@ export class Station extends EventTarget {
     const lines = [];
     if (settings.get('overlayShop')) lines.push([session.get()?.shopName || '', .8]);
     lines.push([`Mã đơn: ${o.code}`, 1]);
-    lines.push([`${typeLabel(o.type)} · ${this.cfg.name}${o.staff ? ' · ' + o.staff : ''}`, .85]);
+    lines.push([`${typeLabel(o.type)}${o.staff ? ' · ' + o.staff : ''}`, .85]);
     if (o.dup) lines.push([`QUAY LẠI · đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)}`, .8]);
     lines.push([fmtClock(now), 1]);
     const rows = lines.filter(l => l[0]);
@@ -217,7 +217,7 @@ export class Station extends EventTarget {
     x.beginPath(); x.arc(w - fs * 1.2, fs * 1.2, fs * .45, 0, Math.PI * 2); x.fill();
   }
 
-  // đọc mã (được gọi lần lượt từng bàn)
+  // đọc mã (được gọi lần lượt từng camera)
   async scan(now) {
     const src = this.src;
     if (!src || this.paused || !src.ok) return;
@@ -260,7 +260,7 @@ export class Station extends EventTarget {
   /** Quay lại một đơn đã quay (đóng nhầm, đóng lại) */
   async redo(code) {
     this.offer = null;
-    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Bàn này chưa bật camera');
+    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
     await this.switchTo(code, [], 'redo');
   }
 
@@ -269,7 +269,7 @@ export class Station extends EventTarget {
     code = String(code || '').trim();
     if (!code) return;
     if (this.order && this.order.codes.has(code)) return;
-    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Bàn này chưa bật camera');
+    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
     await this.switchTo(code, [], 'manual');
   }
 

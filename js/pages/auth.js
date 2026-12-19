@@ -16,7 +16,7 @@ export function render(root, {onDone, invite, message} = {}) {
         <li>${icon('scan')}<div><b>Tự nhận mã vận đơn</b><br><span style="opacity:.85">Mọi đơn vị vận chuyển, mã vạch và QR, cả máy quét cầm tay</span></div></li>
         <li>${icon('camera')}<div><b>Mọi loại camera</b><br><span style="opacity:.85">Điện thoại, webcam USB, camera IP (Imou, Dahua, Hikvision, Ezviz, Tapo…)</span></div></li>
         <li>${icon('drive')}<div><b>Lưu trên Google Drive của cửa hàng</b><br><span style="opacity:.85">Video là của cửa hàng, nằm trong Drive của cửa hàng</span></div></li>
-        <li>${icon('shield')}<div><b>Bằng chứng khi khiếu nại</b><br><span style="opacity:.85">In mã đơn, bàn, giờ lên video. Gửi link cho sàn chỉ một chạm</span></div></li>
+        <li>${icon('shield')}<div><b>Bằng chứng khi khiếu nại</b><br><span style="opacity:.85">In mã đơn, người đóng, giờ lên video. Gửi link cho sàn chỉ một chạm</span></div></li>
       </ul>
     </section>
     <section class="auth-form"><div class="auth-box" id="authBox"></div></section>
