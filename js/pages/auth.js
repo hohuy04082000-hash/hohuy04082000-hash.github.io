@@ -3,7 +3,9 @@ import {$, $$, esc} from '../util.js';
 import {icon, toast, setBusy} from '../ui.js';
 import {call, passKey, normalizeUrl, isScriptUrl} from '../api.js';
 import {session, APP, accounts} from '../store.js';
-import {findShopUrl, serverUrlOf} from '../license.js';
+import {findShopUrl, serverUrlOf, cloudUrlOf} from '../license.js';
+import {dialog} from '../ui.js';
+import {installButton} from '../install.js';
 import {LOGO} from '../main.js';
 
 export function render(root, {onDone, invite, message} = {}) {
@@ -30,9 +32,9 @@ const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 export function startSession(url, key, d, remember) {
   session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
     shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0,
-    role: d.role || 'owner', account: d.account || null, hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null,
+    role: d.role || 'owner', account: d.account || null, hosted: !!d.hosted, cloud: !!d.cloud, drive: d.drive || null, owner: d.owner || null,
     features: d.features || {}, branches: d.branches || []});
-  accounts.save({url, hosted: !!d.hosted, shopId: d.shopId || '', shopName: d.shopName, role: d.role || 'owner',
+  accounts.save({url, hosted: !!d.hosted, cloud: !!d.cloud, shopId: d.shopId || '', shopName: d.shopName, role: d.role || 'owner',
     name: d.account?.name || '', station: d.account?.station || '', branch: d.account?.branch || '', key: remember ? key : ''});
 }
 
@@ -61,7 +63,12 @@ function login(box, onDone, {url = '', message = ''} = {}) {
       <div id="err"></div>
       <button class="btn pri lg block" type="submit">${icon('lock')}Đăng nhập</button>
     </form>
-    <p class="small faint mt center">Chưa có tài khoản cửa hàng? Liên hệ nhà cung cấp để được cấp.</p>`;
+    ${cloudUrlOf() ? `<p class="small muted center mt">Chưa có tài khoản?</p>
+      <button class="btn lg block mt-s" type="button" id="signup">${icon('plus')}Đăng ký dùng thử miễn phí</button>
+      <p class="small faint mt-s center">Không cần email. Chỉ cần tên cửa hàng, số điện thoại và mật khẩu.</p>`
+    : `<p class="small faint mt center">Chưa có tài khoản cửa hàng? Liên hệ nhà cung cấp để được cấp.</p>`}`;
+  $('#signup', box)?.addEventListener('click', () => signup(onDone));
+  box.appendChild(installButton({cls: 'btn ghost block mt'}));
   const f = $('#f', box), err = $('#err', box);
   const fail = m => { err.innerHTML = `<div class="alert bad">${icon('alert')}<div>${m}</div></div>`; };
   // link mời của cửa hàng cũ (tự cài mã Google)
@@ -101,6 +108,17 @@ function login(box, onDone, {url = '', message = ''} = {}) {
     try {
       const key = await passKey(f.pw.value);
       const remember = f.remember.checked;
+      // 0) cửa hàng trên máy chủ đám mây (tự đăng ký)
+      const cloud = cloudUrlOf();
+      if (cloud && !(inviteUrl && isScriptUrl(inviteUrl))) {
+        let d = null;
+        try { d = await call('shopLogin', {account: f.acc.value}, {url: cloud, key, timeout: 30000}); } catch (ex) { if (ex.auth || !ex.network) throw ex; }
+        if (d?.found) {
+          startSession(cloud, key, d, remember);
+          toast(hello(d));
+          return onDone();
+        }
+      }
       // 1) cửa hàng do quản trị tạo (máy chủ trung tâm)
       const server = serverUrlOf();
       if (server && !(inviteUrl && isScriptUrl(inviteUrl))) {
@@ -135,6 +153,44 @@ function login(box, onDone, {url = '', message = ''} = {}) {
       showError(err, ex.message || '');
     } finally { setBusy(btn, false); }
   };
+}
+
+/** Khách tự đăng ký cửa hàng mới: không cần email */
+function signup(onDone) {
+  const d = dialog({
+    title: 'Đăng ký cửa hàng mới',
+    body: `<form class="form" id="sf" autocomplete="off">
+      <div class="field"><label>Tên cửa hàng</label><input class="input" name="name" required maxlength="80" placeholder="VD: Shop Hoa Mai">
+        <div class="hint">Đây là <b>tên đăng nhập</b> của cửa hàng (không phân biệt hoa thường, có dấu hay không).</div></div>
+      <div class="field"><label>Tên chủ shop</label><input class="input" name="owner" required maxlength="60" placeholder="Họ tên"></div>
+      <div class="field"><label>Số điện thoại</label><input class="input" name="phone" type="tel" required maxlength="20" inputmode="tel" placeholder="09xx xxx xxx">
+        <div class="hint">Để nhà cung cấp hỗ trợ và gia hạn cho bạn.</div></div>
+      <div class="field"><label>Mật khẩu quản lý</label><input class="input" name="pw" type="password" required minlength="6" autocomplete="new-password"></div>
+      <div class="field"><label>Nhập lại mật khẩu</label><input class="input" name="pw2" type="password" required minlength="6" autocomplete="new-password"></div>
+      <div class="hint">Video được lưu an toàn trên kho Google Drive của nhà cung cấp, không tốn bộ nhớ điện thoại.</div>
+      <div id="serr"></div>
+    </form>`,
+    actions: [{label: 'Hủy'}, {label: 'Đăng ký', kind: 'pri', onClick: async (close, b) => {
+      const f = $('#sf', d.body), se = $('#serr', d.body);
+      se.innerHTML = '';
+      if (!f.reportValidity()) return false;
+      if (f.pw.value !== f.pw2.value) { se.innerHTML = `<div class="alert bad">${icon('alert')}<div>Hai mật khẩu không giống nhau</div></div>`; return false; }
+      setBusy(b, true, 'Đang tạo…');
+      try {
+        const key = await passKey(f.pw.value);
+        const r = await call('signup', {name: f.name.value.trim(), ownerName: f.owner.value.trim(), phone: f.phone.value.trim()}, {url: cloudUrlOf(), key, timeout: 45000});
+        startSession(cloudUrlOf(), key, r, true);
+        toast('Đã tạo cửa hàng ' + r.shopName);
+        setTimeout(onDone, 0);
+        return true;
+      } catch (ex) {
+        se.innerHTML = `<div class="alert bad">${icon('alert')}<div>${esc(ex.message)}</div></div>`;
+        setBusy(b, false);
+        return false;
+      }
+    }}],
+  });
+  setTimeout(() => $('#sf', d.body)?.name.focus(), 50);
 }
 
 /** Lỗi thường gặp */

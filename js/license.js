@@ -3,9 +3,12 @@ import {APP, session, settings, deviceName, deviceId, setForced} from './store.j
 
 const KEY = 'qd_license';
 let serverUrl = '';
+let cloudUrl = '';
 let shopDir = {};
 
 export const serverUrlOf = () => serverUrl;
+/** Máy chủ đám mây (khách tự đăng ký, video lưu kho của nhà cung cấp) */
+export const cloudUrlOf = () => cloudUrl;
 
 export async function loadAppConfig() {
   let c = {};
@@ -17,6 +20,7 @@ export async function loadAppConfig() {
     try { c = JSON.parse(localStorage.getItem('qd_appcfg') || '{}'); } catch { c = {}; }
   }
   serverUrl = c.licenseServer || '';
+  cloudUrl = c.cloudServer || '';
   shopDir = c.shops && typeof c.shops === 'object' ? c.shops : {};
   return c;
 }
@@ -55,7 +59,7 @@ class License extends EventTarget {
     this.error = '';
     this.apply();
   }
-  get enabled() { return !!serverUrl; }
+  get enabled() { return !!(serverUrl || cloudUrl); }
   emit() { this.dispatchEvent(new Event('change')); }
 
   apply() { setForced(this.enabled && this.data?.config ? this.data.config : {}); }
@@ -67,7 +71,7 @@ class License extends EventTarget {
     try {
       const ua = navigator.userAgent;
       const platform = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : 'Khác';
-      const r = await fetch(serverUrl, {
+      const r = await fetch(s.cloud && cloudUrl ? cloudUrl : serverUrl, {
         method: 'POST', redirect: 'follow', cache: 'no-store', headers: {'Content-Type': 'text/plain;charset=utf-8'},
         body: JSON.stringify({action: 'checkin', shopId: s.shopId, shopName: s.hosted ? '' : s.shopName, ownerEmail: s.ownerEmail || '', url: s.url || '',
           appVersion: APP.version, scriptVersion: s.scriptVersion || 0, month: s.month || 0, total: s.total || 0,

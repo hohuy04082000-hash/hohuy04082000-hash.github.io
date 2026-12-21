@@ -22,6 +22,34 @@ export function initScanner() {
 const cv = document.createElement('canvas');
 const cx = cv.getContext('2d', {willReadFrequently: true});
 
+// ---- luồng phụ đọc mã (không chặn khung hình quay). Lỗi thì quay về đọc trên luồng chính.
+let worker = null, wOk = false, wOff = false, wSeq = 0;
+const wWait = new Map();
+function startWorker() {
+  if (worker || typeof Worker === 'undefined' || localStorage.getItem('qd_noworker') === '1') return;
+  try {
+    worker = new Worker(new URL('scan-worker.js', import.meta.url));
+    worker.onmessage = e => {
+      const d = e.data;
+      if (d.hello) { wOk = true; wOff = !!d.offscreen; return; }
+      const f = wWait.get(d.id);
+      if (f) { wWait.delete(d.id); f(d.codes || []); }
+    };
+    worker.onerror = () => { wOk = false; worker?.terminate(); worker = null; wWait.forEach(f => f(null)); wWait.clear(); };
+  } catch { worker = null; }
+}
+startWorker();
+export const scannerMode = () => wOk ? (wOff ? 'worker+bitmap' : 'worker') : 'main';
+
+function viaWorker(msg, transfer) {
+  return new Promise(res => {
+    const id = ++wSeq;
+    const t = setTimeout(() => { if (wWait.delete(id)) res([]); }, 4000);
+    wWait.set(id, codes => { clearTimeout(t); res(codes); });
+    worker.postMessage({...msg, id}, transfer);
+  });
+}
+
 /** source: video / canvas / ImageBitmap. Trả về danh sách mã đọc được. */
 // Đọc ở độ phân giải gốc (tối đa 1920): thu nhỏ khung hình làm vạch mã mảnh bị nhòe, nhất là camera IP góc rộng
 export async function decode(source, w, h, maxSide = 1920) {
@@ -30,10 +58,24 @@ export async function decode(source, w, h, maxSide = 1920) {
   cv.width = Math.round(w * k);
   cv.height = Math.round(h * k);
   cx.drawImage(source, 0, 0, cv.width, cv.height);
-  const img = cx.getImageData(0, 0, cv.width, cv.height);
   const s = settings.all();
   const formats = s.ignoreProduct ? SHIP : SHIP.concat(PRODUCT);
+  if (wOk && worker) {
+    try {
+      let codes;
+      if (wOff && window.createImageBitmap) {
+        const bitmap = await createImageBitmap(cv);
+        codes = await viaWorker({bitmap, w: cv.width, h: cv.height, formats, minLen: s.minLen}, [bitmap]);
+      } else {
+        const img = cx.getImageData(0, 0, cv.width, cv.height);
+        codes = await viaWorker({data: img.data.buffer, w: cv.width, h: cv.height, formats, minLen: s.minLen}, [img.data.buffer]);
+      }
+      if (codes) return codes;
+    } catch { /* quay về luồng chính */ }
+  }
+  const img = cx.getImageData(0, 0, cv.width, cv.height);
   try {
+    await initScanner();
     const res = await window.ZXingWASM.readBarcodes(img, {formats, tryHarder: true, maxNumberOfSymbols: 4});
     const out = [];
     for (const r of res) {

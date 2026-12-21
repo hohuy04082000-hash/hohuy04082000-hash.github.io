@@ -18,7 +18,7 @@ let defaultUrl = '';
 let FEATURES = {};
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
-const NEED_SRV = 7; // phiên bản mã máy chủ mà bản ứng dụng này cần
+const NEED_SRV = 10; // phiên bản mã máy chủ mà bản ứng dụng này cần
 // Mã máy chủ KHÔNG để công khai trên web: web chỉ có bản mã hóa (Server.gs.enc), máy chủ đã cài đưa khóa giải mã cho quản trị.
 // Lần đầu (máy chủ chưa có khóa): lấy mã trong kho GitHub riêng tư, chỉ tài khoản GitHub của nhà cung cấp mở được.
 const GH_CODE = 'https://github.com/hohuy04082000-hash/video-dong-hang/blob/claude/festive-faraday-k41b22/vendor-server/Server.gs';
@@ -45,14 +45,55 @@ async function copyServerCode(btn) {
   finally { setBusy(btn, false); }
 }
 
+// Máy chủ đám mây (khách tự đăng ký, video lưu kho Drive của nhà cung cấp): bật khi config.json có cloudServer
+let CLOUD = '';
+const CLOUD_IDS = new Set();
+const SHOP_ACTIONS = {shopGet: 1, shopUpdate: 1, shopExtend: 1, shopDelete: 1, deviceRemove: 1, shopOwnerPassword: 1, shopBranches: 1, shopBranchSave: 1, shopBranchDelete: 1};
+const cloudApi = (action, body = {}) => api(action, body, {url: CLOUD});
+const sumKeys = ['total', 'trial', 'active', 'expired', 'locked', 'pending', 'online24h', 'devices', 'ordersMonth', 'newThisMonth', 'outdatedScript'];
 async function api(action, body = {}, opt = {}) {
   const a = adm.get();
+  if (CLOUD && !opt.url) {
+    if (SHOP_ACTIONS[action] && CLOUD_IDS.has(body.shopId)) return api(action, body, {...opt, url: CLOUD});
+    if (action === 'shops' || action === 'overview') {
+      const [g, c] = await Promise.all([api(action, body, {...opt, url: a.url}), api(action, body, {...opt, url: CLOUD}).catch(e => ({cloudError: e.message}))]);
+      if (c.cloudError) return {...g, cloudError: c.cloudError};
+      if (action === 'shops') {
+        c.shops.forEach(x => CLOUD_IDS.add(x.id));
+        return {...g, shops: [...g.shops, ...c.shops].sort((x, y) => (y.seen || 0) - (x.seen || 0))};
+      }
+      (c.newest || []).forEach(x => CLOUD_IDS.add(x.id)); (c.expiring || []).forEach(x => CLOUD_IDS.add(x.id));
+      const o = {...g, stores: c.stores || []};
+      sumKeys.forEach(k => { o[k] = (g[k] || 0) + (c[k] || 0); });
+      o.expiring = [...(g.expiring || []), ...(c.expiring || [])].sort((x, y) => x.expires - y.expires).slice(0, 10);
+      o.newest = [...(g.newest || []), ...(c.newest || [])].sort((x, y) => y.created - x.created).slice(0, 8);
+      return o;
+    }
+    if (action === 'logs') {
+      const [g, c] = await Promise.all([api(action, body, {...opt, url: a.url}), api(action, body, {...opt, url: CLOUD}).catch(() => ({logs: []}))]);
+      return {...g, logs: [...g.logs, ...c.logs.map(l => ({...l, action: '☁ ' + l.action}))].sort((x, y) => y.t - x.t).slice(0, body.limit || 300)};
+    }
+  }
   try {
-    return await call(action, body, {url: opt.url || a.url, key: opt.key ?? a.key, timeout: 60000});
+    const out = await call(action, body, {url: opt.url || a.url, key: opt.key ?? a.key, timeout: 60000});
+    if (CLOUD && !opt.url && (action === 'configSet' || action === 'oauthSet')) syncCloud(action === 'oauthSet' ? body : null);
+    return out;
   } catch (e) {
     if (e.auth && a.key && !opt.key) { adm.patch({key: ''}); toast(e.message, 'bad', 5000); boot(); }
     throw e;
   }
+}
+
+/** Đẩy cấu hình chung + mã OAuth từ máy chủ quản lý sang máy chủ đám mây */
+async function syncCloud(oauthBody) {
+  if (!CLOUD) return;
+  try {
+    const {config} = await api('configGet');
+    let oauth = null;
+    if (oauthBody?.clientId && oauthBody?.clientSecret) oauth = {clientId: oauthBody.clientId, clientSecret: oauthBody.clientSecret};
+    else { try { oauth = await api('oauthExport'); } catch { /* máy chủ cũ chưa có */ } }
+    await cloudApi('configSync', {config, ...(oauth?.clientSecret ? {oauth} : {})});
+  } catch { /* máy chủ đám mây chưa sẵn sàng */ }
 }
 
 // ---------------------------------------------------------------- nhãn
@@ -226,13 +267,14 @@ const ROUTES = {
   'cua-hang': {title: 'Cửa hàng', icon: 'store', render: pShops},
   'goi': {title: 'Gói & tính năng', icon: 'package', render: pPlans},
   'cau-hinh': {title: 'Cấu hình chung', icon: 'sliders', render: pConfig},
+  'kho': {title: 'Kho lưu trữ', icon: 'drive', render: pStores, cloud: true},
   'nhat-ky': {title: 'Nhật ký', icon: 'file', render: pLogs},
   'tai-khoan': {title: 'Tài khoản', icon: 'user', render: pAccount},
 };
 
 function shell() {
-  const nav = Object.entries(ROUTES).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span></a>`).join('');
-  const navM = Object.entries(ROUTES).filter(([k]) => k !== 'nhat-ky').map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
+  const nav = Object.entries(ROUTES).filter(([, r]) => !r.cloud || CLOUD).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span></a>`).join('');
+  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'kho' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
   root.innerHTML = `<div class="app">
     <aside class="side">
       <div class="brand">${LOGO}<div><div class="brand-name">Quản trị</div><div class="brand-sub">Nhà cung cấp · ${esc(APP.short)}</div></div></div>
@@ -242,7 +284,7 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để dùng chi nhánh, cấu hình theo tài khoản, gắn nhiều cờ, đánh dấu đơn và cho cửa hàng tự lưu trữ <b>cập nhật mã Google bằng 1 nút</b>.
+      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để máy chủ <b>chạy nhanh hơn khi nhiều cửa hàng dùng cùng lúc</b> (tải video lên, mở Tổng quan, kiểm tra bản quyền) và để nối với máy chủ đám mây.
         Bấm <b>Sao chép mã máy chủ</b> → mở dự án máy chủ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → xóa hết mã cũ, dán mã mới, bấm Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai</b>. Link máy chủ giữ nguyên.
         <div class="mt-s"><button class="btn sm" id="copySrvTop">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></div>` : ''}<div id="page"></div></main>
     </div>
@@ -256,7 +298,7 @@ function shell() {
 async function route() {
   if (!$('#page')) return;
   const key = (location.hash.match(/^#\/([\w-]+)/) || [])[1];
-  if (!ROUTES[key]) { location.replace('#/tong-quan'); return; }
+  if (!ROUTES[key] || (ROUTES[key].cloud && !CLOUD)) { location.replace('#/tong-quan'); return; }
   const r = ROUTES[key];
   $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === key));
   $('#pageTitle').textContent = r.title;
@@ -287,6 +329,8 @@ async function pOverview(page, top) {
       if (!page.isConnected) return;
       const kpi = (ic, label, val, sub, href) => `<a class="card kpi" ${href ? `href="${href}"` : ''} style="text-decoration:none;color:inherit"><div class="label small muted">${icon(ic, 's')}${label}</div><div class="val">${val}</div><div class="sub">${sub}</div></a>`;
       page.innerHTML = `
+        ${o.cloudError ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">Không kết nối được máy chủ đám mây: ${esc(o.cloudError)}</div></div>` : ''}
+        ${storeAlerts(o.stores)}
         ${o.pending ? `<div class="alert mb">${icon('clock')}<div class="grow"><b>${o.pending} cửa hàng đang chờ duyệt.</b> <a href="#/cua-hang?st=pending">Xem và kích hoạt</a></div></div>` : ''}
         ${o.outdatedScript ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">${o.outdatedScript} cửa hàng đang dùng mã Google cũ. Ứng dụng của họ sẽ hiện hướng dẫn cập nhật.</div></div>` : ''}
         <div class="grid grid-4 mb">
@@ -316,7 +360,7 @@ async function pShops(page, top) {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   let st = params.get('st') || '', q = '', shops = [];
   refreshBtn(top, btn => load(btn));
-  const FILTERS = [['', 'Tất cả'], ['trial', 'Dùng thử'], ['active', 'Đang dùng'], ['expired', 'Hết hạn'], ['locked', 'Bị khóa'], ['pending', 'Chờ duyệt']];
+  const FILTERS = [['', 'Tất cả'], ['trial', 'Dùng thử'], ['active', 'Đang dùng'], ['expired', 'Hết hạn'], ['locked', 'Bị khóa'], ['pending', 'Chờ duyệt'], ...(CLOUD ? [['cloud', '☁ Tự đăng ký']] : [])];
   page.innerHTML = `
     <div class="toolbar"><div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm tên, email, mã cửa hàng, ghi chú…" autocomplete="off"></div>
       <button class="btn pri" id="newShop">${icon('plus')}Tạo cửa hàng</button></div>
@@ -329,16 +373,17 @@ async function pShops(page, top) {
 
   function draw() {
     $$('#ft [data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === st));
-    FILTERS.forEach(([k]) => { const el = $(`[data-n="${k}"]`); if (el) el.textContent = k ? shops.filter(s => s.effStatus === k).length : shops.length; });
-    const list = shops.filter(s => (!st || s.effStatus === st) &&
-      (!q || [s.name, s.email, s.id, s.note, s.contact].join(' ').toLowerCase().includes(q)));
+    const stOk = (s, k) => !k || (k === 'cloud' ? s.kind === 'cloud' : s.effStatus === k);
+    FILTERS.forEach(([k]) => { const el = $(`[data-n="${k}"]`); if (el) el.textContent = shops.filter(s => stOk(s, k)).length; });
+    const list = shops.filter(s => stOk(s, st) &&
+      (!q || [s.name, s.email, s.id, s.note, s.contact, s.phone, s.owner?.name].join(' ').toLowerCase().includes(q)));
     const res = $('#res');
     if (!res) return;
     if (!list.length) { res.innerHTML = `<div class="card empty">${icon('store', 'xl')}<h3>${shops.length ? 'Không có cửa hàng phù hợp' : 'Chưa có cửa hàng nào'}</h3><p>${shops.length ? 'Thử bỏ bộ lọc hoặc từ khóa.' : 'Bấm <b>Tạo cửa hàng</b> để cấp tài khoản cho khách.'}</p></div>`; return; }
     res.innerHTML = `<div class="card adm-table shop-table"><table class="table"><thead><tr>
       <th>Cửa hàng</th><th>Gói</th><th>Trạng thái</th><th>Hạn dùng</th><th class="num">Thiết bị</th><th class="num">Đơn tháng</th><th>Hoạt động</th></tr></thead><tbody>
       ${list.map(s => `<tr data-shop="${esc(s.id)}">
-        <td><div class="row nowrap" style="gap:10px"><div class="avatar">${esc(initialsOf(s.name))}</div><div style="min-width:0"><b>${esc(s.name || 'Chưa đặt tên')}</b> ${driveBadge(s)}<div class="xs faint">${esc(s.email || s.id.slice(0, 8))}</div></div></div></td>
+        <td><div class="row nowrap" style="gap:10px"><div class="avatar">${esc(initialsOf(s.name))}</div><div style="min-width:0"><b>${esc(s.name || 'Chưa đặt tên')}</b> ${s.kind === 'cloud' ? '<span class="pill" title="Tự đăng ký, video lưu kho của bạn">☁ Đám mây</span>' : driveBadge(s)}<div class="xs faint">${esc(s.email || (s.kind === 'cloud' ? [s.owner?.name, s.phone].filter(Boolean).join(' · ') : '') || s.id.slice(0, 8))}</div></div></div></td>
         <td>${esc(s.planName || s.plan)}</td><td>${pill(s.effStatus)}</td>
         <td><div class="small">${s.expires ? fmtDate(s.expires) : '—'}</div><div class="xs ${s.daysLeft != null && s.daysLeft <= 7 ? '' : 'faint'}" style="${s.daysLeft != null && s.daysLeft <= 7 ? 'color:var(--bad)' : ''}">${daysTxt(s.daysLeft)}</div></td>
         <td class="num">${s.devices}</td><td class="num">${fmtNum(s.month)}</td><td class="small muted">${seenTxt(s.seen)}</td></tr>`).join('')}
@@ -347,7 +392,7 @@ async function pShops(page, top) {
   }
   async function load(btn) {
     setBusy(btn, true);
-    try { shops = (await api('shops')).shops; draw(); }
+    try { const d = await api('shops'); shops = d.shops; draw(); if (d.cloudError) toast('Máy chủ đám mây: ' + d.cloudError, 'bad', 5000); }
     catch (e) { $('#res').innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
     finally { setBusy(btn, false); }
   }
@@ -398,28 +443,28 @@ async function openShop(id, onChange) {
       <div>
         ${card('Thông tin', `<dl class="kv">
           <dt>Mã cửa hàng</dt><dd class="mono small">${esc(s.id)}</dd>
-          <dt>Email Google Drive</dt><dd>${esc(s.email || '—')} ${driveBadge(s)}</dd>
-          ${s.kind === 'hosted' ? `<dt>Quản lý</dt><dd>${esc(s.owner?.name || '—')}${s.owner?.phone ? ' · ' + esc(s.owner.phone) : ''}</dd><dt>Nhân viên</dt><dd>${fmtNum(s.staff || 0)} tài khoản</dd>` : ''}
+          ${s.kind === 'cloud' ? `<dt>Lưu trữ</dt><dd>☁ Kho ${esc(s.drive || '—')}${s.retention ? ' · giữ ' + s.retention + ' tháng' : ''}</dd>` : `<dt>Email Google Drive</dt><dd>${esc(s.email || '—')} ${driveBadge(s)}</dd>`}
+          ${s.kind === 'hosted' || s.kind === 'cloud' ? `<dt>Quản lý</dt><dd>${esc(s.owner?.name || '—')}${s.owner?.phone ? ' · ' + esc(s.owner.phone) : ''}</dd><dt>Nhân viên</dt><dd>${fmtNum(s.staff || 0)} tài khoản</dd>` : ''}
           <dt>Đăng ký</dt><dd>${s.created ? fmtDateTime(s.created) : '—'}</dd>
           <dt>Hoạt động</dt><dd>${seenTxt(s.seen)}</dd>
-          <dt>Phiên bản</dt><dd>Ứng dụng ${esc(s.appVer || '—')}${s.kind === 'hosted' ? ' · máy chủ trung tâm' : ` · mã Google v${s.scriptVer || '?'}${s.scriptVer && s.scriptVer < CFG.latestScriptVersion ? ' <span class="pill warn">cũ</span>' : ''}`}</dd>
+          <dt>Phiên bản</dt><dd>Ứng dụng ${esc(s.appVer || '—')}${s.kind === 'cloud' ? ' · máy chủ đám mây' : s.kind === 'hosted' ? ' · máy chủ trung tâm' : ` · mã Google v${s.scriptVer || '?'}${s.scriptVer && s.scriptVer < CFG.latestScriptVersion ? ' <span class="pill warn">cũ</span>' : ''}`}</dd>
           <dt>Số đơn</dt><dd>${fmtNum(s.month)} tháng này · ${fmtNum(s.total)} tổng</dd>
         </dl>
         <div class="form mt">
           <div class="field"><label>Tên cửa hàng (tài khoản đăng nhập)</label><input class="input" id="name" value="${esc(s.name)}" maxlength="80"><div class="hint">Đổi tên thì quản lý và nhân viên đăng nhập bằng tên mới, mật khẩu giữ nguyên.</div></div>
-          ${s.kind === 'hosted' ? `<div class="grid grid-2">
+          ${s.kind === 'hosted' || s.kind === 'cloud' ? `<div class="grid grid-2">
             <div class="field"><label>Người quản lý</label><input class="input" id="ownerName" value="${esc(s.owner?.name || '')}" maxlength="60" placeholder="Họ tên"></div>
             <div class="field"><label>SĐT quản lý</label><input class="input" id="ownerPhone" type="tel" value="${esc(s.owner?.phone || '')}" maxlength="30"></div></div>
-            <div class="field"><label>Email Google Drive lưu video</label><input class="input" id="email" type="email" value="${esc(s.email)}" placeholder="vd: cuahang@gmail.com" autocapitalize="off"><div class="hint">Đổi email thì Drive cũ bị ngắt, video mới lưu vào Drive của email mới sau khi chủ email kết nối. Video cũ vẫn nằm ở Drive cũ. Nhân viên, đơn hàng và cài đặt giữ nguyên.</div></div>` : ''}
+            ${s.kind === 'cloud' ? '' : `<div class="field"><label>Email Google Drive lưu video</label><input class="input" id="email" type="email" value="${esc(s.email)}" placeholder="vd: cuahang@gmail.com" autocapitalize="off"><div class="hint">Đổi email thì Drive cũ bị ngắt, video mới lưu vào Drive của email mới sau khi chủ email kết nối. Video cũ vẫn nằm ở Drive cũ. Nhân viên, đơn hàng và cài đặt giữ nguyên.</div></div>`}` : ''}
           <div class="field"><label>Liên hệ khách (SĐT, Zalo…)</label><input class="input" id="contact" value="${esc(s.contact)}" maxlength="200"></div>
           <div class="field"><label>Ghi chú nội bộ</label><textarea class="input" id="note" maxlength="1000" placeholder="Chỉ bạn thấy. Ví dụ: đã chuyển khoản 12/2, gói 1 năm">${esc(s.note)}</textarea></div>
           <button class="btn" id="saveInfo">${icon('check')}Lưu thông tin</button>
         </div>`)}
-        ${s.kind === 'hosted' ? card('Tài khoản & Google Drive', `<div class="list">
-          <div class="list-item"><div class="ico-box">${icon('drive')}</div><div class="grow"><b>Google Drive</b><div class="small muted">${s.connected ? 'Đã kết nối: ' + esc(s.drive) : 'Chưa kết nối. Gửi link kết nối cho chủ email ' + esc(s.email || '(chưa có email)')}</div></div><button class="btn sm" id="connLink">${icon('link', 's')}Link kết nối</button></div>
+        ${s.kind === 'hosted' || s.kind === 'cloud' ? card(s.kind === 'cloud' ? 'Tài khoản' : 'Tài khoản & Google Drive', `<div class="list">
+          ${s.kind === 'cloud' ? '' : `<div class="list-item"><div class="ico-box">${icon('drive')}</div><div class="grow"><b>Google Drive</b><div class="small muted">${s.connected ? 'Đã kết nối: ' + esc(s.drive) : 'Chưa kết nối. Gửi link kết nối cho chủ email ' + esc(s.email || '(chưa có email)')}</div></div><button class="btn sm" id="connLink">${icon('link', 's')}Link kết nối</button></div>`}
           <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Mật khẩu quản lý</b><div class="small muted">Đặt lại khi khách quên mật khẩu</div></div><button class="btn sm" id="ownerPw">Đặt lại</button></div>
         </div>`) : ''}
-        ${s.kind === 'hosted' ? card(`Chi nhánh (${(s.branches || []).length})`, `
+        ${s.kind === 'hosted' || s.kind === 'cloud' ? card(`Chi nhánh (${(s.branches || []).length})`, `
           <p class="small muted">Mỗi chi nhánh một tài khoản quản lý. Quản lý chi nhánh đăng nhập bằng tên cửa hàng <b>${esc(s.name)}</b> + mật khẩu chi nhánh, chỉ thấy nhân viên và đơn của chi nhánh mình.</p>
           ${s.branches ? `<div class="list">${s.branches.map((x, i) => `
             <div class="list-item"><div class="ico-box">${icon('branch')}</div>
@@ -459,10 +504,11 @@ async function openShop(id, onChange) {
     $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: readConfigEditor($('#cfg', b))}, 'Đã lưu cấu hình');
     $('#saveInfo', b).onclick = async e => {
       const btn = e.currentTarget;
-      const em = $('#email', b)?.value.trim();
+      const em = s.kind === 'cloud' ? undefined : $('#email', b)?.value.trim();
       const emailChanged = em != null && em.toLowerCase() !== String(s.email || '').toLowerCase();
       if (emailChanged && s.connected && !await confirmBox(`Đổi email Google Drive của <b>${esc(s.name)}</b> sang <b>${esc(em || '(trống)')}</b>?<br>Drive cũ (${esc(s.drive)}) sẽ bị ngắt. Chủ email mới cần mở link kết nối. Video cũ vẫn ở Drive cũ; nhân viên, đơn hàng, cài đặt giữ nguyên.`, {ok: 'Đổi email'})) return;
       const patch = {name: $('#name', b).value.trim(), contact: $('#contact', b).value.trim(), note: $('#note', b).value,
+        ...(s.kind === 'cloud' ? {ownerName: $('#ownerName', b).value.trim(), ownerPhone: $('#ownerPhone', b).value.trim()} : {}),
         ...(em != null ? {email: em, ownerName: $('#ownerName', b).value.trim(), ownerPhone: $('#ownerPhone', b).value.trim()} : {})};
       setBusy(btn, true);
       try {
@@ -523,7 +569,7 @@ async function openShop(id, onChange) {
       run(e.target.closest('button') || x, async () => { await api('deviceRemove', {shopId: id, deviceId: x.dataset.rmdev}); return api('shopGet', {shopId: id}); }, 'Đã gỡ thiết bị');
     });
     $('#del', b).onclick = async () => {
-      if (!await confirmBox(`${s.kind === 'hosted' ? `Xóa hẳn cửa hàng <b>${esc(s.name)}</b>? Mọi thiết bị của cửa hàng sẽ bị đăng xuất, dữ liệu đơn trên máy chủ bị xóa. Video vẫn còn trong Google Drive của cửa hàng.` : `Xóa <b>${esc(s.name)}</b> khỏi danh sách? Nếu cửa hàng vẫn dùng ứng dụng, họ sẽ tự đăng ký lại như cửa hàng mới (dùng thử). Muốn chặn hẳn, hãy dùng <b>Khóa</b>.`}`, {danger: true, ok: 'Xóa'})) return;
+      if (!await confirmBox(`${s.kind === 'cloud' ? `Xóa hẳn cửa hàng <b>${esc(s.name)}</b>? Mọi thiết bị bị đăng xuất, <b>toàn bộ video của cửa hàng trong kho sẽ bị xóa</b> trong vòng vài giờ.` : s.kind === 'hosted' ? `Xóa hẳn cửa hàng <b>${esc(s.name)}</b>? Mọi thiết bị của cửa hàng sẽ bị đăng xuất, dữ liệu đơn trên máy chủ bị xóa. Video vẫn còn trong Google Drive của cửa hàng.` : `Xóa <b>${esc(s.name)}</b> khỏi danh sách? Nếu cửa hàng vẫn dùng ứng dụng, họ sẽ tự đăng ký lại như cửa hàng mới (dùng thử). Muốn chặn hẳn, hãy dùng <b>Khóa</b>.`}`, {danger: true, ok: 'Xóa'})) return;
       try { await api('shopDelete', {shopId: id}); toast('Đã xóa cửa hàng'); d.close(); changed(); } catch (e) { toast(e.message, 'bad'); }
     };
   }
@@ -683,6 +729,7 @@ async function pConfig(page, top) {
     </div>
     <div>
       <div id="oauthBox"></div>
+      <div id="cloudBox"></div>
       ${card('Thông báo tới mọi cửa hàng', `<div class="form">
         <div class="field"><textarea class="input" id="annText" maxlength="500" placeholder="Ví dụ: Tối nay 23h bảo trì 15 phút. Liên hệ Zalo để được hỗ trợ.">${esc(an.text || '')}</textarea></div>
         <div class="field"><label>Mức độ</label><select class="input" id="annLevel">${[['info', 'Thông tin (xanh)'], ['warn', 'Lưu ý (vàng)'], ['bad', 'Quan trọng (đỏ)']].map(([k, t]) => `<option value="${k}" ${an.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -699,6 +746,7 @@ async function pConfig(page, top) {
     </div></div>
     <div class="save-bar"><span class="small muted grow">Thay đổi đến ứng dụng của khách trong tối đa 30 phút (hoặc khi họ mở lại ứng dụng).</span><button class="btn pri lg" id="save">${icon('check')}Lưu cấu hình</button></div>`;
   oauthCard($('#oauthBox'));
+  cloudCard($('#cloudBox'));
   $('#save').onclick = async e => {
     const btn = e.currentTarget;
     const config = {
@@ -714,6 +762,95 @@ async function pConfig(page, top) {
     try { CFG = (await api('configSet', {config})).config; toast('Đã lưu cấu hình'); }
     catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
   };
+}
+
+// ================================================================ máy chủ đám mây
+async function cloudCard(box) {
+  if (!CLOUD || !box) return;
+  let c;
+  try { c = (await cloudApi('configSync', {})).config; } catch (e) {
+    box.innerHTML = card('Khách tự đăng ký (máy chủ đám mây)', `<div class="alert warn">${icon('alert')}<div class="small">${esc(e.message)}</div></div>`); return;
+  }
+  box.innerHTML = card('Khách tự đăng ký (máy chủ đám mây)', `<div class="form">
+    <label class="switch"><div><div style="font-weight:600">Cho khách tự đăng ký</div><div class="hint">Khách bấm <b>Đăng ký cửa hàng mới</b> trên app, không cần email. Video lưu vào <a href="#/kho">kho lưu trữ</a> của bạn.</div></div><input type="checkbox" id="cSign" ${c.cloudSignup !== false ? 'checked' : ''}></label>
+    <div class="field"><label>Giữ video tối đa</label><select class="input" id="cKeep">${[1, 2, 3, 6, 12].map(n => `<option value="${n}" ${+c.cloudKeepMonths === n ? 'selected' : ''}>${n} tháng</option>`).join('')}</select>
+      <div class="hint">Video cũ hơn bị xóa hẳn khỏi kho để tiết kiệm dung lượng. Cửa hàng có thể chọn ngắn hơn.</div></div>
+    <button class="btn" id="cSave">${icon('check')}Lưu</button></div>`);
+  $('#cSave', box).onclick = async e => {
+    const btn = e.currentTarget; setBusy(btn, true);
+    try { await cloudApi('configSync', {config: {cloudSignup: $('#cSign', box).checked, cloudKeepMonths: +$('#cKeep', box).value}}); toast('Đã lưu'); }
+    catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
+  };
+}
+
+const TB = 1099511627776;
+const fmtSize = b => b >= TB ? (b / TB).toFixed(2) + ' TB' : b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
+const pctOf = s => s.quota ? s.used / s.quota * 100 : 0;
+function storeAlerts(stores) {
+  if (!CLOUD || !stores) return '';
+  const act = stores.filter(s => s.active && !s.error);
+  const free = act.reduce((n, s) => n + Math.max(0, (s.quota || 0) * 0.95 - s.used), 0);
+  const msgs = [];
+  if (!stores.length) msgs.push(['warn', 'Chưa có kho lưu trữ nào. Khách tự đăng ký chưa tải video lên được. <a href="#/kho">Thêm kho</a>']);
+  stores.filter(s => s.error).forEach(s => msgs.push(['bad', `Kho <b>${esc(s.email)}</b> bị lỗi: ${esc(s.error)} <a href="#/kho">Xem</a>`]));
+  stores.filter(s => s.active && !s.error && pctOf(s) >= 85).forEach(s => msgs.push(['warn', `Kho <b>${esc(s.email)}</b> đã dùng ${pctOf(s).toFixed(0)}%. Video mới sẽ tự chuyển sang kho khác khi đạt 95%.`]));
+  if (stores.length && free < 200 * 1073741824) msgs.push(['bad', `Tổng dung lượng trống của các kho chỉ còn <b>${fmtSize(free)}</b>. Hãy <a href="#/kho">thêm kho</a> mới.`]);
+  return msgs.map(([k, m]) => `<div class="alert ${k} mb">${icon('alert')}<div class="grow small">${m}</div></div>`).join('');
+}
+
+async function pStores(page, top) {
+  refreshBtn(top, btn => load(btn));
+  page.innerHTML = skeleton(3);
+  async function load(btn) {
+    setBusy(btn, true);
+    try {
+      const {stores} = await cloudApi('stores');
+      if (!page.isConnected) return;
+      const used = stores.reduce((n, s) => n + s.used, 0), quota = stores.reduce((n, s) => n + (s.quota || 0), 0);
+      page.innerHTML = `${storeAlerts(stores)}
+        <div class="grid grid-4 mb">
+          <div class="card kpi"><div class="label small muted">${icon('drive', 's')}Số kho</div><div class="val">${stores.length}</div><div class="sub">${stores.filter(s => s.active && !s.error).length} đang hoạt động</div></div>
+          <div class="card kpi"><div class="label small muted">${icon('package', 's')}Đã dùng</div><div class="val">${fmtSize(used)}</div><div class="sub">trên ${fmtSize(quota)}</div></div>
+          <div class="card kpi"><div class="label small muted">${icon('chart', 's')}Còn trống</div><div class="val">${fmtSize(Math.max(0, quota - used))}</div><div class="sub">≈ ${fmtNum(Math.floor(Math.max(0, quota - used) / 15728640))} đơn 2 phút</div></div>
+          <div class="card kpi"><div class="label small muted">${icon('video', 's')}Video</div><div class="val">${fmtNum(stores.reduce((n, s) => n + (s.files || 0), 0))}</div><div class="sub">trong mọi kho</div></div>
+        </div>
+        ${card('Các kho lưu trữ', `<p class="small muted">Mỗi kho là một tài khoản Google (nên có gói Google One lớn, chỉ dùng cho việc này). Cửa hàng tự đăng ký lưu video vào kho đang dùng; kho đầy 95%, bị lỗi hay bạn tạm dừng thì video mới <b>tự chuyển</b> sang kho còn trống nhiều nhất. Video cũ vẫn xem được ở kho cũ.</p>
+          <div class="list">${stores.map(s => `<div class="list-item" style="align-items:flex-start">
+            <div class="ico-box">${icon('drive')}</div>
+            <div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(s.email)}</b>
+              <div class="row between small mt-s"><span class="muted">${fmtSize(s.used)} / ${s.quota ? fmtSize(s.quota) : 'không giới hạn'}</span>
+                <span>${s.error ? '<span class="pill bad">Lỗi</span>' : s.active ? '<span class="pill ok">Đang hoạt động</span>' : '<span class="pill">Tạm dừng</span>'}</span></div>
+              ${s.quota ? `<div class="meter mt-s"><i style="width:${Math.min(100, pctOf(s)).toFixed(1)}%;${pctOf(s) >= 85 ? 'background:var(--warn)' : ''}"></i></div>` : ''}
+              ${s.error ? `<div class="small mt-s" style="color:var(--bad)">${esc(s.error)}</div>` : ''}
+              <div class="xs faint mt-s">${fmtNum(s.files || 0)} video · ${fmtNum(s.shops || 0)} cửa hàng · thêm ${fmtDate(s.created)}${s.checked ? ' · kiểm tra ' + fmtDateTime(s.checked) : ''}</div>
+              <div class="row mt-s">
+                <button class="btn sm" data-ref="${esc(s.id)}">${icon('refresh', 's')}Kiểm tra</button>
+                ${s.error ? `<button class="btn sm pri" data-relink>${icon('link', 's')}Kết nối lại</button>` : ''}
+                <button class="btn sm" data-act="${esc(s.id)}" data-on="${s.active ? 0 : 1}">${s.active ? 'Tạm dừng' : 'Bật lại'}</button>
+                ${s.files ? '' : `<button class="btn sm ghost" data-del="${esc(s.id)}" style="color:var(--bad)">${icon('trash', 's')}Gỡ</button>`}
+              </div></div></div>`).join('') || '<p class="small muted">Chưa có kho nào.</p>'}</div>
+          <button class="btn pri mt" id="addStore">${icon('plus')}Thêm kho lưu trữ</button>
+          <div class="hint mt-s">Bấm thêm kho, đăng nhập tài khoản Google làm kho, tích quyền Google Drive. Muốn kết nối lại kho bị lỗi: bấm thêm kho và đăng nhập đúng tài khoản đó.</div>`)}`;
+      $('#addStore', page).onclick = e => addStore(e.currentTarget);
+      $$('[data-relink]', page).forEach(b => b.onclick = e => addStore(e.currentTarget));
+      $$('[data-ref]', page).forEach(b => b.onclick = async () => { setBusy(b, true); try { await cloudApi('storeRefresh', {id: b.dataset.ref}); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(b, false); } });
+      $$('[data-act]', page).forEach(b => b.onclick = async () => { setBusy(b, true); try { await cloudApi('storeUpdate', {id: b.dataset.act, active: b.dataset.on === '1'}); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(b, false); } });
+      $$('[data-del]', page).forEach(b => b.onclick = async () => {
+        if (!await confirmBox('Gỡ kho này khỏi danh sách? (Không xóa gì trong Google Drive của tài khoản đó)', {ok: 'Gỡ', danger: true})) return;
+        try { await cloudApi('storeDelete', {id: b.dataset.del}); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); }
+      });
+    } catch (e) { if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
+    finally { setBusy(btn, false); }
+  }
+  await load();
+}
+async function addStore(btn) {
+  setBusy(btn, true);
+  try {
+    await syncCloud();
+    const r = await cloudApi('storeLink');
+    location.href = appBase() + 'ket-noi.html?c=' + encodeURIComponent(r.connect);
+  } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(btn, false); }
 }
 
 // ================================================================ nhật ký
@@ -783,7 +920,7 @@ async function pAccount(page) {
 
 // ================================================================ khởi động
 async function boot() {
-  try { defaultUrl = (await (await fetch('config.json', {cache: 'no-store'})).json()).licenseServer || ''; } catch { defaultUrl = ''; }
+  try { const j = await (await fetch('config.json', {cache: 'no-store'})).json(); defaultUrl = j.licenseServer || ''; CLOUD = j.cloudServer || ''; } catch { defaultUrl = ''; }
   const a = adm.get();
   if (defaultUrl && a.url !== defaultUrl) adm.set({url: defaultUrl}); // máy chủ trong config.json luôn được ưu tiên
   const b = adm.get();
@@ -795,6 +932,7 @@ async function boot() {
     SRV_VER = d.version || 0;
     adm.patch({sheetUrl: d.sheetUrl});
     shell();
+    if (CLOUD && Date.now() - (+localStorage.getItem('qd_csync') || 0) > 6 * 36e5) { localStorage.setItem('qd_csync', Date.now()); syncCloud(); }
   } catch (e) {
     if (e.auth) { adm.patch({key: ''}); authScreen(e.message); } else authScreen(e.message);
   }

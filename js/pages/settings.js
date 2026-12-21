@@ -1,5 +1,6 @@
 // Trang Cài đặt
 import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
+import {install} from '../install.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, passKey} from '../api.js';
 import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, canRecord, stationOn, setStationOn, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
@@ -11,8 +12,6 @@ import {logout, applyTheme, vendorButtons} from '../main.js';
 import {CARRIERS, customRules, carrierPill, detectCarrier} from '../carrier.js';
 import {play, SOUND_LIST, hasVoice} from '../sound.js';
 
-let installEvt = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 
 const TABS = [
   ['cuahang', 'store', 'Cửa hàng'],
@@ -135,7 +134,8 @@ function cuahang(el) {
       <div class="row mt"><button class="btn" id="editOwner">${icon('edit', 's')}Sửa thông tin quản lý</button></div>
       <div class="hint mt-s">Đổi thông tin quản lý, email Drive hay mật khẩu quản lý <b>không ảnh hưởng</b> tới tài khoản nhân viên, camera, đơn hàng và các cài đặt khác của cửa hàng.</div>`) : '') +
     card('Kho lưu trữ Google Drive', `
-      ${s.hosted ? `<div class="list-item" style="padding-top:0"><div class="ico-box">${icon('drive')}</div><div class="grow" id="driveSt">${driveStatus(s)}</div><button class="btn ${s.drive?.connected ? '' : 'pri'}" id="connDrive">${icon('link', 's')}${s.drive?.connected ? 'Kết nối lại' : 'Kết nối Google Drive'}</button></div>
+      ${s.cloud ? `<div class="list-item" style="padding-top:0"><div class="ico-box">${icon('drive')}</div><div class="grow"><b>Lưu trên kho của nhà cung cấp</b><div class="small muted">Video tự tải lên Google Drive của nhà cung cấp, không cần kết nối Drive. Tải xong là tự xóa khỏi máy.</div></div></div>` : ''}
+      ${s.hosted && !s.cloud ? `<div class="list-item" style="padding-top:0"><div class="ico-box">${icon('drive')}</div><div class="grow" id="driveSt">${driveStatus(s)}</div><button class="btn ${s.drive?.connected ? '' : 'pri'}" id="connDrive">${icon('link', 's')}${s.drive?.connected ? 'Kết nối lại' : 'Kết nối Google Drive'}</button></div>
       <div class="row mb"><button class="btn sm" id="chMail">${icon('edit', 's')}Đổi email lưu trữ</button><span class="small muted">Chuyển video mới sang Google Drive của email khác</span></div>` : ''}
       <div id="storage" class="mb"><div class="skel" style="height:10px"></div></div>
       <div class="row">
@@ -143,9 +143,9 @@ function cuahang(el) {
         ${s.sheetUrl ? `<a class="btn" href="${esc(s.sheetUrl)}" target="_blank" rel="noopener">${icon('table')}Google Sheet dữ liệu</a>` : ''}
       </div>
       <div class="field mt"><label>Tự xóa video cũ</label>
-        <select class="input" id="retention">${[[0, 'Không bao giờ (giữ mãi)'], [1, 'Sau 1 tháng'], [3, 'Sau 3 tháng'], [6, 'Sau 6 tháng'], [12, 'Sau 12 tháng'], [24, 'Sau 24 tháng']]
-          .map(([v, t]) => `<option value="${v}" ${(s.retentionMonths || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <div class="hint">Mỗi đêm hệ thống tự chuyển video quá hạn vào Thùng rác của Drive. Đơn <b>gắn cờ khiếu nại</b> luôn được giữ lại.</div></div>`) +
+        <select class="input" id="retention">${[[0, 'Không bao giờ (giữ mãi)'], [1, 'Sau 1 tháng'], [2, 'Sau 2 tháng'], [3, 'Sau 3 tháng'], [6, 'Sau 6 tháng'], [12, 'Sau 12 tháng'], [24, 'Sau 24 tháng']]
+          .filter(([v]) => s.cloud ? v && v <= (s.keepMax || 3) : v !== 2).map(([v, t]) => `<option value="${v}" ${(s.retentionMonths || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <div class="hint">${s.cloud ? `Video được giữ tối đa <b>${s.keepMax || 3} tháng</b> theo gói của nhà cung cấp, quá hạn thì tự xóa. Tải video quan trọng về máy nếu cần giữ lâu hơn.` : 'Mỗi đêm hệ thống tự chuyển video quá hạn vào Thùng rác của Drive. Đơn <b>gắn cờ khiếu nại</b> luôn được giữ lại.'}</div></div>`) +
     card('Bảo mật', `
       <div class="list">
         <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu quản lý</b><div class="small muted">Máy đăng nhập bằng mật khẩu quản lý phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
@@ -179,13 +179,14 @@ function cuahang(el) {
     } catch (ex) { toast(ex.message, 'bad'); setBusy(btn, false); }
   });
   call('settings', {}).then(d => {
-    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, ...(d.hosted ? {drive: d.drive, ownerEmail: d.ownerEmail, ...(d.owner ? {owner: d.owner} : {})} : {})});
+    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, ...(d.keepMax ? {keepMax: d.keepMax} : {}), ...(d.hosted ? {drive: d.drive, ownerEmail: d.ownerEmail, ...(d.owner ? {owner: d.owner} : {})} : {})});
     if (d.hosted && $('#driveSt', el)) $('#driveSt', el).innerHTML = driveStatus(d);
     if (d.owner && $('#ownerBox', el)) $('#ownerBox', el).innerHTML = ownerView(session.get());
     if (d.driveError) { const b = $('#storage', el); if (b) b.innerHTML = ''; return; }
     const box = $('#storage', el);
     if (!box) return;
-    box.innerHTML = d.storageLimit
+    box.innerHTML = d.cloud ? `<div class="row between small"><span class="muted">Video của cửa hàng đang lưu</span><b>${fmtBytes(d.storageUsed)}</b></div>`
+      : d.storageLimit
       ? `<div class="row between small"><span class="muted">Google Drive đã dùng</span><b>${fmtBytes(d.storageUsed)} / ${fmtBytes(d.storageLimit)}</b></div><div class="meter mt-s"><i style="width:${Math.min(100, d.storageUsed / d.storageLimit * 100).toFixed(1)}%"></i></div>`
       : `<div class="small muted">Không đọc được dung lượng Drive.</div>`;
   }).catch(ex => { const b = $('#storage', el); if (b) b.innerHTML = `<div class="small" style="color:var(--bad)">${esc(ex.message)}</div>`; });
@@ -206,7 +207,7 @@ const ownerView = s => {
     ${row('store', 'Tài khoản đăng nhập (tên cửa hàng)', esc(s.shopName))}
     ${row('user', 'Người quản lý', o.name ? esc(o.name) : '<span class="muted" style="font-weight:400">Chưa nhập</span>')}
     ${row('phone', 'Số điện thoại', o.phone ? esc(o.phone) : '<span class="muted" style="font-weight:400">Chưa nhập</span>')}
-    ${row('drive', 'Email Google Drive lưu video', esc(s.drive?.wanted || s.ownerEmail || '—'))}
+    ${s.cloud ? '' : row('drive', 'Email Google Drive lưu video', esc(s.drive?.wanted || s.ownerEmail || '—'))}
   </div>`;
 };
 
@@ -218,7 +219,7 @@ function editOwner(done, mailOnly) {
     body: `<form class="form" id="of" autocomplete="off">
       <div class="field" ${mailOnly ? 'hidden' : ''}><label>Người quản lý</label><input class="input" name="name" maxlength="60" value="${esc(o.name || '')}" placeholder="Họ tên"></div>
       <div class="field" ${mailOnly ? 'hidden' : ''}><label>Số điện thoại</label><input class="input" name="phone" type="tel" maxlength="30" value="${esc(o.phone || '')}"></div>
-      <div class="field"><label>Email Google Drive lưu video</label><input class="input" name="email" type="email" required autocapitalize="off" value="${esc(oldEmail)}">
+      <div class="field" ${s.cloud ? 'hidden' : ''}><label>Email Google Drive lưu video</label><input class="input" name="email" type="email" ${s.cloud ? '' : 'required'} autocapitalize="off" value="${esc(oldEmail)}">
         <div class="hint">Đổi sang email khác: Drive cũ bị ngắt, bạn cần <b>kết nối Google Drive bằng email mới</b>. Video cũ vẫn nằm trong Drive cũ.</div></div>
       <div class="field" id="curBox" hidden><label>Mật khẩu quản lý hiện tại</label><input class="input" name="cur" type="password" autocomplete="current-password">
         <div class="hint">Cần để xác nhận đổi email.</div></div>
@@ -965,20 +966,12 @@ function chiase(el) {
   };
   $('#saveDn', el).onclick = () => { settings.set('deviceName', $('#dn', el).value.trim() || deviceName()); toast('Đã lưu'); document.getElementById('devName') && (document.getElementById('devName').textContent = settings.get('deviceName')); };
   bindSettings(el, k => { if (k === 'theme') applyTheme(); });
-  $('#install', el)?.addEventListener('click', async () => {
-    if (!installEvt) return;
-    installEvt.prompt();
-    await installEvt.userChoice.catch(() => {});
-    installEvt = null;
-    chiase(el);
-  });
+  $('#install', el)?.addEventListener('click', async () => { if (await install()) chiase(el); });
 }
 
 function installGuide() {
   if (isStandalone()) return `<div class="alert ok">${icon('check')}<div>Ứng dụng đã được cài trên thiết bị này.</div></div>`;
-  if (installEvt) return `<p class="small muted">Cài để mở nhanh như ứng dụng thật, toàn màn hình, không có thanh địa chỉ.</p><button class="btn pri" id="install">${icon('download')}Cài ứng dụng</button>`;
-  if (isIOS()) return `<ol class="steps"><li><div>Mở bằng <b>Safari</b></div></li><li><div>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên)</div></li><li><div>Chọn <b>Thêm vào MH chính</b> → <b>Thêm</b></div></li></ol>`;
-  return `<ol class="steps"><li><div>Mở bằng <b>Chrome</b> hoặc <b>Edge</b></div></li><li><div>Bấm menu <b>⋮</b> → <b>Cài đặt ứng dụng</b> / <b>Thêm vào màn hình chính</b></div></li></ol>`;
+  return `<p class="small muted">Cài để mở nhanh như ứng dụng thật, toàn màn hình, không có thanh địa chỉ.</p><button class="btn pri" id="install">${icon('download')}Cài ứng dụng lên màn hình chính</button>`;
 }
 
 // ---------------------------------------------------------------- hỗ trợ

@@ -4,11 +4,11 @@
 import {$, esc} from './util.js';
 import {icon} from './ui.js';
 import {call, passKey} from './api.js';
-import {loadAppConfig, serverUrlOf} from './license.js';
+import {loadAppConfig, serverUrlOf, cloudUrlOf} from './license.js';
 
 const root = document.getElementById('app');
 const here = location.origin + location.pathname;
-const SUB = {drive: 'Kết nối Google Drive', update: 'Cập nhật mã Google của cửa hàng', install: 'Cài mã Google cho cửa hàng'};
+const SUB = {drive: 'Kết nối Google Drive', update: 'Cập nhật mã Google của cửa hàng', install: 'Cài mã Google cho cửa hàng', store: 'Thêm kho lưu trữ của nhà cung cấp'};
 const page = (inner, kind = 'drive') => {
   root.innerHTML = `<div style="min-height:100vh;display:grid;place-items:center;padding:20px"><div class="card" style="max-width:480px;width:100%"><div class="card-body" style="padding:28px">
     <div class="row nowrap mb" style="gap:10px"><img src="img/icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px"><div><b>Quay & Quản lý đơn</b><div class="small muted">${SUB[kind] || SUB.drive}</div></div></div>
@@ -38,6 +38,13 @@ function doneDrive(d) {
     <p class="mt-s">Video của <b>${esc(d.shopName)}</b> sẽ lưu vào Google Drive <b>${esc(d.email)}</b>, trong thư mục <b>QuayQuanLyDon</b>.</p>
     <p class="small muted">Bạn có thể đóng trang này và quay lại ứng dụng. Video đang chờ sẽ tự tải lên.</p></div>
     <a class="btn pri block mt" href="./">${icon('video')}Mở ứng dụng</a>`);
+}
+
+function doneStore(d) {
+  page(`<div class="empty" style="padding:6px 0">${icon('check', 'xl')}<h2 class="mt-s">Đã thêm kho lưu trữ</h2>
+    <p class="mt-s">Tài khoản <b>${esc(d.email)}</b> đã thành kho lưu video cho các cửa hàng tự đăng ký${d.quota ? ` (dung lượng ${(d.quota / 1099511627776).toFixed(d.quota >= 1099511627776 ? 1 : 3)} TB)` : ''}.</p>
+    <p class="small muted">Khi kho đang dùng gần đầy (95%) hoặc bị lỗi, video mới tự chuyển sang kho còn trống nhiều nhất.</p></div>
+    <a class="btn pri block mt" href="admin.html">${icon('shield')}Về trang quản trị</a>`, 'store');
 }
 
 function doneUpdate(d) {
@@ -80,8 +87,10 @@ function doneInstall(d) {
 
 async function boot() {
   await loadAppConfig();
-  const server = serverUrlOf();
   const q = new URLSearchParams(location.search);
+  const cc = q.get('state') || q.get('c') || '';
+  // mã bắt đầu bằng cf_: kết nối của máy chủ đám mây
+  const server = /^cf_/.test(cc) && cloudUrlOf() ? cloudUrlOf() : serverUrlOf();
   if (!server) return bad('Ứng dụng chưa có máy chủ quản lý. Liên hệ nhà cung cấp.');
   // quay về từ Google
   if (q.get('state') && (q.get('code') || q.get('error'))) {
@@ -91,7 +100,7 @@ async function boot() {
     page(`<div class="center" style="padding:30px"><span class="spin"></span><p class="muted mt">Đang xử lý, có thể mất tới 1 phút…</p></div>`, k0);
     try {
       const d = await call('oauthDone', {c, code: q.get('code'), redirectUri: here}, {url: server, key: '', timeout: 180000});
-      return d.kind === 'update' ? doneUpdate(d) : d.kind === 'install' ? doneInstall(d) : doneDrive(d);
+      return d.kind === 'update' ? doneUpdate(d) : d.kind === 'install' ? doneInstall(d) : d.kind === 'store' ? doneStore(d) : doneDrive(d);
     } catch (e) {
       return errBox(c, k0, e.message);
     }
@@ -116,6 +125,13 @@ async function boot() {
         ${unverified}
         <li><div><b>Tích chọn tất cả quyền</b> rồi bấm <b>Tiếp tục</b>.</div></li></ol>
       <button class="btn pri lg block mt" id="go">${icon('drive')}Đăng nhập Google & cài đặt</button>`, kind);
+  } else if (kind === 'store') {
+    page(`<h2 style="margin:0 0 8px">Thêm kho lưu trữ</h2>
+      <p class="muted" style="margin-top:0">Tài khoản Google bạn đăng nhập sẽ dùng làm <b>kho lưu video</b> cho các cửa hàng tự đăng ký. Nên dùng tài khoản có gói Google One lớn (2TB, 5TB…), chỉ dùng riêng cho việc này.</p>
+      <ol class="steps small"><li><div>Bấm nút dưới, đăng nhập tài khoản Google làm kho.</div></li>
+        ${unverified}
+        <li><div><b>Tích chọn quyền Google Drive</b> rồi bấm <b>Tiếp tục</b>.</div></li></ol>
+      <button class="btn pri lg block mt" id="go">${icon('drive')}Đăng nhập Google & thêm kho</button>`, kind);
   } else {
     page(`<h2 style="margin:0 0 8px">Kết nối Google Drive</h2>
       <p class="muted" style="margin-top:0">Cửa hàng <b>${esc(info.shopName)}</b> lưu video quay đơn vào Google Drive${info.email ? ` của <b>${esc(info.email)}</b>` : ''}.</p>
@@ -128,7 +144,7 @@ async function boot() {
   $('#go').onclick = () => {
     sessionStorage.setItem('qd_ck', kind);
     const p = new URLSearchParams({client_id: info.clientId, redirect_uri: here, response_type: 'code', scope: info.scope, state: c,
-      ...(kind === 'drive' ? {access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true'} : {access_type: 'online', prompt: 'select_account consent'})});
+      ...(kind === 'drive' || kind === 'store' ? {access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true'} : {access_type: 'online', prompt: 'select_account consent'})});
     if (info.email) p.set('login_hint', info.email);
     location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + p;
   };

@@ -204,7 +204,8 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 @keyframes pop { from { transform: translateY(8px) scale(.98); opacity: 0; } }
 .dialog-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px 14px; }
 .dialog-head h2 { flex: 1; min-width: 0; }
-.dialog-body { padding: 4px 20px 20px; overflow: auto; }
+.dialog-body { padding: 4px 20px 20px; overflow: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
+.dialog-head, .dialog-foot { flex-shrink: 0; }
 .dialog-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 14px 20px; border-top: 1px solid var(--line); }
 @media (max-width: 700px) {
   .overlay { padding: 0; align-items: flex-end; }

@@ -7,6 +7,7 @@ import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
 import {license, loadAppConfig, serverUrlOf} from './license.js';
+import {installBar} from './install.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
 import * as ordersPage from './pages/orders.js';
@@ -50,7 +51,7 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <div id="licBar"></div>
+      <div id="licBar"></div><div id="instSlot"></div>
       <main class="content" id="page"></main>
     </div>
     <nav class="bottom-nav">${nav}</nav>
@@ -119,7 +120,7 @@ function renderLicense() {
   if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>. Liên hệ nhà cung cấp để gia hạn.']);
   if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.`]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
-  if (s?.hosted && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
+  if (s?.hosted && !s.cloud && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
   if (s && !s.hosted && s.shopId && l?.latestScriptVersion > (s.scriptVersion || 0)) msgs.push(['info', isOwner() ? `Có bản cập nhật mã Google của cửa hàng (bản ${l.latestScriptVersion}). <a href="#/cai-dat?tab=cuahang">Cập nhật ngay</a>, chỉ cần đăng nhập Google.` : 'Có bản cập nhật mã Google của cửa hàng. Báo quản lý cửa hàng vào Cài đặt → Cửa hàng bấm Cập nhật.']);
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
 }
@@ -202,6 +203,7 @@ export function onLoggedIn() {
   if (!refreshTimer) refreshTimer = setInterval(() => { if (session.get()?.key && navigator.onLine && !document.hidden) refreshShop(); }, 5 * 60e3);
   if (!location.hash || location.hash === '#/') location.hash = homeRoute(); // hashchange -> route()
   else route();
+  setTimeout(installBar, 4000);
 }
 
 // ---------------------------------------------------------------- tự làm mới: cấu hình tài khoản + dữ liệu, không cần tải lại trang
@@ -252,7 +254,7 @@ async function refreshShop() {
     const d = await call('login', {}, {timeout: 30000});
     session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
       shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null,
-      hosted: !!d.hosted, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || []});
+      hosted: !!d.hosted, cloud: !!d.cloud, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || []});
     renderLicense();
     if (JSON.stringify([session.get().role, session.get().account, canRecord()]) !== before) {
       // quản lý vừa đổi tên của tài khoản này

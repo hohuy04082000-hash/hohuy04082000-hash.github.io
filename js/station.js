@@ -192,29 +192,39 @@ export class Station extends EventTarget {
     }
   }
 
+  // chữ trên video: vẽ sẵn ra một tấm ảnh, mỗi giây vẽ lại 1 lần (đồng hồ đổi), các khung hình còn lại chỉ dán ảnh -> nhẹ máy
   drawOverlay(o, now, w, h) {
+    const sec = Math.floor(now / 1000);
+    const c = this.ovl || (this.ovl = {cv: document.createElement('canvas'), key: ''});
+    const key = sec + '|' + w + 'x' + h + '|' + o.code + '|' + o.type + '|' + (o.staff || '') + '|' + (o.dup?.at || '') + '|' + settings.get('overlayShop');
+    if (c.key !== key) {
+      c.key = key;
+      const fs = Math.max(14, Math.round(Math.min(w, h) / 20));
+      const lines = [];
+      if (settings.get('overlayShop')) lines.push([session.get()?.shopName || '', .8]);
+      lines.push([`Mã đơn: ${o.code}`, 1]);
+      lines.push([`${typeLabel(o.type)}${o.staff ? ' · ' + o.staff : ''}`, .85]);
+      if (o.dup) lines.push([`QUAY LẠI · đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)}`, .8]);
+      lines.push([fmtClock(now), 1]);
+      const rows = lines.filter(l => l[0]);
+      const font = k => `600 ${Math.round(fs * k)}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
+      const x = c.cv.getContext('2d');
+      let bw = 0;
+      rows.forEach(([t, k]) => { x.font = font(k); bw = Math.max(bw, x.measureText(t).width); });
+      const lh = fs * 1.3;
+      c.w = Math.ceil(bw + fs * 1.1); c.h = Math.ceil(lh * rows.length + fs * .55);
+      c.cv.width = c.w; c.cv.height = c.h;
+      x.fillStyle = 'rgba(0,0,0,.55)';
+      x.fillRect(0, 0, c.w, c.h);
+      x.fillStyle = '#fff';
+      rows.forEach(([t, k], i) => { x.font = font(k); x.fillText(t, fs * .55, lh * (i + 1)); });
+      c.fs = fs;
+    }
     const x = this.ctx;
-    const fs = Math.max(14, Math.round(Math.min(w, h) / 20));
-    const lines = [];
-    if (settings.get('overlayShop')) lines.push([session.get()?.shopName || '', .8]);
-    lines.push([`Mã đơn: ${o.code}`, 1]);
-    lines.push([`${typeLabel(o.type)}${o.staff ? ' · ' + o.staff : ''}`, .85]);
-    if (o.dup) lines.push([`QUAY LẠI · đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)}`, .8]);
-    lines.push([fmtClock(now), 1]);
-    const rows = lines.filter(l => l[0]);
-    let bw = 0;
-    rows.forEach(([t, k]) => { x.font = `600 ${Math.round(fs * k)}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`; bw = Math.max(bw, x.measureText(t).width); });
-    const lh = fs * 1.3;
-    x.fillStyle = 'rgba(0,0,0,.55)';
-    x.fillRect(0, 0, bw + fs * 1.1, lh * rows.length + fs * .55);
-    x.fillStyle = '#fff';
-    rows.forEach(([t, k], i) => {
-      x.font = `600 ${Math.round(fs * k)}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
-      x.fillText(t, fs * .55, lh * (i + 1));
-    });
+    x.drawImage(c.cv, 0, 0);
     // chấm đỏ góc phải
     x.fillStyle = '#e11d48';
-    x.beginPath(); x.arc(w - fs * 1.2, fs * 1.2, fs * .45, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(w - c.fs * 1.2, c.fs * 1.2, c.fs * .45, 0, Math.PI * 2); x.fill();
   }
 
   // đọc mã (được gọi lần lượt từng camera)
