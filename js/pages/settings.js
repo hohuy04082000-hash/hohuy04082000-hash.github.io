@@ -6,6 +6,7 @@ import {call, passKey} from '../api.js';
 import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, canRecord, stationOn, setStationOn, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
 import {license, serverUrlOf} from '../license.js';
+import {canPay, openPay} from '../pay.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
 import {logout, applyTheme, vendorButtons} from '../main.js';
@@ -88,7 +89,7 @@ function licenseCard(s) {
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
     </div>
     ${!s.hosted && serverUrlOf() ? scriptBox(s, l) : ''}
-    <div class="row mt"><button class="btn sm" id="reLic">${icon('refresh', 's')}Kiểm tra lại bản quyền</button></div>`);
+    <div class="row mt">${canPay() && !isStaff() ? `<button class="btn pri sm" id="payBtn">${icon('qr', 's')}Gia hạn / nâng cấp gói</button>` : ''}<button class="btn sm" id="reLic">${icon('refresh', 's')}Kiểm tra lại bản quyền</button></div>`);
 }
 function scriptBox(s, l) {
   const latest = Number(l?.latestScriptVersion) || 0, cur = Number(s.scriptVersion) || 0;
@@ -116,6 +117,7 @@ async function scriptUpdate(btn) {
 function bindLicense(el) {
   $('#copyId', el)?.addEventListener('click', () => copyText(session.get().shopId).then(() => toast('Đã sao chép mã cửa hàng')));
   $('#scriptUpd', el)?.addEventListener('click', e => scriptUpdate(e.currentTarget));
+  $('#payBtn', el)?.addEventListener('click', () => openPay());
   $('#reLic', el)?.addEventListener('click', async e => { setBusy(e.currentTarget, true); await license.check(); cuahang(el); toast('Đã kiểm tra'); });
 }
 

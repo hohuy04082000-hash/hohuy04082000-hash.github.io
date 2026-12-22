@@ -8,6 +8,7 @@ import {uploader} from './uploader.js';
 import {rig} from './rig.js';
 import {license, loadAppConfig, serverUrlOf} from './license.js';
 import {installBar} from './install.js';
+import {canPay, openPay} from './pay.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
 import * as ordersPage from './pages/orders.js';
@@ -99,7 +100,8 @@ function renderLicense() {
       ${l?.message ? `<div class="alert warn" style="text-align:left">${icon('info')}<div>${esc(l.message)}</div></div>` : ''}</div>
 
       <div class="row" style="justify-content:center">
-        ${st === 'update' ? `<button class="btn pri lg" data-upd>${icon('refresh')}Cập nhật</button>` : `<button class="btn pri" data-retry>${icon('refresh')}Kiểm tra lại</button>`}
+        ${st === 'expired' && canPay() && !isStaff() ? `<button class="btn pri lg" data-pay>${icon('qr')}Gia hạn ngay</button>` : ''}
+        ${st === 'update' ? `<button class="btn pri lg" data-upd>${icon('refresh')}Cập nhật</button>` : `<button class="btn ${st === 'expired' && canPay() ? '' : 'pri'}" data-retry>${icon('refresh')}Kiểm tra lại</button>`}
         ${vendorButtons()}
       </div>
       <div class="center mt"><button class="btn ghost sm" data-out>${icon('logout', 's')}Đăng xuất</button></div></div></div>`;
@@ -110,19 +112,22 @@ function renderLicense() {
       if (reg?.waiting) reg.waiting.postMessage('skip'); else location.reload();
     });
     lock.querySelector('[data-out]').onclick = () => logout();
+    lock.querySelector('[data-pay]')?.addEventListener('click', () => openPay());
   } else if (lock) lock.remove();
   // thanh thông báo
   const bar = document.getElementById('licBar');
   if (!bar) return;
   const msgs = [];
   const dl = license.daysLeft;
-  if (st === 'trial') msgs.push(['info', `Đang dùng thử${dl != null ? ` · còn <b>${Math.max(0, dl)} ngày</b>` : ''}. Liên hệ nhà cung cấp để mua bản quyền.`]);
-  if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>. Liên hệ nhà cung cấp để gia hạn.']);
-  if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.`]);
+  const pay = canPay() ? (isStaff() ? ' Báo quản lý cửa hàng để gia hạn.' : ' <a href="#" data-pay><b>Gia hạn ngay</b></a> bằng chuyển khoản QR, tự kích hoạt.') : '';
+  if (st === 'trial') msgs.push(['info', `Đang dùng thử${dl != null ? ` · còn <b>${Math.max(0, dl)} ngày</b>` : ''}.` + (pay ? pay.replace('Gia hạn ngay', 'Mua gói') : ' Liên hệ nhà cung cấp để mua bản quyền.')]);
+  if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>.' + (pay || ' Liên hệ nhà cung cấp để gia hạn.')]);
+  if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.` + pay]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
   if (s?.hosted && !s.cloud && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
   if (s && !s.hosted && s.shopId && l?.latestScriptVersion > (s.scriptVersion || 0)) msgs.push(['info', isOwner() ? `Có bản cập nhật mã Google của cửa hàng (bản ${l.latestScriptVersion}). <a href="#/cai-dat?tab=cuahang">Cập nhật ngay</a>, chỉ cần đăng nhập Google.` : 'Có bản cập nhật mã Google của cửa hàng. Báo quản lý cửa hàng vào Cài đặt → Cửa hàng bấm Cập nhật.']);
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
+  bar.querySelectorAll('[data-pay]').forEach(x => x.onclick = e => { e.preventDefault(); openPay(); });
 }
 const licSigOf = () => JSON.stringify([license.state, license.lic?.features, license.lic?.config]);
 let licSig = licSigOf();

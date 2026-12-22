@@ -267,6 +267,7 @@ const ROUTES = {
   'cua-hang': {title: 'Cửa hàng', icon: 'store', render: pShops},
   'goi': {title: 'Gói & tính năng', icon: 'package', render: pPlans},
   'cau-hinh': {title: 'Cấu hình chung', icon: 'sliders', render: pConfig},
+  'thanh-toan': {title: 'Thanh toán', icon: 'qr', render: pPay, cloud: true},
   'kho': {title: 'Kho lưu trữ', icon: 'drive', render: pStores, cloud: true},
   'nhat-ky': {title: 'Nhật ký', icon: 'file', render: pLogs},
   'tai-khoan': {title: 'Tài khoản', icon: 'user', render: pAccount},
@@ -274,7 +275,7 @@ const ROUTES = {
 
 function shell() {
   const nav = Object.entries(ROUTES).filter(([, r]) => !r.cloud || CLOUD).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span></a>`).join('');
-  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'kho' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
+  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'kho' && k !== 'goi' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
   root.innerHTML = `<div class="app">
     <aside class="side">
       <div class="brand">${LOGO}<div><div class="brand-name">Quản trị</div><div class="brand-sub">Nhà cung cấp · ${esc(APP.short)}</div></div></div>
@@ -331,6 +332,7 @@ async function pOverview(page, top) {
       page.innerHTML = `
         ${o.cloudError ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">Không kết nối được máy chủ đám mây: ${esc(o.cloudError)}</div></div>` : ''}
         ${storeAlerts(o.stores)}
+        <div class="row mb adm-quick">${[['goi', 'package', 'Gói & giá'], CLOUD && ['thanh-toan', 'qr', 'Thanh toán'], CLOUD && ['kho', 'drive', 'Kho lưu trữ'], ['nhat-ky', 'file', 'Nhật ký']].filter(Boolean).map(([h, i, t]) => `<a class="btn sm" href="#/${h}">${icon(i, 's')}${t}</a>`).join('')}</div>
         ${o.pending ? `<div class="alert mb">${icon('clock')}<div class="grow"><b>${o.pending} cửa hàng đang chờ duyệt.</b> <a href="#/cua-hang?st=pending">Xem và kích hoạt</a></div></div>` : ''}
         ${o.outdatedScript ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">${o.outdatedScript} cửa hàng đang dùng mã Google cũ. Ứng dụng của họ sẽ hiện hướng dẫn cập nhật.</div></div>` : ''}
         <div class="grid grid-4 mb">
@@ -851,6 +853,104 @@ async function addStore(btn) {
     const r = await cloudApi('storeLink');
     location.href = appBase() + 'ket-noi.html?c=' + encodeURIComponent(r.connect);
   } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(btn, false); }
+}
+
+// ================================================================ thanh toán (máy chủ đám mây)
+const PAY_ST = {pending: ['Chờ chuyển khoản', 'warn'], paid: ['Đã thanh toán', 'ok'], short: ['Chuyển thiếu', 'bad'], cancelled: ['Đã hủy', ''], orphan: ['Cửa hàng đã xóa', 'bad']};
+const TX_ST = {paid: ['Đã khớp', 'ok'], short: ['Thiếu tiền', 'bad'], dup: ['Trùng / mã đã dùng', 'warn'], unmatched: ['Chưa khớp', 'bad'], ignored: ['Bỏ qua', '']};
+async function pPay(page, top) {
+  refreshBtn(top, btn => load(btn));
+  page.innerHTML = skeleton(3);
+  async function load(btn) {
+    setBusy(btn, true);
+    try {
+      const [cf, d] = await Promise.all([cloudApi('payConfigGet'), cloudApi('payments', {limit: 200})]);
+      if (!page.isConnected) return;
+      const p = cf.pay, hook = CLOUD.replace(/\/?$/, '/') + 'sepay';
+      const ready = p.on && p.bin && p.acc && p.accName;
+      page.innerHTML = `
+        ${!ready ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Chưa bật thanh toán trong ứng dụng.</b> Nhập tài khoản ngân hàng nhận tiền bên dưới rồi bật lên: khách sẽ thấy nút <b>Gia hạn ngay</b>, quét mã QR là chuyển khoản được.</div></div>` : ''}
+        ${d.unmatched ? `<div class="alert bad mb">${icon('alert')}<div class="grow small">Có <b>${d.unmatched}</b> khoản tiền vào chưa khớp mã thanh toán (khách ghi sai nội dung). Xem ở mục <b>Tiền vào tài khoản</b> bên dưới.</div></div>` : ''}
+        <div class="grid grid-4 mb">
+          <div class="card kpi"><div class="label small muted">${icon('chart', 's')}Doanh thu tháng này</div><div class="val">${money(d.month.total)}</div><div class="sub">${d.month.count} lượt thanh toán</div></div>
+          <div class="card kpi"><div class="label small muted">${icon('star', 's')}Tổng doanh thu</div><div class="val">${money(d.all.total)}</div><div class="sub">${d.all.count} lượt</div></div>
+          <div class="card kpi"><div class="label small muted">${icon('clock', 's')}Đang chờ</div><div class="val">${d.pending}</div><div class="sub">mã chưa chuyển khoản</div></div>
+          <div class="card kpi"><div class="label small muted">${icon('zap', 's')}Tự động</div><div class="val" style="font-size:20px">${p.hookKey ? (cf.last ? 'Đang chạy' : 'Chờ SePay') : 'Chưa nối'}</div><div class="sub">${cf.last ? 'báo có gần nhất ' + fmtDateTime(cf.last) : 'SePay báo tiền về'}</div></div>
+        </div>
+        ${card('Tài khoản nhận tiền', `<div class="form">
+          <div class="grid grid-2">
+            <div class="field"><label>Ngân hàng</label><select class="input" id="pBin"><option value="">— Chọn ngân hàng —</option>${Object.entries(cf.banks).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => `<option value="${k}" ${k === p.bin ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+            <div class="field"><label>Số tài khoản</label><input class="input mono" id="pAcc" inputmode="numeric" value="${esc(p.acc)}" placeholder="VD: 0123456789"></div>
+          </div>
+          <div class="field"><label>Tên chủ tài khoản</label><input class="input" id="pName" value="${esc(p.accName)}" placeholder="VD: NGUYEN VAN A"><div class="hint">Viết đúng như trên thẻ ngân hàng (không dấu). Khách sẽ thấy tên này khi chuyển khoản.</div></div>
+          <div class="field"><label>Giảm giá khi trả trước (%)</label><div class="grid grid-3">${[3, 6, 12].map(m => `<div><div class="xs muted">${m} tháng</div><input class="input" type="number" min="0" max="50" data-disc="${m}" value="${esc((p.disc || {})[m] || 0)}"></div>`).join('')}</div>
+            <div class="hint">Giá mỗi tháng lấy theo mục <a href="#/goi">Gói & tính năng</a>. VD giá 199.000đ, 12 tháng giảm 15% → khách trả 2.029.800đ, làm tròn 2.030.000đ.</div></div>
+          <label class="switch"><div><div style="font-weight:600">Cho khách tự thanh toán trong ứng dụng</div><div class="hint">Áp dụng cho cửa hàng tự đăng ký (☁ Đám mây). Cửa hàng khác gia hạn tay như trước.</div></div><input type="checkbox" id="pOn" ${p.on ? 'checked' : ''}></label>
+          <div class="row"><button class="btn pri" id="pSave">${icon('check')}Lưu</button></div></div>`)}
+        ${card('Tự động xác nhận tiền về (SePay)', `<p class="small muted">Chưa nối thì khách vẫn quét QR chuyển khoản được, nhưng bạn phải tự bấm <b>Xác nhận</b> ở danh sách bên dưới. Nối <b>SePay</b> (dịch vụ báo biến động số dư, có gói miễn phí) thì tiền về là cửa hàng <b>tự gia hạn</b> trong vài giây, kể cả lúc bạn đang ngủ.</p>
+          ${p.hookKey ? `<div class="field mt"><label>Địa chỉ nhận (URL webhook)</label><div class="row nowrap"><input class="input mono" readonly value="${esc(hook)}"><button class="btn" data-cpv="${esc(hook)}">${icon('copy')}Chép</button></div></div>
+            <div class="field"><label>API Key</label><div class="row nowrap"><input class="input mono" readonly value="${esc(p.hookKey)}"><button class="btn" data-cpv="${esc(p.hookKey)}">${icon('copy')}Chép</button></div><div class="hint">Giữ bí mật. Lộ thì bấm <b>Đổi khóa</b> rồi cập nhật lại bên SePay.</div></div>
+            <ol class="small" style="padding-left:20px;line-height:1.7">
+              <li>Đăng ký tại <b>my.sepay.vn</b>, liên kết tài khoản ngân hàng ở trên.</li>
+              <li>Vào <b>Tích hợp WebHooks → Thêm webhooks</b>: Sự kiện <b>Có tiền vào</b>; chọn tài khoản ngân hàng; <b>Bỏ qua nếu nội dung giao dịch không có Code thanh toán: Không</b>.</li>
+              <li>Gọi đến URL: dán <b>địa chỉ nhận</b> ở trên. Là WebHooks xác thực thanh toán: <b>Đúng</b>.</li>
+              <li>Kiểu chứng thực: <b>API Key</b>, dán <b>API Key</b> ở trên. Request Content type: <b>application/json</b>. Bấm <b>Thêm</b>.</li>
+              <li>Tự chuyển thử 2.000đ vào tài khoản: dòng mới hiện ở mục <b>Tiền vào tài khoản</b> bên dưới là đã nối xong.</li></ol>
+            <div class="row"><button class="btn sm" id="pKey">${icon('refresh', 's')}Đổi khóa</button><button class="btn sm ghost" id="pDrop" style="color:var(--bad)">Ngắt SePay</button></div>`
+          : `<div class="row mt"><button class="btn pri" id="pKey">${icon('zap')}Bật tự động xác nhận</button></div>`}`)}
+        ${card('Mã thanh toán của khách', d.payments.length ? `<div class="list">${d.payments.map(x => {
+          const [t, k] = x.stale ? ['Hết hạn', ''] : PAY_ST[x.status] || [x.status, ''];
+          return `<div class="list-item" style="align-items:flex-start"><div class="grow" style="min-width:0">
+            <div class="row between"><b class="ellipsis">${esc(x.shopName)}</b><span class="pill ${k}">${t}</span></div>
+            <div class="small">${esc(x.planName)} · ${x.months} tháng · <b>${money(x.amount)}</b>${x.got && x.got !== x.amount ? ` · đã nhận ${money(x.got)}` : ''}</div>
+            <div class="xs faint mt-s"><span class="mono">${esc(x.code)}</span> · tạo ${fmtDateTime(x.created)}${x.paid ? ' · trả ' + fmtDateTime(x.paid) + (x.via === 'auto' ? ' (tự động)' : x.via === 'admin' ? ' (xác nhận tay)' : '') : ''}${x.until ? ' · hạn đến ' + fmtDate(x.until) : ''}${x.phone ? ' · ' + esc(x.phone) : ''}</div>
+            ${x.status === 'pending' || x.status === 'short' ? `<div class="row mt-s"><button class="btn sm pri" data-ok="${esc(x.code)}">${icon('check', 's')}Xác nhận đã nhận tiền</button><button class="btn sm ghost" data-cancel="${esc(x.code)}">Hủy mã</button></div>` : ''}
+          </div></div>`;
+        }).join('')}</div>` : '<p class="small muted">Chưa có khách nào tạo mã thanh toán.</p>')}
+        ${p.hookKey ? card('Tiền vào tài khoản (SePay báo về)', d.tx.length ? `<div class="list">${d.tx.map(t => {
+          const [s, k] = TX_ST[t.result] || [t.result, ''];
+          return `<div class="list-item" style="align-items:flex-start"><div class="grow" style="min-width:0">
+            <div class="row between"><b>+${money(t.amount)}</b><span class="pill ${k}">${s}</span></div>
+            <div class="small muted" style="word-break:break-word">${esc(t.content)}</div><div class="xs faint">${fmtDateTime(t.time)}${t.code ? ' · mã ' + esc(t.code) : ''}</div>
+            ${t.result === 'unmatched' ? `<div class="row mt-s"><button class="btn sm pri" data-assign="${esc(t.id)}">${icon('link', 's')}Gán vào mã thanh toán</button><button class="btn sm ghost" data-ign="${esc(t.id)}">Bỏ qua</button></div>` : ''}
+          </div></div>`;
+        }).join('')}</div>` : '<p class="small muted">Chưa có giao dịch nào được báo về.</p>') : ''}`;
+      const cp = b => copyText(b.dataset.cpv).then(() => toast('Đã chép'));
+      $$('[data-cpv]', page).forEach(b => b.onclick = () => cp(b));
+      const save = async (q, b) => { setBusy(b, true); try { await cloudApi('payConfigSet', {pay: q}); toast('Đã lưu'); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(b, false); } };
+      $('#pSave', page).onclick = e => {
+        const disc = {}; $$('[data-disc]', page).forEach(i => { disc[i.dataset.disc] = Number(i.value) || 0; });
+        save({bin: $('#pBin', page).value, acc: $('#pAcc', page).value, accName: $('#pName', page).value, disc, on: $('#pOn', page).checked}, e.currentTarget);
+      };
+      $('#pKey', page).onclick = async e => {
+        if (p.hookKey && !await confirmBox('Đổi khóa mới? Khóa cũ bên SePay sẽ không dùng được nữa, bạn phải dán khóa mới vào SePay.', {ok: 'Đổi khóa'})) return;
+        save({newKey: true}, e.currentTarget);
+      };
+      $('#pDrop', page)?.addEventListener('click', async e => {
+        if (await confirmBox('Ngắt tự động xác nhận? Từ giờ bạn phải tự bấm xác nhận khi khách chuyển khoản.', {ok: 'Ngắt', danger: true})) save({dropKey: true}, e.currentTarget);
+      });
+      $$('[data-ok]', page).forEach(b => b.onclick = async () => {
+        const x = d.payments.find(y => y.code === b.dataset.ok);
+        if (!await confirmBox(`Xác nhận đã nhận <b>${money(x.amount)}</b> của <b>${esc(x.shopName)}</b> (nội dung ${esc(x.code)})? Cửa hàng sẽ được gia hạn ${x.months} tháng gói ${esc(x.planName)}.`, {ok: 'Đã nhận tiền'})) return;
+        setBusy(b, true);
+        try { const r = await cloudApi('payConfirm', {code: x.code}); toast('Đã gia hạn đến ' + fmtDate(r.until)); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(b, false); }
+      });
+      $$('[data-cancel]', page).forEach(b => b.onclick = async () => {
+        if (!await confirmBox('Hủy mã thanh toán này? (Khách chuyển tiền với mã này trong 30 ngày vẫn được tự gia hạn)', {ok: 'Hủy mã'})) return;
+        try { await cloudApi('payCancel', {code: b.dataset.cancel}); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); }
+      });
+      $$('[data-assign]', page).forEach(b => b.onclick = async () => {
+        const code = await promptBox('Gán khoản tiền vào mã thanh toán', {label: 'Mã thanh toán (QD…)', placeholder: 'QDABC234', ok: 'Gán & gia hạn',
+          hint: 'Xem mã ở danh sách <b>Mã thanh toán của khách</b> (hỏi khách tên cửa hàng). Cửa hàng được gia hạn ngay.'});
+        if (!code) return;
+        setBusy(b, true);
+        try { const r = await cloudApi('payConfirm', {code, tx: b.dataset.assign}); toast('Đã gia hạn đến ' + fmtDate(r.until)); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(b, false); }
+      });
+      $$('[data-ign]', page).forEach(b => b.onclick = async () => { try { await cloudApi('txIgnore', {id: b.dataset.ign}); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); } });
+    } catch (e) { if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
+    finally { setBusy(btn, false); }
+  }
+  await load();
 }
 
 // ================================================================ nhật ký
