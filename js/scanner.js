@@ -19,6 +19,13 @@ export function initScanner() {
   return ready;
 }
 
+function boxOf(p, w, h) {
+  try {
+    const xs = [p.topLeft.x, p.topRight.x, p.bottomLeft.x, p.bottomRight.x], ys = [p.topLeft.y, p.topRight.y, p.bottomLeft.y, p.bottomRight.y];
+    return [Math.min(...xs) / w, Math.min(...ys) / h, Math.max(...xs) / w, Math.max(...ys) / h];
+  } catch { return null; }
+}
+
 const cv = document.createElement('canvas');
 const cx = cv.getContext('2d', {willReadFrequently: true});
 
@@ -33,7 +40,7 @@ function startWorker() {
       const d = e.data;
       if (d.hello) { wOk = true; wOff = !!d.offscreen; return; }
       const f = wWait.get(d.id);
-      if (f) { wWait.delete(d.id); f(d.codes || []); }
+      if (f) { wWait.delete(d.id); const c = d.codes || []; c.boxes = d.boxes || []; f(c); }
     };
     worker.onerror = () => { wOk = false; worker?.terminate(); worker = null; wWait.forEach(f => f(null)); wWait.clear(); };
   } catch { worker = null; }
@@ -50,7 +57,7 @@ function viaWorker(msg, transfer) {
   });
 }
 
-/** source: video / canvas / ImageBitmap. Trả về danh sách mã đọc được. */
+/** source: video / canvas / ImageBitmap. Trả về danh sách mã đọc được; codes.boxes[i] = vị trí mã thứ i (tỉ lệ 0..1: trái, trên, phải, dưới) */
 // Đọc ở độ phân giải gốc (tối đa 1920): thu nhỏ khung hình làm vạch mã mảnh bị nhòe, nhất là camera IP góc rộng
 export async function decode(source, w, h, maxSide = 1920) {
   if (!w || !h) return [];
@@ -78,9 +85,10 @@ export async function decode(source, w, h, maxSide = 1920) {
     await initScanner();
     const res = await window.ZXingWASM.readBarcodes(img, {formats, tryHarder: true, maxNumberOfSymbols: 4});
     const out = [];
+    out.boxes = [];
     for (const r of res) {
       const t = (r.text || '').trim();
-      if (t.length >= s.minLen && t.length <= 80 && !/\s/.test(t) && !out.includes(t)) out.push(t);
+      if (t.length >= s.minLen && t.length <= 80 && !/\s/.test(t) && !out.includes(t)) { out.push(t); out.boxes.push(boxOf(r.position, cv.width, cv.height)); }
     }
     return out;
   } catch { return []; }

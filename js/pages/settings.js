@@ -801,6 +801,7 @@ function ghihinh(el) {
       ${sw('overlay', 'In mã đơn, người đóng và giờ lên video', 'Bằng chứng rõ ràng khi khiếu nại với sàn hoặc đơn vị vận chuyển')}
       ${sw('overlayShop', 'In tên cửa hàng lên video')}
       ${license.feature('audio') ? sw('audio', 'Ghi âm thanh', 'Chỉ với camera của thiết bị. Tăng dung lượng video một chút.') : ''}`) +
+    card('Chụp ảnh bàn giao', `${sel('photoDelayMs', 'Tự chụp sau khi nhận mã', [[1000, '1 giây'], [1500, '1,5 giây (khuyên dùng)'], [2000, '2 giây'], [3000, '3 giây'], [5000, '5 giây']], 'Khoảng thời gian để bạn canh gói hàng vào khung')}`) +
     card('Mặc định', `${sel('defaultType', 'Loại đơn mặc định cho camera mới', Object.entries(TYPES).map(([k, t]) => [k, t.label]))}`);
   bindSettings(el, k => { if (k === 'fps' && rig.running) rig.ensureLoop(); });
   bindQuality(el);

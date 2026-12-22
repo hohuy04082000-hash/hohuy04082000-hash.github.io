@@ -30,7 +30,7 @@ function rangeOf(r, from, to) {
 
 export function render(page, {topRight}) {
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
-  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: '', carrier: params.get('carrier') || '',
+  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: params.get('type') || '', carrier: params.get('carrier') || '',
     flag: params.get('flag') || '', mark: params.get('mark') || '', branch: ''};
   const branches = isOwner() ? (session.get()?.branches || []) : [];
   let all = null; // khi lọc theo đơn vị vận chuyển: toàn bộ kết quả đã lọc ở máy
@@ -39,6 +39,7 @@ export function render(page, {topRight}) {
   topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
   page.innerHTML = `
     <div id="pending"></div>
+    <div class="tabs mb" id="kind"><button data-kind="">Tất cả</button><button data-kind="giao">${icon('image', 's')} Ảnh bàn giao</button></div>
     <div class="toolbar">
       <div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm mã vận đơn, mã khác, ghi chú…" value="${esc(f.q)}" enterkeyhint="search" autocomplete="off"></div>
       <button class="btn" id="scanBtn" title="Quét mã bằng camera">${icon('scan')}<span class="hide-m">Quét mã</span></button>
@@ -50,7 +51,7 @@ export function render(page, {topRight}) {
       <input class="input sm hide" type="date" id="from"><input class="input sm hide" type="date" id="to">
       <select class="input sm" id="staff"><option value="">Tất cả người đóng</option></select>
       <select class="input sm" id="carrier"><option value="">Tất cả hãng vận chuyển</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
-      <select class="input sm" id="type"><option value="">Tất cả loại</option>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select>
+      <select class="input sm" id="type"><option value="">Tất cả loại</option>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}<option value="giao">📷 Ảnh bàn giao ĐVVC</option></select>
       ${branches.length ? `<select class="input sm" id="branch"><option value="">Tất cả chi nhánh</option><option value="-">Cửa hàng chính</option>${branches.map(x => `<option value="${esc(x.branch)}">${esc(x.branch)}</option>`).join('')}</select>` : ''}
       <select class="input sm" id="flagSel"><option value="">Tất cả cờ</option><option value="*">Có gắn cờ</option>${multiFlags() ? flagLabels().map(l => `<option value="${esc(l.name)}">Cờ: ${esc(l.name)}</option>`).join('') : ''}</select>
       ${marksOn() ? `<select class="input sm" id="markSel"><option value="">Tất cả đơn</option><option value="any">★ Đã đánh dấu</option>${MARKS.map(m => `<option value="${m.id}">★ ${m.name}</option>`).join('')}</select>` : ''}
@@ -73,7 +74,10 @@ export function render(page, {topRight}) {
   $('#from', page).onchange = e => { f.from = e.target.value; reload(); };
   $('#to', page).onchange = e => { f.to = e.target.value; reload(); };
   $('#staff', page).onchange = e => { f.staff = e.target.value; reload(); };
-  $('#type', page).onchange = e => { f.type = e.target.value; reload(); };
+  const kinds = () => $$('#kind button', page).forEach(b => b.classList.toggle('on', (f.type === 'giao') === (b.dataset.kind === 'giao')));
+  $('#type', page).value = f.type; kinds();
+  $('#type', page).onchange = e => { f.type = e.target.value; kinds(); reload(); };
+  $$('#kind button', page).forEach(b => b.onclick = () => { f.type = $('#type', page).value = b.dataset.kind; kinds(); reload(); });
   $('#carrier', page).value = f.carrier;
   $('#carrier', page).onchange = e => { f.carrier = e.target.value; reload(); };
   $('#flagSel', page).value = f.flag;
@@ -147,7 +151,7 @@ export function render(page, {topRight}) {
   function draw() {
     $('#count', page).textContent = total ? `${total.toLocaleString('vi-VN')} đơn` : '';
     if (!items.length) {
-      res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có video nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p></div>`;
+      res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có ${f.type === 'giao' ? 'ảnh bàn giao' : 'đơn'} nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : f.type === 'giao' ? 'Ảnh bàn giao sẽ hiện ở đây sau khi chụp và tải lên.' : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p></div>`;
       return;
     }
     res.innerHTML = table(items) + cards(items);
@@ -189,7 +193,7 @@ export function render(page, {topRight}) {
       ${uploader.error ? `<span class="small" style="color:var(--bad)">${esc(uploader.error)}</span>` : ''}
       <button class="btn sm" id="retryUp">${icon('refresh', 's')}Thử lại</button></div>
       <div class="card-body" style="padding-top:6px;padding-bottom:6px"><div class="list">${list.map(it => `
-        <div class="list-item"><div class="ico-box">${icon('video')}</div><div class="grow">
+        <div class="list-item"><div class="ico-box">${icon(it.type === 'giao' ? 'image' : 'video')}</div><div class="grow">
           <div class="mono" style="font-weight:650">${esc(it.code)}</div>
           <div class="xs faint">${fmtDateTime(it.start)} ${it.staff ? ' · ' + esc(it.staff) : ''} · ${fmtBytes(it.size)}</div>
           ${uploader.current?.id === it.id ? `<div class="progress mt-s"><i style="width:${uploader.current.pct}%"></i></div>` : ''}</div>
@@ -203,7 +207,8 @@ export function render(page, {topRight}) {
       const it = await queue.get(b.dataset.play);
       if (!it) return;
       const url = URL.createObjectURL(it.blob);
-      dialog({title: esc(it.meta.code), size: 'wide', body: `<div class="player"><video src="${url}" controls autoplay playsinline></video></div><p class="small muted mt-s">Video đang nằm trên thiết bị này, chờ tải lên Google Drive.</p>`, onClose: () => URL.revokeObjectURL(url)});
+      const img = it.meta.type === 'giao';
+      dialog({title: esc(it.meta.code), size: 'wide', body: `<div class="player">${img ? `<img src="${url}" alt="">` : `<video src="${url}" controls autoplay playsinline></video>`}</div><p class="small muted mt-s">${img ? 'Ảnh bàn giao' : 'Video'} đang nằm trên thiết bị này, chờ tải lên Google Drive.</p>`, onClose: () => URL.revokeObjectURL(url)});
     });
   }
   uploader.addEventListener('change', drawPending);
@@ -248,9 +253,11 @@ function skeleton() {
 }
 
 function typePill(t) {
+  if (t === 'giao') return `<span class="pill photo">${icon('truck', 's')}Bàn giao</span>`;
   const cls = {dong: 'blue', hoan: 'warn', kiem: 'ok'}[t] || 'blue';
   return `<span class="pill ${cls}">${esc(typeLabel(t))}</span>`;
 }
+const isPhoto = it => it.type === 'giao';
 
 function table(items) {
   return `<div class="card table-wrap"><table class="table"><thead><tr>
@@ -261,18 +268,18 @@ function table(items) {
       <td><div>${fmtTime(it.start)}</div><div class="xs faint">${relDay(it.start)}</div></td>
       <td>${typePill(it.type)}</td>
       <td>${esc(it.staff || '—')}${it.branch ? `<div class="xs faint">${esc(it.branch)}</div>` : ''}</td>
-      <td class="num">${fmtDur(it.seconds)}</td>
+      <td class="num">${isPhoto(it) ? '<span class="faint">Ảnh</span>' : fmtDur(it.seconds)}</td>
       <td class="num">${fmtMB(it.mb)}</td>
-      <td class="num"><div class="row nowrap" style="justify-content:flex-end;gap:4px">${markBtn(it, `data-mark="${i}"`)}<span class="btn sm">${icon('play', 's')}Xem</span></div></td></tr>`).join('')}
+      <td class="num"><div class="row nowrap" style="justify-content:flex-end;gap:4px">${markBtn(it, `data-mark="${i}"`)}<span class="btn sm">${icon(isPhoto(it) ? 'image' : 'play', 's')}Xem</span></div></td></tr>`).join('')}
     </tbody></table></div>`;
 }
 
 function cards(items) {
   return `<div class="cards">${items.map((it, i) => `<div class="ocard ${it.mark ? 'card-row marked' : ''}" data-i="${i}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
-    <div class="thumb">${icon('play')}</div>
+    <div class="thumb ${isPhoto(it) ? 'photo' : ''}">${icon(isPhoto(it) ? 'image' : 'play')}</div>
     <div class="grow"><div class="code ellipsis">${esc(it.code)}</div>
       <div style="margin:2px 0">${carrierPill(carrierOf(it))}</div>
-      <div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)}${it.staff ? ' · ' + esc(it.staff) : ''} · ${fmtDur(it.seconds)}</div>
+      <div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)}${it.staff ? ' · ' + esc(it.staff) : ''}${isPhoto(it) ? '' : ' · ' + fmtDur(it.seconds)}</div>
       ${it.note ? `<div class="xs muted ellipsis">📝 ${esc(it.note)}</div>` : ''}${flagChips(it)}</div>
     ${it.type !== 'dong' ? typePill(it.type) : ''}${markBtn(it, `data-mark="${i}"`)}</div>`).join('')}</div>`;
 }
@@ -280,12 +287,13 @@ function cards(items) {
 // ------------------------------------------------ chi tiết đơn
 export function openDetail(it, onChange) {
   const dl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(it.id)}`;
+  const photo = isPhoto(it), what = photo ? 'ảnh bàn giao' : 'video';
   const d = dialog({
     title: `<span class="mono">${esc(it.code)}</span>`, size: 'wide',
     body: `<div class="detail">
       <div>
         <div class="player"><iframe src="https://drive.google.com/file/d/${encodeURIComponent(it.id)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
-        <p class="xs faint mt-s">Video vừa tải lên có thể cần vài phút để Google Drive xử lý trước khi phát được.</p>
+        <p class="xs faint mt-s">${photo ? 'Ảnh bàn giao cho đơn vị vận chuyển, có đóng dấu mã đơn và giờ chụp.' : 'Video vừa tải lên có thể cần vài phút để Google Drive xử lý trước khi phát được.'}</p>
         <div class="row mt-s">
           ${license.feature('share') ? `<button class="btn" data-share>${icon('share')}Chia sẻ</button>
           <button class="btn" data-copy>${icon('link')}Sao chép link</button>` : ''}
@@ -296,15 +304,16 @@ export function openDetail(it, onChange) {
       <div class="col">
         <dl class="kv">
           <dt>Hãng vận chuyển</dt><dd>${carrierPill(carrierOf(it))}${carrierOf(it).id === 'khac' && !isStaff() ? ` <a class="small" data-assign href="#/cai-dat?tab=quetma&prefix=${encodeURIComponent(String(it.code).slice(0, 4).toUpperCase())}">Gán đơn vị</a>` : ''}</dd>
-          <dt>Thời gian</dt><dd>${fmtDateTime(it.start)}</dd>
-          <dt>Thời lượng</dt><dd>${fmtDur(it.seconds)}</dd>
+          <dt>${photo ? 'Giờ chụp' : 'Thời gian'}</dt><dd>${fmtDateTime(it.start)}</dd>
+          ${photo ? '' : `<dt>Thời lượng</dt><dd>${fmtDur(it.seconds)}</dd>`}
           ${it.branch ? `<dt>Chi nhánh</dt><dd>${esc(it.branch)}</dd>` : ''}
-          <dt>Người đóng</dt><dd><b>${esc(it.staff || '-')}</b></dd>
+          <dt>${photo ? 'Người bàn giao' : 'Người đóng'}</dt><dd><b>${esc(it.staff || '-')}</b></dd>
           <dt>Thiết bị</dt><dd>${esc(it.device || '-')}</dd>
           ${it.aliases ? `<dt>Mã khác</dt><dd class="mono">${esc(it.aliases)}</dd>` : ''}
           <dt>Dung lượng</dt><dd>${fmtMB(it.mb)}</dd>
         </dl>
-        <div class="field mt"><label>Loại đơn</label><select class="input" data-type>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>
+        <div data-related></div>
+        ${photo ? '<input type="hidden" data-type value="giao">' : `<div class="field mt"><label>Loại đơn</label><select class="input" data-type>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>`}
         <div class="field"><label>Ghi chú</label><textarea class="input" data-note placeholder="Ví dụ: khách báo thiếu hàng, đã gửi video cho sàn…">${esc(it.note)}</textarea></div>
         ${multiFlags() ? `<div class="field"><label>Gắn cờ <span class="faint">· chọn nhiều nhãn, không giới hạn</span></label><div class="flags" data-flags></div>
           <div class="row nowrap mt-s"><input class="input sm grow" data-newflag placeholder="Nhãn mới, ví dụ: Sai màu" maxlength="40"><button class="btn sm" data-addflag type="button">${icon('plus', 's')}Thêm</button></div></div>` : ''}
@@ -314,16 +323,24 @@ export function openDetail(it, onChange) {
           <button class="btn pri" data-save>${icon('check')}Lưu</button>
         </div>
         <div class="grow"></div>
-        ${canManage() ? `<button class="btn danger mt" data-del>${icon('trash')}Xóa video</button>` : ''}
+        ${canManage() ? `<button class="btn danger mt" data-del>${icon('trash')}Xóa ${what}</button>` : ''}
       </div></div>`,
   });
   const b = d.body;
-  const shareText = `Video đóng gói đơn ${it.code} (${fmtDateTime(it.start)})${session.get()?.shopName ? ' - ' + session.get().shopName : ''}`;
+  // video đóng hàng <-> ảnh bàn giao của cùng mã đơn
+  call('list', {q: it.code, limit: 20}).then(r => {
+    const rel = (r.items || []).filter(x => x.id !== it.id && (x.code === it.code || String(x.aliases || '').split(/\s+/).includes(it.code)));
+    const box = $('[data-related]', b);
+    if (!box || !rel.length) return;
+    box.innerHTML = `<div class="related mt"><div class="label">Cùng mã đơn</div>${rel.map((x, i) => `<button type="button" class="rel-item" data-rel="${i}">${icon(isPhoto(x) ? 'truck' : 'video', 's')}<span class="grow">${isPhoto(x) ? 'Ảnh bàn giao ĐVVC' : 'Video ' + esc(typeLabel(x.type).toLowerCase())}</span><span class="xs faint">${fmtTime(x.start)} ${fmtDate(x.start).slice(0, 5)}</span></button>`).join('')}</div>`;
+    $$('[data-rel]', box).forEach(x => x.onclick = () => { d.close(); openDetail(rel[+x.dataset.rel], onChange); });
+  }).catch(() => {});
+  const shareText = `${photo ? 'Ảnh bàn giao' : 'Video đóng gói'} đơn ${it.code} (${fmtDateTime(it.start)})${session.get()?.shopName ? ' - ' + session.get().shopName : ''}`;
   if ($('[data-share]', b)) $('[data-share]', b).onclick = async () => {
     if (navigator.share) navigator.share({title: shareText, text: shareText, url: it.link}).catch(() => {});
-    else { await copyText(`${shareText}\n${it.link}`); toast('Đã sao chép link video'); }
+    else { await copyText(`${shareText}\n${it.link}`); toast('Đã sao chép link ' + what); }
   };
-  if ($('[data-copy]', b)) $('[data-copy]', b).onclick = async () => { await copyText(it.link); toast('Đã sao chép link video'); };
+  if ($('[data-copy]', b)) $('[data-copy]', b).onclick = async () => { await copyText(it.link); toast('Đã sao chép link ' + what); };
   // ---- nhiều cờ: bấm nhãn để gắn / bỏ, lưu ngay
   const flagBox = $('[data-flags]', b);
   const drawFlags = () => {
@@ -391,10 +408,10 @@ export function openDetail(it, onChange) {
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
   };
   if ($('[data-del]', b)) $('[data-del]', b).onclick = async () => {
-    if (!await confirmBox(`Xóa video đơn <b>${esc(it.code)}</b>? Video được chuyển vào Thùng rác của Google Drive (khôi phục được trong 30 ngày).`, {danger: true, ok: 'Xóa'})) return;
+    if (!await confirmBox(`Xóa ${what} đơn <b>${esc(it.code)}</b>? Không khôi phục được từ ứng dụng.`, {danger: true, ok: 'Xóa'})) return;
     try {
       await call('remove', {id: it.id});
-      toast('Đã xóa video');
+      toast('Đã xóa ' + what);
       d.close();
       onChange?.(null);
     } catch (ex) { toast(ex.message, 'bad'); }

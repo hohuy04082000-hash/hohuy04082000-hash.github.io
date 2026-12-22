@@ -6,6 +6,7 @@ import {decode} from './scanner.js';
 import {uploader, shopTag} from './uploader.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
 import {play, whenText} from './sound.js';
+import {snap, handed, photoInfo} from './handover.js';
 
 const QUALITY = {
   '360': {w: 640, h: 360},
@@ -135,6 +136,10 @@ export class Station extends EventTarget {
     this.lastScan = 0;
     this.torchOn = false;
     this.paused = false;
+    // chế độ: 'video' = quay đóng hàng, 'photo' = chụp ảnh bàn giao ĐVVC (nhớ theo từng camera trên máy này)
+    this.mode = localStorage.getItem('qd_mode_' + cfg.id) === 'photo' ? 'photo' : 'video';
+    this.ph = {status: 'idle'};
+    this.shots = []; // ảnh vừa chụp: {code, at, thumb}
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, {detail})); }
   setState(s, err = '') { this.state = s; this.error = err; this.emit('state'); }
@@ -240,6 +245,7 @@ export class Station extends EventTarget {
     if (!src || this.paused || !src.ok) return;
     const codes = await decode(src.drawable, src.width, src.height);
     if (codes.length) { this.seen = codes; this.seenAt = now; this.emit('seen'); }
+    if (this.mode === 'photo') return this.photoScan(codes);
     const hit = this.feed(codes, Date.now());
     if (hit) await this.switchTo(hit.code, hit.others, 'camera');
   }
@@ -287,6 +293,7 @@ export class Station extends EventTarget {
     if (!code) return;
     if (this.order && this.order.codes.has(code)) return;
     if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
+    if (this.mode === 'photo') return this.capture(code, [], 'manual');
     await this.switchTo(code, [], 'manual');
   }
 
@@ -385,7 +392,7 @@ export class Station extends EventTarget {
     if (!at && navigator.onLine) {
       try {
         const d = await call('list', session.get()?.cloud ? {dup: o.code} : {q: o.code, limit: 10}, {timeout: 20000});
-        const hit = (d.items || []).find(it => it.start < o.start - 1000 &&
+        const hit = (d.items || []).find(it => it.type !== 'giao' && it.start < o.start - 1000 &&
           (it.code === o.code || String(it.aliases || '').split(/\s+/).includes(o.code)));
         if (hit) at = hit.start;
       } catch { /* mất mạng: bỏ qua */ }
@@ -396,6 +403,95 @@ export class Station extends EventTarget {
     navigator.vibrate?.([120, 80, 120, 80, 300]);
     this.emit('dup', o);
     this.emit('state');
+  }
+
+  // ---------------------------------------------------------------- chụp ảnh bàn giao
+  async setMode(m) {
+    m = m === 'photo' ? 'photo' : 'video';
+    if (m === this.mode) return;
+    if (this.order) await this.closeOrder('stopped');
+    this.mode = m;
+    localStorage.setItem('qd_mode_' + this.cfg.id, m);
+    this.ph = {status: 'idle'};
+    this.offer = null;
+    this.emit('state');
+  }
+  phSet(status, extra = {}) {
+    const P = this.ph;
+    const changed = P.status !== status || P.code !== extra.code ;
+    Object.assign(P, {status, code: undefined, fresh: false}, extra);
+    if (changed) this.emit('photo');
+  }
+  /** Thấy mã mới -> chờ photoDelayMs (người dùng tự canh gói hàng) -> tự chụp. Không bắt điều kiện nào khác. */
+  async photoScan(codes) {
+    const P = this.ph, now = Date.now();
+    if (!this.src || P.busy) return;
+    const A = P.armed;
+    if (codes.length) { P.box = (codes.boxes || [])[0] || null; P.boxAt = now; }
+    if (A) {
+      if (codes.includes(A.code)) A.seenAt = now;
+      // mã khác trên cùng tem: ghi kèm; mã cũ đã mất hẳn mà thấy mã khác: là gói khác, tính lại từ đầu
+      const others = codes.filter(c => c !== A.code);
+      if (now - A.seenAt < 1000) others.forEach(c => A.aliases.add(c));
+      else if (others.length || now - A.seenAt > 3000) { P.armed = null; return this.photoScan(codes); }
+      // tới giờ: chụp khi mã vẫn còn trước camera (tay che thoáng qua thì chờ thấy lại rồi chụp ngay)
+      if (now - A.at >= (+settings.get('photoDelayMs') || 1500) - 100 && now - A.seenAt < 1000) {
+        P.armed = null;
+        await this.capture(A.code, [...A.aliases], 'auto');
+      }
+      return;
+    }
+    if (!codes.length) return this.phSet('idle');
+    const old = codes.find(c => handed.when(c));
+    if (old) return this.phSet('done', {code: old, at: handed.when(old)});
+    P.armed = {code: codes[0], aliases: new Set(codes.slice(1)), at: now, seenAt: now};
+    this.phSet('hold', {code: codes[0]});
+  }
+  /** Chụp ngay (tự động, máy quét cầm tay, nhập tay hoặc bấm nút chụp) */
+  async capture(code, aliases = [], via = 'manual') {
+    const src = this.src, P = this.ph;
+    if (!src?.ok) throw new Error('Camera này chưa bật');
+    if (P.busy) return;
+    P.busy = true;
+    P.armed = null;
+    try {
+      const staff = this.cfg.staff || '';
+      const info = photoInfo(code, aliases.join(' '), staff);
+      const {blob, thumb} = await snap(src.drawable, src.width, src.height, info);
+      if (!blob) throw new Error('Không chụp được ảnh');
+      handed.add([code, ...aliases], info.at);
+      this.shots.unshift({code, at: info.at, thumb});
+      this.shots.length = Math.min(this.shots.length, 8);
+      play('shot');
+      if (settings.get('vibrate')) navigator.vibrate?.(60);
+      this.emit('shot', {code, via});
+      this.phSet('done', {code, at: info.at, fresh: true});
+      await uploader.add({
+        id: `${info.at}_${safeName(code)}_bg`, blob, mime: 'image/jpeg',
+        meta: {code, aliases: aliases.join(' '), type: 'giao', station: this.cfg.name, device: deviceName(), staff,
+          start: info.at, end: info.at, reason: via === 'auto' ? 'photo' : 'photo_' + via,
+          shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || ''},
+      });
+      this.checkHandedDup(code, info.at);
+    } catch (e) {
+      this.emit('warn', 'Không lưu được ảnh: ' + e.message);
+      play('error', {say: 'Không lưu được ảnh'});
+    } finally { P.busy = false; }
+  }
+  /** Mã này đã chụp bàn giao trước đó (máy khác)? báo để kiểm tra giao trùng */
+  async checkHandedDup(code, at) {
+    if (!navigator.onLine) return;
+    try {
+      const d = await call('list', session.get()?.cloud ? {dup: code, dupKind: 'giao'} : {q: code, type: 'giao', limit: 10}, {timeout: 20000});
+      const hit = (d.items || []).find(it => it.type === 'giao' && it.start < at - 60000 &&
+        (it.code === code || String(it.aliases || '').split(/\s+/).includes(code)));
+      if (hit) { play('dup', {say: `Đơn này đã bàn giao lúc ${whenText(hit.start)}`}); this.emit('warn', `Đơn ${code} đã chụp bàn giao trước đó lúc ${fmtTime(hit.start)} ${fmtDate(hit.start)}. Kiểm tra có giao trùng không.`); }
+    } catch { /* mất mạng: bỏ qua */ }
+  }
+  /** Chụp lại đơn đã chụp (ảnh trước bị mờ / thiếu) */
+  async retake(code) {
+    handed.drop(code);
+    this.phSet('idle');
   }
 
   setType(t) {

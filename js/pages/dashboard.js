@@ -47,10 +47,11 @@ export function render(page, {topRight, go}) {
   function draw({stats: s, recent, storage}) {
     page.innerHTML = `
       <div class="grid grid-4">
-        ${kpi('calendar', 'Hôm nay', fmtNum(s.today), 'đơn đã quay')}
+        ${kpi('calendar', 'Hôm nay', fmtNum(s.today), `đơn đã quay · TB ${fmtDur(s.avgSeconds)}/đơn`)}
         ${kpi('chart', '7 ngày qua', fmtNum(s.week), `trung bình ${fmtNum(Math.round(s.week / 7))} đơn/ngày`)}
         ${kpi('package', 'Tháng này', fmtNum(s.month), `tổng ${fmtNum(s.total)} video đã lưu`)}
-        ${kpi('clock', 'Thời gian đóng TB', fmtDur(s.avgSeconds), 'mỗi đơn')}
+        ${s.handover ? kpi('truck', 'Bàn giao ĐVVC hôm nay', fmtNum(s.handover.today), `7 ngày: ${fmtNum(s.handover.week)} · tháng: ${fmtNum(s.handover.month)} ảnh`)
+          : kpi('clock', 'Thời gian đóng TB', fmtDur(s.avgSeconds), 'mỗi đơn')}
       </div>
       <div class="grid mt grid-21">
         <div class="card"><div class="card-head"><h3 class="grow">Số đơn mỗi ngày</h3><span class="small muted">${days} ngày gần nhất</span></div>

@@ -112,9 +112,9 @@ class Uploader extends EventTarget {
 
   async one(it) {
     let {blob, meta, mime} = it;
-    const ext = mime.includes('webm') ? 'webm' : 'mp4';
+    const ext = mime.includes('jpeg') ? 'jpg' : mime.includes('webm') ? 'webm' : 'mp4';
     const d = new Date(meta.start);
-    const name = `${safeName(meta.code)}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${safeName(meta.station || 'ban')}.${ext}`;
+    const name = `${meta.type === 'giao' ? 'BanGiao_' : ''}${safeName(meta.code)}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${safeName(meta.station || 'ban')}.${ext}`;
     const key = 'qd_up_' + it.id;
     let prog = JSON.parse(localStorage.getItem(key) || 'null');
     const {ukey, shop, shopName, ...m0} = meta;

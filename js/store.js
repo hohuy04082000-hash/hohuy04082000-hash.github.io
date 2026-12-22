@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '4.10.1',
+  version: '5.0.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -59,6 +59,8 @@ const DEF = {
   bitrate: 1000,         // kbps
   audio: false,
   maxMin: 15,            // tự kết thúc đơn sau N phút
+  photoDelayMs: 1500,    // chụp bàn giao: thấy mã rồi chờ N ms (để canh gói hàng) thì tự chụp
+  photoQuality: .85,     // chất lượng ảnh JPEG bàn giao
   beep: true,           // âm bắt đầu / kết thúc ghi
   dupSound: true,        // báo động đơn trùng
   alertSound: true,      // âm cảnh báo: lỗi, quá giờ, hỏi quay lại, tải lỗi
@@ -136,6 +138,9 @@ export const isOwner = () => role() === 'owner';
 export const canManage = () => !isStaff();
 export const hasFeature = f => !!session.get()?.features?.[f];
 /** Tài khoản quản lý cửa hàng có chi nhánh = quản lý tất cả chi nhánh, không quay đơn (quay bằng tài khoản chi nhánh / nhân viên) */
+/** Chụp ảnh bàn giao ĐVVC: máy chủ đám mây luôn có; máy chủ Google cần bản mới (biết loại đơn 'giao') */
+export const PHOTO_VER = {hosted: 8, script: 10};
+export const canPhoto = () => { const s = session.get(); if (!s) return false; return !!s.cloud || (s.scriptVersion || 0) >= (s.hosted ? PHOTO_VER.hosted : PHOTO_VER.script); };
 export const canRecord = () => !(isOwner() && (session.get()?.branches || []).length > 0);
 
 // camera nào chạy trên thiết bị này: danh sách camera đồng bộ theo tài khoản, còn việc bật camera trên máy nào là của từng máy

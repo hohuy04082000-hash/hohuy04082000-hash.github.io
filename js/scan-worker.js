@@ -6,9 +6,16 @@ const ready = ZXingWASM.prepareZXingModule({
   fireImmediately: true,
 });
 let cv = null, cx = null;
+// vị trí mã trong khung hình (tỉ lệ 0..1): [trái, trên, phải, dưới]
+function boxOf(p, w, h) {
+  try {
+    const xs = [p.topLeft.x, p.topRight.x, p.bottomLeft.x, p.bottomRight.x], ys = [p.topLeft.y, p.topRight.y, p.bottomLeft.y, p.bottomRight.y];
+    return [Math.min(...xs) / w, Math.min(...ys) / h, Math.max(...xs) / w, Math.max(...ys) / h];
+  } catch { return null; }
+}
 self.onmessage = async e => {
   const {id, bitmap, data, w, h, formats, minLen} = e.data;
-  let out = [];
+  let out = [], boxes = [];
   try {
     await ready;
     let img;
@@ -22,9 +29,9 @@ self.onmessage = async e => {
     const res = await ZXingWASM.readBarcodes(img, {formats, tryHarder: true, maxNumberOfSymbols: 4});
     for (const r of res) {
       const t = (r.text || '').trim();
-      if (t.length >= minLen && t.length <= 80 && !/\s/.test(t) && !out.includes(t)) out.push(t);
+      if (t.length >= minLen && t.length <= 80 && !/\s/.test(t) && !out.includes(t)) { out.push(t); boxes.push(boxOf(r.position, w, h)); }
     }
-  } catch { out = []; }
-  self.postMessage({id, codes: out});
+  } catch { out = []; boxes = []; }
+  self.postMessage({id, codes: out, boxes});
 };
 self.postMessage({hello: true, offscreen: typeof OffscreenCanvas !== 'undefined'});

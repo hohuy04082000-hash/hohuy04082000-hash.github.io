@@ -38,7 +38,9 @@ export const TYPES = {
   hoan: {label: 'Hàng hoàn', short: 'Hoàn', icon: 'undo'},
   kiem: {label: 'Kiểm hàng', short: 'Kiểm', icon: 'check-square'},
 };
-export const typeLabel = t => (TYPES[t] || TYPES.dong).label;
+/** Ảnh bàn giao ĐVVC: không phải loại đơn quay video, chỉ để hiện nhãn */
+export const PHOTO_TYPE = {label: 'Bàn giao ĐVVC', short: 'Bàn giao', icon: 'camera'};
+export const typeLabel = t => t === 'giao' ? PHOTO_TYPE.label : (TYPES[t] || TYPES.dong).label;
 
 export const isMobile = () => matchMedia('(max-width: 900px)').matches;
 export const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

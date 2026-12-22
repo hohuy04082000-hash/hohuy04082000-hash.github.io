@@ -43,6 +43,7 @@ const SOUNDS = {
   start:    {cat: 'beep', label: 'Bắt đầu ghi đơn', notes: [[0, 880, .14], [.11, 1320, .26]]},
   end:      {cat: 'beep', label: 'Kết thúc, lưu đơn', notes: [[0, 1320, .12, {vol: .4}], [.1, 880, .24, {vol: .4}]]},
   ready:    {cat: 'beep', label: 'Camera sẵn sàng', notes: [[0, 660, .1, {vol: .3}], [.09, 990, .16, {vol: .3}]]},
+  shot:     {cat: 'beep', label: 'Đã chụp ảnh bàn giao', notes: [[0, 2400, .05, {type: 'triangle', vol: .3, bell: false}], [.06, 1600, .09, {type: 'triangle', vol: .3, bell: false}], [.16, 1320, .22, {vol: .35}]]},
   scan:     {cat: 'beep', label: 'Đọc được mã', notes: [[0, 1760, .07, {vol: .35, bell: false}]]},
   synced:   {cat: 'beep', label: 'Đã tải hết video lên', notes: [[0, 784, .12, {vol: .35}], [.1, 988, .12, {vol: .35}], [.2, 1175, .25, {vol: .35}]],
     say: 'Đã tải xong video'},
