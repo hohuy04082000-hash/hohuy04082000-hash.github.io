@@ -16,6 +16,13 @@ const adminKey = pw => sha256('quaydon-admin:v1:' + pw);
 
 let defaultUrl = '';
 let FEATURES = {};
+// hạn mức tháng (chỉ áp dụng cửa hàng trên kho của nhà cung cấp). Mặc định giống máy chủ đám mây.
+const QUOTA_FEATURES = {
+  maxOrders: {label: 'Số đơn tối đa / tháng (kho nhà cung cấp, 0 = không giới hạn)', type: 'number'},
+  maxGB: {label: 'Dung lượng tối đa / tháng, GB (kho nhà cung cấp, 0 = không giới hạn)', type: 'number'},
+};
+const PLAN_LIMITS = {trial: {maxOrders: 2000, maxGB: 20}, basic: {maxOrders: 5000, maxGB: 50}, pro: {maxOrders: 30000, maxGB: 300}, unlimited: {maxOrders: 50000, maxGB: 500}};
+const withQuota = f => ({...(f || {}), ...QUOTA_FEATURES});
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
 const NEED_SRV = 10; // phiên bản mã máy chủ mà bản ứng dụng này cần
@@ -103,6 +110,11 @@ const STATUS = {
 };
 const pill = st => { const [t, k] = STATUS[st] || [st, '']; return `<span class="pill ${k}">${t}</span>`; };
 const money = n => (+n || 0).toLocaleString('vi-VN') + ' đ';
+/** Thanh "đã dùng / hạn mức" */
+const usageBar = (label, used, max, f) => {
+  const pct = max > 0 ? Math.min(100, used / max * 100) : 0;
+  return `<div class="small" style="margin:4px 0">${label}: <b>${f(used)}</b>${max > 0 ? ` / ${f(max)}` : ' · không giới hạn'}</div>${max > 0 ? `<div class="progress"><i style="width:${pct}%;${pct >= 100 ? 'background:var(--bad)' : pct >= 80 ? 'background:#f59e0b' : ''}"></i></div>` : ''}`;
+};
 const daysTxt = d => d == null ? 'Không thời hạn' : d < 0 ? `Quá hạn ${-d} ngày` : d === 0 ? 'Hết hạn hôm nay' : `Còn ${d} ngày`;
 const seenTxt = ms => !ms ? 'Chưa từng' : Date.now() - ms < 15 * 60000 ? 'Vừa xong' : Date.now() - ms < 864e5 ? `${Math.round((Date.now() - ms) / 36e5) || 1} giờ trước` : relDay(ms);
 const dateInput = ms => { if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -254,7 +266,7 @@ function passwordStep(box, url, initialized, msg = '') {
       const key = await adminKey(p1);
       const d = await call(initialized ? 'adminLogin' : 'adminSetup', {key}, {url, key});
       adm.set({url, key, sheetUrl: d.sheetUrl});
-      FEATURES = d.features || {};
+      FEATURES = withQuota(d.features);
       SRV_VER = d.version || 0;
       shell();
     } catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
@@ -403,7 +415,7 @@ async function pShops(page, top) {
 }
 
 async function ensureConfig() {
-  if (!CFG) { const d = await api('configGet'); CFG = d.config; FEATURES = d.features || FEATURES; }
+  if (!CFG) { const d = await api('configGet'); CFG = d.config; FEATURES = withQuota(d.features || FEATURES); }
   return CFG;
 }
 
@@ -429,6 +441,7 @@ async function openShop(id, onChange) {
             </div>
             <div class="field"><label>Hạn dùng</label><div class="row nowrap"><input class="input" type="date" id="expires" value="${dateInput(s.expires)}"><button class="btn sm" id="noExp" title="Không thời hạn">∞</button></div>
               <div class="hint">${daysTxt(L.daysLeft)}. Để trống = không thời hạn.</div></div>
+            ${s.usage ? `<div class="field"><label>Đã dùng tháng này</label><div>${usageBar('Đơn', s.usage.n, L.features?.maxOrders, fmtNum)}${usageBar('Dung lượng', s.usage.bytes / 1e9, L.features?.maxGB, v => v.toFixed(v < 10 ? 1 : 0) + ' GB')}</div></div>` : ''}
             <div class="row">${[30, 90, 180, 365].map(n => `<button class="btn sm" data-ext="${n}">${icon('plus', 's')}${n === 365 ? '1 năm' : n + ' ngày'}</button>`).join('')}</div>
             <div class="hint">Gia hạn cộng thêm từ hạn hiện tại (hoặc từ hôm nay nếu đã hết hạn) và chuyển sang "Đang dùng".</div>
             <div class="row">
@@ -437,7 +450,7 @@ async function openShop(id, onChange) {
             </div>
           </div>`)}
         ${card('Tính năng riêng cho cửa hàng này', `<p class="small muted">Để "Theo gói" thì dùng tính năng của gói <b>${esc(plan.name || s.plan)}</b>. Chọn giá trị khác để ghi đè riêng.</p>
-          <div id="feat">${featureEditor(s.features, {base: plan.features})}</div>
+          <div id="feat">${featureEditor(s.features, {base: {...(PLAN_LIMITS[s.plan] || {maxOrders: 0, maxGB: 0}), ...plan.features}})}</div>
           <button class="btn mt" id="saveFeat">${icon('check')}Lưu tính năng</button>`)}
         ${card('Cấu hình ép buộc riêng', `<p class="small muted">Áp dụng cho mọi thiết bị của cửa hàng này, ghi đè cấu hình chung. Nhân viên không đổi được.</p>
           <div id="cfg">${configEditor(s.config)}</div><button class="btn mt" id="saveCfg">${icon('check')}Lưu cấu hình</button>`)}
@@ -655,6 +668,8 @@ async function pPlans(page, top) {
   page.innerHTML = skeleton(4);
   await ensureConfig();
   let plans = JSON.parse(JSON.stringify(CFG.plans));
+  // gói chưa đặt hạn mức tháng: hiện con số mặc định đang áp dụng
+  Object.entries(plans).forEach(([k, p]) => { p.features = p.features || {}; Object.keys(QUOTA_FEATURES).forEach(q => { if (p.features[q] == null) p.features[q] = PLAN_LIMITS[k]?.[q] ?? 0; }); });
   function draw() {
     page.innerHTML = `
       <div class="alert mb">${icon('info')}<div class="small grow">Mỗi gói quy định tính năng cửa hàng được dùng. Đổi tính năng của gói sẽ áp dụng cho <b>mọi cửa hàng</b> đang dùng gói đó (trong tối đa 30 phút). Muốn ngoại lệ cho một cửa hàng, mở cửa hàng đó và ghi đè riêng.</div></div>
@@ -1029,7 +1044,7 @@ async function boot() {
   root.innerHTML = `<div style="min-height:100vh;display:grid;place-items:center"><span class="spin" style="color:#2563eb;width:28px;height:28px"></span></div>`;
   try {
     const d = await call('adminLogin', {}, {url: b.url, key: b.key, timeout: 60000});
-    FEATURES = d.features || {};
+    FEATURES = withQuota(d.features);
     SRV_VER = d.version || 0;
     adm.patch({sheetUrl: d.sheetUrl});
     shell();

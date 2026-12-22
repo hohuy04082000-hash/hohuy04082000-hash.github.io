@@ -128,6 +128,14 @@ function renderLicense() {
   if (st === 'trial') msgs.push([soon ? 'warn' : 'info', `Dùng thử${dl != null ? ` còn <b>${Math.max(0, dl)} ngày</b>` : ''}${soon ? '. Hết hạn vẫn xem được video cũ nhưng <b>không quay được đơn mới</b>.' : ' · tối đa ' + esc(l?.features?.maxDevices ?? '') + ' thiết bị.'}` + (pay ? (soon || isStaff() ? pay.replace('Gia hạn ngay', 'Mua gói') : ' <a href="#" data-pay><b>Mua gói</b></a>') : ' Liên hệ nhà cung cấp để mua bản quyền.')]);
   if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>.' + (pay || ' Liên hệ nhà cung cấp để gia hạn.')]);
   if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.` + pay]);
+  const u = l?.usage, fq = l?.features || {};
+  if (u && st !== 'expired') {
+    const parts = [];
+    if (fq.maxOrders > 0 && u.n >= fq.maxOrders * 0.8) parts.push(`<b>${u.n.toLocaleString('vi-VN')}/${fq.maxOrders.toLocaleString('vi-VN')} đơn</b>`);
+    if (fq.maxGB > 0 && u.bytes / 1e9 >= fq.maxGB * 0.8) parts.push(`<b>${(u.bytes / 1e9).toFixed(1)}/${fq.maxGB} GB</b>`);
+    const full = (fq.maxOrders > 0 && u.n >= fq.maxOrders) || (fq.maxGB > 0 && u.bytes / 1e9 >= fq.maxGB);
+    if (parts.length) msgs.push([full ? 'bad' : 'warn', (full ? 'Đã dùng hết hạn mức tháng này: ' : 'Sắp hết hạn mức tháng này: ') + parts.join(' · ') + '.' + (full ? ' Vẫn quay được, video được giữ trên máy và tự tải lên khi nâng gói hoặc sang tháng mới.' : '') + (pay ? pay.replace('Gia hạn ngay', 'Nâng gói') : '')]);
+  }
   if (location.hostname.endsWith('github.io')) msgs.push(['warn', `Ứng dụng đã có địa chỉ mới: <a href="https://quaydonhang.com/" target="_blank" rel="noopener"><b>quaydonhang.com</b></a>. ${uploader.count ? `Đợi tải lên hết <b>${uploader.count} video</b> trên máy này, rồi mở` : 'Mở'} địa chỉ mới, đăng nhập lại và cài lên màn hình chính. Đơn hàng, video giữ nguyên.`]);
   if (uploader.foreign) msgs.push(['warn', `Máy này còn <b>${uploader.foreign} video</b> của cửa hàng <b>${esc(uploader.foreignNames.join(', '))}</b> chưa tải lên. Video được giữ trên máy: đăng nhập lại cửa hàng đó để tải lên.`]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);

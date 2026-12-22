@@ -99,7 +99,7 @@ class Uploader extends EventTarget {
           this.current = null;
           this.emit();
           if (e.auth) break; // sai mật khẩu -> dừng, chờ đăng nhập lại
-          await new Promise(r => { this.wake = r; setTimeout(r, /chưa kết nối Google Drive|Mất kết nối Google Drive/.test(this.error) ? 120000 : 20000); });
+          await new Promise(r => { this.wake = r; setTimeout(r, /hạn mức|của gói .* trong tháng này|Gói đã hết hạn/.test(this.error) ? 600000 : /chưa kết nối Google Drive|Mất kết nối Google Drive/.test(this.error) ? 120000 : 20000); });
           this.wake = null;
         }
       }

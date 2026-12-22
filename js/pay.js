@@ -7,7 +7,7 @@ import {license} from './license.js';
 
 const money = n => Number(n || 0).toLocaleString('vi-VN') + 'đ';
 const fmtD = ms => new Date(ms).toLocaleDateString('vi-VN');
-const FEAT = f => [`${f.maxStations ?? '?'} camera/thiết bị`, `${f.maxDevices ?? '?'} thiết bị`, f.ipCamera && 'Camera IP', f.export && 'Xuất Excel', f.audio && 'Ghi âm'].filter(Boolean).join(' · ');
+const FEAT = f => [`${f.maxStations ?? '?'} camera/thiết bị`, `${f.maxDevices ?? '?'} thiết bị`, f.maxOrders > 0 && `${(+f.maxOrders).toLocaleString('vi-VN')} đơn/tháng`, f.maxGB > 0 && `${f.maxGB} GB/tháng`, f.ipCamera && 'Camera IP', f.export && 'Xuất Excel', f.audio && 'Ghi âm'].filter(Boolean).join(' · ');
 
 /** Có cho cửa hàng này tự thanh toán trong ứng dụng không */
 export const canPay = () => !!(session.get()?.cloud && license.lic?.payOn);

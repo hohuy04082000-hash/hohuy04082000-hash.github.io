@@ -86,6 +86,7 @@ function licenseCard(s) {
         <div class="small muted">${l?.expires ? `Hạn dùng đến ${new Date(l.expires).toLocaleDateString('vi-VN')}${license.daysLeft != null ? ` · còn ${Math.max(0, license.daysLeft)} ngày` : ''}` : 'Không giới hạn thời gian'}</div></div></div>
       <div class="list-item"><div class="ico-box">${icon('grid')}</div><div class="grow small">
         Tối đa <b>${esc(f('maxStations'))}</b> camera mỗi thiết bị · <b>${esc(f('maxDevices'))}</b> thiết bị
+        ${l?.usage ? `<div>Tháng này: <b>${l.usage.n.toLocaleString('vi-VN')}</b>${+f('maxOrders') > 0 ? ` / ${(+f('maxOrders')).toLocaleString('vi-VN')}` : ''} đơn · <b>${(l.usage.bytes / 1e9).toFixed(1)}</b>${+f('maxGB') > 0 ? ` / ${f('maxGB')}` : ''} GB</div>` : ''}
         <div class="muted">${[['ipCamera', 'Camera IP'], ['dashboard', 'Tổng quan'], ['export', 'Xuất Excel'], ['share', 'Chia sẻ link'], ['audio', 'Ghi âm']].map(([x, t]) => `${f(x) ? '✓' : '✗'} ${t}`).join(' · ')}</div></div></div>
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
     </div>
