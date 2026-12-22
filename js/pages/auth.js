@@ -69,6 +69,7 @@ function login(box, onDone, {url = '', message = ''} = {}) {
     : `<p class="small faint mt center">Chưa có tài khoản cửa hàng? Liên hệ nhà cung cấp để được cấp.</p>`}`;
   $('#signup', box)?.addEventListener('click', () => signup(onDone));
   box.appendChild(installButton({cls: 'btn ghost block mt'}));
+  if (location.hostname.endsWith('github.io')) box.insertAdjacentHTML('afterbegin', `<div class="alert warn mb small">${icon('info')}<div>Ứng dụng đã chuyển sang địa chỉ mới <a href="https://quaydonhang.com/"><b>quaydonhang.com</b></a>. Hãy dùng địa chỉ mới (đăng nhập như cũ).</div></div>`);
   const f = $('#f', box), err = $('#err', box);
   const fail = m => { err.innerHTML = `<div class="alert bad">${icon('alert')}<div>${m}</div></div>`; };
   // link mời của cửa hàng cũ (tự cài mã Google)
