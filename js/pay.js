@@ -14,7 +14,7 @@ export const canPay = () => !!(session.get()?.cloud && license.lic?.payOn);
 
 export async function openPay() {
   if (isStaff()) return toast('Báo quản lý cửa hàng để gia hạn', 'info', 4000);
-  let poll = 0, info = null, sel = {plan: '', months: 12};
+  let poll = 0, info = null, sel = {plan: '', months: 1};
   const d = dialog({title: 'Gia hạn / nâng cấp gói', size: 'mid', body: '<div class="skel" style="height:220px"></div>', onClose: () => clearInterval(poll)});
   const B = d.body;
   try { info = await call('payInfo'); }
@@ -23,6 +23,13 @@ export async function openPay() {
   sel.plan = info.plans.find(p => p.id === info.current)?.id || info.plans[Math.min(1, info.plans.length - 1)]?.id || '';
   const pending = (info.history || []).find(h => h.status === 'pending' || h.status === 'short');
 
+  /** Đổi sang gói khác khi còn hạn: thời hạn còn lại quy đổi theo giá (giống máy chủ) */
+  function conv(p) {
+    const cur = info.plans.find(x => x.id === info.current), left = (info.expires || 0) - Date.now();
+    if (!cur || cur.id === p.id || left <= 0 || !cur.price || !p.price) return '';
+    const d0 = Math.round(left / 864e5), d1 = Math.round(left * cur.price / p.price / 864e5);
+    return `<div class="alert info mt-s">${icon('info')}<div class="small">Đổi sang gói <b>${esc(p.name)}</b>: ${d0} ngày còn lại của gói ${esc(cur.name)} được quy đổi thành <b>${d1} ngày</b> gói ${esc(p.name)} (theo giá), rồi cộng thêm thời gian bạn mua.</div></div>`;
+  }
   function pick() {
     const p = info.plans.find(x => x.id === sel.plan) || info.plans[0];
     const pr = p.prices.find(x => x.months === sel.months) || p.prices[0];
@@ -37,6 +44,7 @@ export async function openPay() {
         <button class="btn ${x.months === pr.months ? 'pri' : ''}" data-m="${x.months}" style="flex-direction:column;height:auto;padding:8px 4px;gap:2px">
           <b>${x.months} tháng</b>${x.off ? `<span class="xs">-${x.off}%</span>` : ''}</button>`).join('')}</div></div>
       <div class="card" style="padding:14px 16px;margin-top:6px"><div class="row between"><span class="muted">Tổng tiền</span><b style="font-size:22px">${money(pr.amount)}</b></div></div>
+      ${conv(p)}
       ${pending ? `<p class="xs muted mt-s">Bạn có mã ${esc(pending.code)} đang chờ chuyển khoản (${money(pending.amount)}). <a href="#" data-old>Mở lại mã này</a></p>` : ''}
       <button class="btn pri lg mt" id="pGo" style="width:100%">${icon('qr')}Thanh toán ${money(pr.amount)}</button>`;
     B.querySelectorAll('[name=pl]').forEach(r => r.onchange = () => { sel.plan = r.value; pick(); });
@@ -58,6 +66,7 @@ export async function openPay() {
       <div class="center"><div style="display:inline-block;background:#fff;padding:10px;border-radius:14px;box-shadow:var(--shadow-1, 0 1px 4px #0002)">
         ${img ? `<img src="${img}" alt="Mã QR chuyển khoản" id="pQr" style="width:230px;height:230px;image-rendering:pixelated;display:block">` : ''}</div>
         <div class="small muted mt-s">Mở app ngân hàng → <b>Quét QR</b>. Số tiền và nội dung đã điền sẵn.</div>
+        ${/Android|iPhone|iPad|iPod/.test(navigator.userAgent) ? `<div class="xs muted mt-s">Chuyển khoản bằng chính điện thoại này? Bấm <b>Lưu ảnh QR</b>, rồi trong app ngân hàng chọn Quét QR → <b>chọn ảnh</b> vừa lưu.</div>` : ''}
         ${img ? `<a class="btn sm mt-s" id="pSave" href="${img}" download="thanh-toan-${esc(p.code)}.png">${icon('download', 's')}Lưu ảnh QR</a>` : ''}</div>
       <div class="list mt">${row('Số tiền', money(p.amount), '', String(p.amount))}${row('Nội dung chuyển khoản', p.note, 'mono')}${row('Số tài khoản · ' + p.bank, p.acc, 'mono')}
         <div class="list-item"><div class="grow small"><div class="muted xs">Chủ tài khoản</div><b>${esc(p.accName)}</b></div></div></div>
@@ -65,6 +74,7 @@ export async function openPay() {
       <div class="alert info mt" id="pSt">${icon('clock')}<div class="grow small"><b>Đang chờ tiền về…</b><div class="muted">${p.auto ? 'Tiền về là ứng dụng <b>tự gia hạn</b> ngay, thường trong 1 phút. Có thể đóng cửa sổ này.' : 'Nhà cung cấp sẽ xác nhận và gia hạn cho bạn sau khi nhận được tiền.'}</div>
         <div class="xs muted mt-s">${esc(p.planName)} · ${p.months} tháng · mã ${esc(p.code)}</div></div></div>`;
     B.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => copyText(b.dataset.cp).then(() => toast('Đã chép')));
+    B.scrollTop = 0; const dl = d.el.querySelector('.dialog'); if (dl) dl.scrollTop = 0;
     clearInterval(poll);
     const tick = async () => {
       if (!B.isConnected) return clearInterval(poll);

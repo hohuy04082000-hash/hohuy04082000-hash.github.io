@@ -114,6 +114,9 @@ export function dialog({title = '', body = '', size = '', actions = [], onClose,
     };
     foot.appendChild(b);
   });
+  // hộp mở sau luôn nằm trên hộp mở trước (kể cả màn hình khóa)
+  const top = Math.max(0, ...[...document.querySelectorAll('.overlay')].map(o => Number(getComputedStyle(o).zIndex) || 0));
+  if (top) ov.style.zIndex = String(top + 1);
   document.body.appendChild(ov);
   setTimeout(() => ov.querySelector('[autofocus]')?.focus(), 50);
   return {el: ov, body: bodyEl, close};

@@ -857,7 +857,7 @@ async function addStore(btn) {
 
 // ================================================================ thanh toán (máy chủ đám mây)
 const PAY_ST = {pending: ['Chờ chuyển khoản', 'warn'], paid: ['Đã thanh toán', 'ok'], short: ['Chuyển thiếu', 'bad'], cancelled: ['Đã hủy', ''], orphan: ['Cửa hàng đã xóa', 'bad']};
-const TX_ST = {paid: ['Đã khớp', 'ok'], short: ['Thiếu tiền', 'bad'], dup: ['Trùng / mã đã dùng', 'warn'], unmatched: ['Chưa khớp', 'bad'], ignored: ['Bỏ qua', '']};
+const TX_ST = {paid: ['Đã khớp', 'ok'], short: ['Thiếu tiền', 'bad'], dup: ['Chuyển thừa / mã đã trả', 'warn'], unmatched: ['Chưa khớp', 'bad'], ignored: ['Bỏ qua', '']};
 async function pPay(page, top) {
   refreshBtn(top, btn => load(btn));
   page.innerHTML = skeleton(3);
@@ -870,7 +870,7 @@ async function pPay(page, top) {
       const ready = p.on && p.bin && p.acc && p.accName;
       page.innerHTML = `
         ${!ready ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Chưa bật thanh toán trong ứng dụng.</b> Nhập tài khoản ngân hàng nhận tiền bên dưới rồi bật lên: khách sẽ thấy nút <b>Gia hạn ngay</b>, quét mã QR là chuyển khoản được.</div></div>` : ''}
-        ${d.unmatched ? `<div class="alert bad mb">${icon('alert')}<div class="grow small">Có <b>${d.unmatched}</b> khoản tiền vào chưa khớp mã thanh toán (khách ghi sai nội dung). Xem ở mục <b>Tiền vào tài khoản</b> bên dưới.</div></div>` : ''}
+        ${d.unmatched ? `<div class="alert bad mb">${icon('alert')}<div class="grow small">Có <b>${d.unmatched}</b> khoản tiền vào cần xử lý (khách ghi sai nội dung, hoặc chuyển thừa cho mã đã trả: gán sang mã khác hoặc hoàn tiền cho khách). Xem ở mục <b>Tiền vào tài khoản</b> bên dưới.</div></div>` : ''}
         <div class="grid grid-4 mb">
           <div class="card kpi"><div class="label small muted">${icon('chart', 's')}Doanh thu tháng này</div><div class="val">${money(d.month.total)}</div><div class="sub">${d.month.count} lượt thanh toán</div></div>
           <div class="card kpi"><div class="label small muted">${icon('star', 's')}Tổng doanh thu</div><div class="val">${money(d.all.total)}</div><div class="sub">${d.all.count} lượt</div></div>
@@ -913,7 +913,7 @@ async function pPay(page, top) {
           return `<div class="list-item" style="align-items:flex-start"><div class="grow" style="min-width:0">
             <div class="row between"><b>+${money(t.amount)}</b><span class="pill ${k}">${s}</span></div>
             <div class="small muted" style="word-break:break-word">${esc(t.content)}</div><div class="xs faint">${fmtDateTime(t.time)}${t.code ? ' · mã ' + esc(t.code) : ''}</div>
-            ${t.result === 'unmatched' ? `<div class="row mt-s"><button class="btn sm pri" data-assign="${esc(t.id)}">${icon('link', 's')}Gán vào mã thanh toán</button><button class="btn sm ghost" data-ign="${esc(t.id)}">Bỏ qua</button></div>` : ''}
+            ${t.result === 'unmatched' || t.result === 'dup' ? `<div class="row mt-s"><button class="btn sm pri" data-assign="${esc(t.id)}">${icon('link', 's')}Gán vào mã thanh toán</button><button class="btn sm ghost" data-ign="${esc(t.id)}">Bỏ qua</button></div>` : ''}
           </div></div>`;
         }).join('')}</div>` : '<p class="small muted">Chưa có giao dịch nào được báo về.</p>') : ''}`;
       const cp = b => copyText(b.dataset.cpv).then(() => toast('Đã chép'));

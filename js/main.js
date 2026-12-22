@@ -9,6 +9,7 @@ import {rig} from './rig.js';
 import {license, loadAppConfig, serverUrlOf} from './license.js';
 import {installBar} from './install.js';
 import {canPay, openPay} from './pay.js';
+import {canManageDevices, openDevices} from './devices.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
 import * as ordersPage from './pages/orders.js';
@@ -88,7 +89,7 @@ function renderLicense() {
     const T = {
       locked: ['lock', 'Cửa hàng đang bị tạm khóa', 'Vui lòng liên hệ nhà cung cấp để được hỗ trợ.'],
       pending: ['clock', 'Đang chờ kích hoạt', `Cửa hàng của bạn đã được ghi nhận và đang chờ nhà cung cấp kích hoạt. Mã cửa hàng: <b class="mono">${esc((s.shopId || '').slice(0, 8).toUpperCase())}</b>`],
-      device: ['phone', 'Đã đủ số thiết bị của gói', `Gói hiện tại cho phép tối đa ${esc(l?.features?.maxDevices)} thiết bị. Hãy liên hệ nhà cung cấp để nâng gói hoặc gỡ thiết bị cũ.`],
+      device: ['phone', 'Đã đủ số thiết bị của gói', `Gói hiện tại cho phép tối đa ${esc(l?.features?.maxDevices)} thiết bị và đã dùng hết. ${canManageDevices() ? 'Gỡ máy không còn dùng để dùng máy này, hoặc nâng gói để có thêm thiết bị.' : isStaff() || isManager() ? 'Báo chủ cửa hàng vào Cài đặt → Cửa hàng → Thiết bị để gỡ máy cũ, hoặc nâng gói.' : 'Liên hệ nhà cung cấp để nâng gói hoặc gỡ thiết bị cũ.'}`],
       update: ['refresh', 'Cần cập nhật ứng dụng', 'Đã có phiên bản mới bắt buộc. Bấm Cập nhật để tiếp tục sử dụng.'],
       script: ['drive', 'Cần cập nhật mã Google của cửa hàng', 'Mã Google của cửa hàng quá cũ. Liên hệ nhà cung cấp để được hỗ trợ cập nhật (giữ nguyên đơn hàng và video).'],
       expired: ['alert', 'Đã hết hạn sử dụng', 'Liên hệ nhà cung cấp để gia hạn. Video đã lưu vẫn còn nguyên trong Google Drive của bạn.'],
@@ -101,6 +102,8 @@ function renderLicense() {
 
       <div class="row" style="justify-content:center">
         ${st === 'expired' && canPay() && !isStaff() ? `<button class="btn pri lg" data-pay>${icon('qr')}Gia hạn ngay</button>` : ''}
+        ${st === 'device' && canManageDevices() ? `<button class="btn pri lg" data-devs>${icon('phone')}Gỡ thiết bị cũ</button>` : ''}
+        ${st === 'device' && canPay() && isOwner() ? `<button class="btn" data-pay>${icon('qr')}Nâng gói</button>` : ''}
         ${st === 'update' ? `<button class="btn pri lg" data-upd>${icon('refresh')}Cập nhật</button>` : `<button class="btn ${st === 'expired' && canPay() ? '' : 'pri'}" data-retry>${icon('refresh')}Kiểm tra lại</button>`}
         ${vendorButtons()}
       </div>
@@ -113,6 +116,7 @@ function renderLicense() {
     });
     lock.querySelector('[data-out]').onclick = () => logout();
     lock.querySelector('[data-pay]')?.addEventListener('click', () => openPay());
+    lock.querySelector('[data-devs]')?.addEventListener('click', () => openDevices());
   } else if (lock) lock.remove();
   // thanh thông báo
   const bar = document.getElementById('licBar');
@@ -120,10 +124,12 @@ function renderLicense() {
   const msgs = [];
   const dl = license.daysLeft;
   const pay = canPay() ? (isStaff() ? ' Báo quản lý cửa hàng để gia hạn.' : ' <a href="#" data-pay><b>Gia hạn ngay</b></a> bằng chuyển khoản QR, tự kích hoạt.') : '';
-  if (st === 'trial') msgs.push(['info', `Đang dùng thử${dl != null ? ` · còn <b>${Math.max(0, dl)} ngày</b>` : ''}.` + (pay ? pay.replace('Gia hạn ngay', 'Mua gói') : ' Liên hệ nhà cung cấp để mua bản quyền.')]);
+  const soon = dl != null && dl <= 3;
+  if (st === 'trial') msgs.push([soon ? 'warn' : 'info', `Dùng thử${dl != null ? ` còn <b>${Math.max(0, dl)} ngày</b>` : ''}${soon ? '. Hết hạn vẫn xem được video cũ nhưng <b>không quay được đơn mới</b>.' : ' · tối đa ' + esc(l?.features?.maxDevices ?? '') + ' thiết bị.'}` + (pay ? (soon || isStaff() ? pay.replace('Gia hạn ngay', 'Mua gói') : ' <a href="#" data-pay><b>Mua gói</b></a>') : ' Liên hệ nhà cung cấp để mua bản quyền.')]);
   if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>.' + (pay || ' Liên hệ nhà cung cấp để gia hạn.')]);
   if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.` + pay]);
   if (location.hostname.endsWith('github.io')) msgs.push(['warn', `Ứng dụng đã có địa chỉ mới: <a href="https://quaydonhang.com/" target="_blank" rel="noopener"><b>quaydonhang.com</b></a>. ${uploader.count ? `Đợi tải lên hết <b>${uploader.count} video</b> trên máy này, rồi mở` : 'Mở'} địa chỉ mới, đăng nhập lại và cài lên màn hình chính. Đơn hàng, video giữ nguyên.`]);
+  if (uploader.foreign) msgs.push(['warn', `Máy này còn <b>${uploader.foreign} video</b> của cửa hàng <b>${esc(uploader.foreignNames.join(', '))}</b> chưa tải lên. Video được giữ trên máy: đăng nhập lại cửa hàng đó để tải lên.`]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
   if (s?.hosted && !s.cloud && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
   if (s && !s.hosted && s.shopId && l?.latestScriptVersion > (s.scriptVersion || 0)) msgs.push(['info', isOwner() ? `Có bản cập nhật mã Google của cửa hàng (bản ${l.latestScriptVersion}). <a href="#/cai-dat?tab=cuahang">Cập nhật ngay</a>, chỉ cần đăng nhập Google.` : 'Có bản cập nhật mã Google của cửa hàng. Báo quản lý cửa hàng vào Cài đặt → Cửa hàng bấm Cập nhật.']);
@@ -173,6 +179,8 @@ function renderStatus() {
   if (dn) dn.textContent = settings.get('deviceName');
 }
 uploader.addEventListener('change', renderStatus);
+let foreignSeen = 0;
+uploader.addEventListener('change', () => { if ((uploader.foreign || 0) !== foreignSeen) { foreignSeen = uploader.foreign || 0; renderLicense(); } });
 window.addEventListener('online', renderStatus);
 window.addEventListener('offline', renderStatus);
 
@@ -273,6 +281,32 @@ async function refreshShop() {
     if (e.auth) logout(isStaff() || isManager() ? 'Mật khẩu của bạn đã được đổi hoặc tài khoản bị khóa. Hãy đăng nhập lại.' : 'Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
   }
 }
+
+// đang quay mà chuyển sang trang khác: hiện nút nổi "Đang quay" để quay lại (camera vẫn ghi hình)
+function recPill() {
+  let el = document.getElementById('recPill');
+  const n = rig.recordingCount, onRec = /^#\/quay|^#?$/.test(location.hash.split('?')[0]);
+  if (!n || onRec) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('a'); el.id = 'recPill'; el.href = '#/quay';
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav, 0px) + env(safe-area-inset-bottom) + 14px);z-index:120;background:#dc2626;color:#fff;padding:10px 16px;border-radius:999px;font-weight:700;font-size:14px;box-shadow:0 4px 14px #0004;text-decoration:none;white-space:nowrap';
+    document.body.appendChild(el);
+  }
+  const code = rig.list.find(x => x.state === 'recording')?.order?.code || '';
+  el.textContent = `● Đang quay${code ? ' đơn ' + code : ''} · bấm để quay lại`;
+}
+rig.addEventListener('change', recPill);
+window.addEventListener('hashchange', recPill);
+
+// thông báo kiểm tra ô nhập bằng tiếng Việt (trình duyệt mặc định hiện tiếng Anh: "Please fill out this field")
+document.addEventListener('invalid', e => {
+  const el = e.target;
+  if (!el.setCustomValidity) return;
+  const v = el.validity;
+  el.setCustomValidity(v.valueMissing ? 'Vui lòng điền vào ô này' : v.tooShort ? `Cần ít nhất ${el.minLength} ký tự` : v.typeMismatch ? 'Giá trị chưa đúng định dạng'
+    : v.patternMismatch ? (el.title || 'Giá trị chưa đúng định dạng') : v.rangeUnderflow || v.rangeOverflow ? 'Giá trị nằm ngoài khoảng cho phép' : '');
+}, true);
+document.addEventListener('input', e => { if (e.target.setCustomValidity && e.target.validationMessage) e.target.setCustomValidity(''); }, true);
 
 // mở trang tìm đơn khi máy quét cầm tay quét ngoài trang Quay
 rig.addEventListener('search-code', e => { location.hash = '#/don-hang?q=' + encodeURIComponent(e.detail); });

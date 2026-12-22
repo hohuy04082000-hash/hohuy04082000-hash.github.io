@@ -437,3 +437,25 @@ tr.marked td:first-child, .card-row.marked { box-shadow: inset 4px 0 0 var(--m, 
   body.route-quay #licBar .alert.info { display: none; }
   #licBar .alert { padding: 9px 12px; font-size: 13px; }
 }
+/* màn hình nhỏ: không để nội dung tràn ngang */
+.ocard, .ocard .grow, .list-item .grow { min-width: 0; }
+.card:has(> .table) { overflow-x: auto; }
+@media (max-width: 420px) {
+  .table th, .table td { padding: 10px 8px; }
+}
+/* bộ lọc đơn hàng trên điện thoại: một hàng, vuốt ngang (không chiếm nửa màn hình) */
+@media (max-width: 600px) {
+  .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+  .filters::-webkit-scrollbar { display: none; }
+  .filters > * { flex: 0 0 auto; }
+  .filters .grow { display: none; }
+}
+@media (max-width: 600px) {
+  .toolbar { flex-wrap: nowrap; }
+  .toolbar .search { flex: 1 1 0; min-width: 0; }
+}
+@media (max-width: 420px) {
+  .inst-bar { padding: 8px 8px 8px 10px !important; }
+  .inst-bar img { width: 32px !important; height: 32px !important; }
+  .inst-bar .xs { display: none; }
+}

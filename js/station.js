@@ -3,7 +3,7 @@ import {license} from './license.js';
 import {settings, recentCodes, doneCodes, deviceName, session, camLabel} from './store.js';
 import {call} from './api.js';
 import {decode} from './scanner.js';
-import {uploader} from './uploader.js';
+import {uploader, shopTag} from './uploader.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
 import {play, whenText} from './sound.js';
 
@@ -154,7 +154,14 @@ export class Station extends EventTarget {
       this.src?.close();
       this.src = null;
       let msg = e.message || String(e);
-      if (e.name === 'NotAllowedError') msg = 'Chưa cho phép dùng camera. Hãy bấm biểu tượng camera trên thanh địa chỉ và chọn Cho phép.';
+      if (e.name === 'NotAllowedError') {
+        const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const app = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+        msg = ios ? (app ? 'Chưa cho phép dùng camera. Vào Cài đặt của iPhone → Safari → Camera → chọn Cho phép (hoặc Hỏi), rồi mở lại ứng dụng và bấm Bật camera.'
+          : 'Chưa cho phép dùng camera. Bấm nút "aA" (hoặc ⋯) trên thanh địa chỉ Safari → Cài đặt trang web → Camera → Cho phép, rồi bấm Bật camera lại.')
+          : /Android/.test(navigator.userAgent) ? 'Chưa cho phép dùng camera. Bấm biểu tượng ổ khóa / cài đặt cạnh địa chỉ trang → Quyền → Camera → Cho phép (ứng dụng đã cài: giữ biểu tượng app → Thông tin ứng dụng → Quyền → Camera), rồi bật camera lại.'
+          : 'Chưa cho phép dùng camera. Bấm biểu tượng camera / ổ khóa trên thanh địa chỉ và chọn Cho phép, rồi bật camera lại.';
+      }
       else if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') msg = 'Không tìm thấy camera này. Kiểm tra dây cắm hoặc chọn camera khác.';
       else if (e.name === 'NotReadableError') msg = 'Camera đang được ứng dụng khác dùng. Hãy tắt ứng dụng đó rồi thử lại.';
       this.setState('error', msg);
@@ -283,9 +290,21 @@ export class Station extends EventTarget {
     await this.switchTo(code, [], 'manual');
   }
 
-  async switchTo(code, others, via) {
-    await this.closeOrder('next_code');
-    this.openOrder(code, others, via);
+  /** Chuyển sang đơn mới. Các lần quét nối đuôi nhau (không chồng lên nhau), nên quét dồn dập không làm mất video. */
+  switchTo(code, others, via) {
+    const run = async () => {
+      // tem có 2 mã vạch / máy quét bắn 2 lần: mã thứ hai đến ngay sau khi mở đơn -> gộp làm mã phụ của đơn đó
+      const o = this.order;
+      if (o && via !== 'redo' && Date.now() - o.start < 1500) {
+        if (!o.codes.has(code)) { o.codes.add(code); [...(others || [])].forEach(c => o.codes.add(c)); this.emit('state'); }
+        return;
+      }
+      if (o && o.codes.has(code) && via !== 'redo') return;
+      await this.closeOrder('next_code');
+      this.openOrder(code, others, via);
+    };
+    this._q = (this._q || Promise.resolve()).then(run, run);
+    return this._q;
   }
 
   openOrder(code, others = [], via = 'camera') {
@@ -318,12 +337,15 @@ export class Station extends EventTarget {
     const o = this.order, rec = this.recorder;
     if (!o || !rec) return Promise.resolve();
     this.order = null; this.recorder = null;
-    const rc = recentCodes.get();
     const now = Date.now();
-    o.codes.forEach(c => rc[c] = now);
-    doneCodes.add([...o.codes], o.start);
-    for (const k in rc) if (now - rc[k] > 6 * 3600e3) delete rc[k];
-    recentCodes.save(rc);
+    const tooShort = now - o.start <= 1500;
+    if (!tooShort) {
+      const rc = recentCodes.get();
+      o.codes.forEach(c => rc[c] = now);
+      doneCodes.add([...o.codes], o.start);
+      for (const k in rc) if (now - rc[k] > 6 * 3600e3) delete rc[k];
+      recentCodes.save(rc);
+    } else this.emit('warn', `Đơn ${o.code} quay chưa tới 2 giây nên không lưu. Quét lại mã nếu cần quay đơn này.`);
     if (this.state === 'recording') this.setState('ready');
     if (reason === 'timeout') { play('timeout'); navigator.vibrate?.([200, 100, 200]); } else play('end');
     const chunks = this.chunks;
@@ -339,6 +361,7 @@ export class Station extends EventTarget {
               meta: {code: o.code, aliases: [...o.codes].filter(c => c !== o.code).join(' '), type: o.type,
                 station: this.cfg.name, device: o.staff && (session.get()?.scriptVersion || 0) < 4 ? `${o.staff} · ${deviceName()}` : deviceName(),
                 staff: o.staff || '', start: o.start, end, reason,
+                shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || '',
                 ...(o.dup ? {note: `Quay lại (đơn trùng, đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)})`} : {})},
             });
           } catch (e) {
@@ -361,7 +384,7 @@ export class Station extends EventTarget {
     for (const c of o.codes) if (local[c] && local[c] < o.start) at = Math.max(at, local[c]);
     if (!at && navigator.onLine) {
       try {
-        const d = await call('list', {q: o.code, limit: 10}, {timeout: 20000});
+        const d = await call('list', session.get()?.cloud ? {dup: o.code} : {q: o.code, limit: 10}, {timeout: 20000});
         const hit = (d.items || []).find(it => it.start < o.start - 1000 &&
           (it.code === o.code || String(it.aliases || '').split(/\s+/).includes(o.code)));
         if (hit) at = hit.start;
@@ -377,7 +400,8 @@ export class Station extends EventTarget {
 
   setType(t) {
     this.type = t;
-    if (this.order) this.order.type = t;
+    // vừa quét xong mới đổi (chọn nhầm loại): đổi cho đơn đang quay; còn lại: áp dụng từ đơn tiếp theo
+    if (this.order && Date.now() - this.order.start < 10000) this.order.type = t;
     this.emit('state');
   }
 

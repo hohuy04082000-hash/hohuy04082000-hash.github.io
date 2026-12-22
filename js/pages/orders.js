@@ -49,7 +49,7 @@ export function render(page, {topRight}) {
         <option value="30">30 ngày qua</option><option value="month">Tháng này</option><option value="custom">Chọn ngày…</option></select>
       <input class="input sm hide" type="date" id="from"><input class="input sm hide" type="date" id="to">
       <select class="input sm" id="staff"><option value="">Tất cả người đóng</option></select>
-      <select class="input sm" id="carrier"><option value="">Tất cả đơn vị VC</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
+      <select class="input sm" id="carrier"><option value="">Tất cả hãng vận chuyển</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
       <select class="input sm" id="type"><option value="">Tất cả loại</option>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select>
       ${branches.length ? `<select class="input sm" id="branch"><option value="">Tất cả chi nhánh</option><option value="-">Cửa hàng chính</option>${branches.map(x => `<option value="${esc(x.branch)}">${esc(x.branch)}</option>`).join('')}</select>` : ''}
       <select class="input sm" id="flagSel"><option value="">Tất cả cờ</option><option value="*">Có gắn cờ</option>${multiFlags() ? flagLabels().map(l => `<option value="${esc(l.name)}">Cờ: ${esc(l.name)}</option>`).join('') : ''}</select>
@@ -214,10 +214,18 @@ export function render(page, {topRight}) {
   async function exportCsv(btn) {
     setBusy(btn, true);
     try {
+      // tải hết theo từng trang 5000 đơn (shop nhiều đơn không bị cắt mất)
       const d = await call('list', {...query(), offset: 0, limit: 5000}, {timeout: 90000});
+      for (let i = 0; d.items.length < d.total && i < 40; i++) {
+        btn.textContent = `Đang tải ${d.items.length}/${d.total}…`;
+        const more = await call('list', {...query(), offset: d.items.length, limit: 5000}, {timeout: 90000});
+        if (!more.items.length) break;
+        d.items.push(...more.items);
+      }
       if (f.carrier) d.items = d.items.filter(it => carrierOf(it).id === f.carrier);
       const head = ['Ngày', 'Giờ', 'Mã đơn', 'Mã khác', 'Đơn vị vận chuyển', 'Loại', 'Chi nhánh', 'Người đóng', 'Thiết bị', 'Thời lượng (giây)', 'Dung lượng (MB)', 'Gắn cờ', 'Đánh dấu', 'Ghi chú', 'Link video'];
-      const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      // ô bắt đầu bằng = + - @ thì Excel coi là công thức: thêm dấu ' để chỉ hiện chữ
+      const q = v => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+([.,]\d+)?$/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
       const rows = d.items.map(it => [fmtDate(it.start), fmtTime(it.start), it.code, it.aliases, carrierOf(it).name, typeLabel(it.type), it.branch || '', it.staff || '', it.device, it.seconds, it.mb, flagsOf(it).join(', '), markOf(it.mark)?.name || '', it.note, it.link].map(q).join(','));
       const n = new Date();
       download(`don-hang_${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}.csv`, '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n'), 'text/csv;charset=utf-8');
@@ -246,7 +254,7 @@ function typePill(t) {
 
 function table(items) {
   return `<div class="card table-wrap"><table class="table"><thead><tr>
-    <th>Mã đơn</th><th>Đơn vị VC</th><th>Thời gian</th><th>Loại</th><th>Người đóng</th><th class="num">Thời lượng</th><th class="num">Dung lượng</th><th></th></tr></thead><tbody>
+    <th>Mã đơn</th><th>Hãng vận chuyển</th><th>Thời gian</th><th>Loại</th><th>Người đóng</th><th class="num">Thời lượng</th><th class="num">Dung lượng</th><th></th></tr></thead><tbody>
     ${items.map((it, i) => `<tr data-i="${i}" class="${it.mark ? 'marked' : ''}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
       <td><div class="code">${esc(it.code)}</div>${flagChips(it)}${it.aliases ? `<div class="xs faint ellipsis" style="max-width:260px">${esc(it.aliases)}</div>` : ''}${it.note ? `<div class="xs muted ellipsis" style="max-width:260px">📝 ${esc(it.note)}</div>` : ''}</td>
       <td>${carrierPill(carrierOf(it))}</td>
@@ -287,7 +295,7 @@ export function openDetail(it, onChange) {
       </div>
       <div class="col">
         <dl class="kv">
-          <dt>Đơn vị VC</dt><dd>${carrierPill(carrierOf(it))}${carrierOf(it).id === 'khac' && !isStaff() ? ` <a class="small" data-assign href="#/cai-dat?tab=quetma&prefix=${encodeURIComponent(String(it.code).slice(0, 4).toUpperCase())}">Gán đơn vị</a>` : ''}</dd>
+          <dt>Hãng vận chuyển</dt><dd>${carrierPill(carrierOf(it))}${carrierOf(it).id === 'khac' && !isStaff() ? ` <a class="small" data-assign href="#/cai-dat?tab=quetma&prefix=${encodeURIComponent(String(it.code).slice(0, 4).toUpperCase())}">Gán đơn vị</a>` : ''}</dd>
           <dt>Thời gian</dt><dd>${fmtDateTime(it.start)}</dd>
           <dt>Thời lượng</dt><dd>${fmtDur(it.seconds)}</dd>
           ${it.branch ? `<dt>Chi nhánh</dt><dd>${esc(it.branch)}</dd>` : ''}

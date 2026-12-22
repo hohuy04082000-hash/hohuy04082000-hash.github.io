@@ -1,4 +1,5 @@
 // Trang Cài đặt
+import {canManageDevices, openDevices} from '../devices.js';
 import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
 import {install} from '../install.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
@@ -89,7 +90,7 @@ function licenseCard(s) {
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
     </div>
     ${!s.hosted && serverUrlOf() ? scriptBox(s, l) : ''}
-    <div class="row mt">${canPay() && !isStaff() ? `<button class="btn pri sm" id="payBtn">${icon('qr', 's')}Gia hạn / nâng cấp gói</button>` : ''}<button class="btn sm" id="reLic">${icon('refresh', 's')}Kiểm tra lại bản quyền</button></div>`);
+    <div class="row mt">${canPay() && !isStaff() ? `<button class="btn pri sm" id="payBtn">${icon('qr', 's')}Gia hạn / nâng cấp gói</button>` : ''}${canManageDevices() ? `<button class="btn sm" id="devBtn">${icon('phone', 's')}Thiết bị</button>` : ''}<button class="btn sm" id="reLic">${icon('refresh', 's')}Kiểm tra lại bản quyền</button></div>`);
 }
 function scriptBox(s, l) {
   const latest = Number(l?.latestScriptVersion) || 0, cur = Number(s.scriptVersion) || 0;
@@ -118,6 +119,7 @@ function bindLicense(el) {
   $('#copyId', el)?.addEventListener('click', () => copyText(session.get().shopId).then(() => toast('Đã sao chép mã cửa hàng')));
   $('#scriptUpd', el)?.addEventListener('click', e => scriptUpdate(e.currentTarget));
   $('#payBtn', el)?.addEventListener('click', () => openPay());
+  $('#devBtn', el)?.addEventListener('click', () => openDevices());
   $('#reLic', el)?.addEventListener('click', async e => { setBusy(e.currentTarget, true); await license.check(); cuahang(el); toast('Đã kiểm tra'); });
 }
 
@@ -300,7 +302,7 @@ async function loadAccounts() {
 
 function nhanvien(el) {
   const s = session.get();
-  const sup = (s.scriptVersion || 0) >= ACC_SCRIPT;
+  const sup = !!s.cloud || (s.scriptVersion || 0) >= ACC_SCRIPT; // cửa hàng trên máy chủ đám mây: luôn có tài khoản nhân viên
   el.innerHTML = (sup ? '' : scriptUpdateBox(s)) +
     card(isManager() ? `Nhân viên chi nhánh ${esc(s.account?.branch || '')}` : 'Tài khoản nhân viên', `
       <p class="small muted">Mỗi nhân viên có <b>mật khẩu riêng</b> do bạn cấp, gắn cố định với <b>tên nhân viên</b>${isManager() ? ' của chi nhánh này' : ''}. Nhân viên đăng nhập bằng tài khoản <b>${esc(s.shopName)}</b> (tên cửa hàng) và mật khẩu đó. Video tự ghi tên người đóng; nhân viên tự cài camera và cấu hình máy của mình, nhưng <b>không đổi được tên</b> và không xóa video. Chỉ quản lý đổi được tên nhân viên.</p>
