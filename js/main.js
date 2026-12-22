@@ -216,14 +216,20 @@ window.addEventListener('hashchange', route);
 const homeRoute = () => canRecord() ? '#/quay' : '#/tong-quan';
 
 // ---------------------------------------------------------------- đăng nhập / đăng xuất
-export function onLoggedIn() {
+export function onLoggedIn(fresh = false) {
   root.innerHTML = '';
   rig.reload(); // camera theo tài khoản vừa đăng nhập
   uploader.kick();
-  refreshShop().then(() => { license.check(); pullPrefs(); });
+  refreshShop().then(() => {
+    license.check(); pullPrefs();
+    // vừa đăng nhập: tài khoản không quay đơn (quản lý có chi nhánh) -> vào Tổng quan
+    if (fresh && !canRecord() && /^#\/quay/.test(location.hash)) location.hash = homeRoute();
+  });
   // kiểm tra lại tài khoản định kỳ: quản lý đổi tên / khóa tài khoản thì áp dụng ngay
   if (!refreshTimer) refreshTimer = setInterval(() => { if (session.get()?.key && navigator.onLine && !document.hidden) refreshShop(); }, 5 * 60e3);
-  if (!location.hash || location.hash === '#/') location.hash = homeRoute(); // hashchange -> route()
+  // vừa đăng nhập: luôn vào trang chính (Quay đơn, hoặc Tổng quan nếu tài khoản không quay đơn)
+  const home = homeRoute();
+  if (fresh ? location.hash !== home : (!location.hash || location.hash === '#/')) location.hash = home; // hashchange -> route()
   else route();
   setTimeout(installBar, 4000);
 }
@@ -267,7 +273,7 @@ export async function logout(msg) {
   session.clear();
   if (cleanup) { try { cleanup(); } catch { /* bỏ qua */ } cleanup = null; }
   root.innerHTML = '';
-  authPage.render(root, {onDone: onLoggedIn, message: msg});
+  authPage.render(root, {onDone: () => onLoggedIn(true), message: msg});
 }
 
 async function refreshShop() {
@@ -374,7 +380,7 @@ async function boot() {
     if (!accounts.list().some(a => a.url === s.url)) accounts.save({url: s.url, shopName: s.shopName, role: s.role || 'owner', name: s.account?.name || '', station: s.account?.station || '', key: s.key});
     onLoggedIn();
   } else {
-    authPage.render(root, {onDone: onLoggedIn, invite});
+    authPage.render(root, {onDone: () => onLoggedIn(true), invite});
   }
 }
 boot();

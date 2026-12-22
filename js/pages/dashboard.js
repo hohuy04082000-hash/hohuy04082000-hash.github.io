@@ -45,7 +45,6 @@ export function render(page, {topRight, go}) {
   }
 
   function draw({stats: s, recent, storage}) {
-    const used = storage.storageUsed, lim = storage.storageLimit;
     page.innerHTML = `
       <div class="grid grid-4">
         ${kpi('calendar', 'Hôm nay', fmtNum(s.today), 'đơn đã quay')}
@@ -59,8 +58,6 @@ export function render(page, {topRight, go}) {
         <div class="card"><div class="card-head"><h3 class="grow">Kho lưu trữ</h3>${storage.folderUrl ? `<a class="btn sm" href="${esc(storage.folderUrl)}" target="_blank" rel="noopener">${icon('folder', 's')}Mở</a>` : ''}</div>
           <div class="card-body col">
             <div><div class="kpi" style="padding:0"><div class="val" style="font-size:26px">${fmtMB(s.totalMB)}</div><div class="sub">video của ứng dụng</div></div></div>
-            ${lim ? `<div><div class="row between small"><span class="muted">Google Drive đã dùng</span><b>${fmtBytes(used)} / ${fmtBytes(lim)}</b></div><div class="meter mt-s"><i style="width:${Math.min(100, used / lim * 100).toFixed(1)}%"></i></div>
-              <div class="xs faint mt-s">Còn trống khoảng ${fmtNum(Math.floor((lim - used) / 1048576 / Math.max(1, s.total ? s.totalMB / s.total : 25)))} video nữa</div></div>` : ''}
             <div class="list">
               ${mini('undo', 'Hàng hoàn', s.returns)}
               <a class="list-item" href="#/don-hang?flag=*" style="color:inherit;text-decoration:none"><div class="ico-box flag-on">${icon('flag')}</div><div class="grow">Đơn gắn cờ</div><b>${fmtNum(s.flagged)}</b></a>

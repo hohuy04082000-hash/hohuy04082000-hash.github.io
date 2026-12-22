@@ -250,7 +250,8 @@ function passwordStep(box, url, initialized, msg = '') {
       <input type="text" name="username" value="quan-tri" autocomplete="username" hidden>
       <button class="btn pri lg block" id="go">${initialized ? 'Đăng nhập' : 'Tạo và đăng nhập'}</button>
       <button type="button" class="btn ghost sm" data-back>${icon('settings', 's')}Đổi máy chủ quản lý</button>
-    </form>`;
+    </form>
+    <a class="btn block mt" href="./">${icon('store', 's')}Về trang đăng nhập cửa hàng</a>`;
   $('[data-back]', box).onclick = () => authScreen('', {edit: true});
   setTimeout(() => $('#p1')?.focus(), 50);
   $('#f').onsubmit = async e => {
@@ -1017,7 +1018,7 @@ async function pAccount(page) {
     } catch (ex) { toast(/không hợp lệ/.test(ex.message) ? 'Máy chủ chưa hỗ trợ. Cập nhật máy chủ lên bản ' + NEED_SRV + '.' : ex.message, 'bad', 6000); }
     setBusy(b, false);
   };
-  $('#out').onclick = async () => { if (await confirmBox('Đăng xuất khỏi bảng quản trị?', {ok: 'Đăng xuất'})) { adm.patch({key: ''}); boot(); } };
+  $('#out').onclick = async () => { if (await confirmBox('Đăng xuất khỏi bảng quản trị?', {ok: 'Đăng xuất'})) { adm.patch({key: ''}); location.replace('./'); } };
   $('#chPw').onclick = () => {
     const d = dialog({
       title: 'Đổi mật khẩu quản trị',

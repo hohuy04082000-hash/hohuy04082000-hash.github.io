@@ -191,9 +191,8 @@ function cuahang(el) {
     const box = $('#storage', el);
     if (!box) return;
     box.innerHTML = d.cloud ? `<div class="row between small"><span class="muted">Video của cửa hàng đang lưu</span><b>${fmtBytes(d.storageUsed)}</b></div>`
-      : d.storageLimit
-      ? `<div class="row between small"><span class="muted">Google Drive đã dùng</span><b>${fmtBytes(d.storageUsed)} / ${fmtBytes(d.storageLimit)}</b></div><div class="meter mt-s"><i style="width:${Math.min(100, d.storageUsed / d.storageLimit * 100).toFixed(1)}%"></i></div>`
-      : `<div class="small muted">Không đọc được dung lượng Drive.</div>`;
+
+      : ''; // dung lượng Google Drive chỉ quản trị xem
   }).catch(ex => { const b = $('#storage', el); if (b) b.innerHTML = `<div class="small" style="color:var(--bad)">${esc(ex.message)}</div>`; });
   $('#chPw', el).onclick = () => changePassword();
   $('#editOwner', el)?.addEventListener('click', () => editOwner(() => cuahang(el)));
