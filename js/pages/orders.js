@@ -39,7 +39,7 @@ export function render(page, {topRight}) {
   topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
   page.innerHTML = `
     <div id="pending"></div>
-    <div class="tabs mb" id="kind"><button data-kind="">Tất cả</button><button data-kind="giao">${icon('image', 's')} Ảnh bàn giao</button></div>
+    <div class="tabs mb" id="kind"><button data-kind="">Tất cả</button><button data-kind="dong">${icon('video', 's')} Video đóng hàng</button><button data-kind="giao">${icon('image', 's')} Ảnh bàn giao</button></div>
     <div class="toolbar">
       <div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm mã vận đơn, mã khác, ghi chú…" value="${esc(f.q)}" enterkeyhint="search" autocomplete="off"></div>
       <button class="btn" id="scanBtn" title="Quét mã bằng camera">${icon('scan')}<span class="hide-m">Quét mã</span></button>
@@ -74,7 +74,7 @@ export function render(page, {topRight}) {
   $('#from', page).onchange = e => { f.from = e.target.value; reload(); };
   $('#to', page).onchange = e => { f.to = e.target.value; reload(); };
   $('#staff', page).onchange = e => { f.staff = e.target.value; reload(); };
-  const kinds = () => $$('#kind button', page).forEach(b => b.classList.toggle('on', (f.type === 'giao') === (b.dataset.kind === 'giao')));
+  const kinds = () => $$('#kind button', page).forEach(b => b.classList.toggle('on', f.type === b.dataset.kind));
   $('#type', page).value = f.type; kinds();
   $('#type', page).onchange = e => { f.type = e.target.value; kinds(); reload(); };
   $$('#kind button', page).forEach(b => b.onclick = () => { f.type = $('#type', page).value = b.dataset.kind; kinds(); reload(); });
@@ -151,7 +151,7 @@ export function render(page, {topRight}) {
   function draw() {
     $('#count', page).textContent = total ? `${total.toLocaleString('vi-VN')} đơn` : '';
     if (!items.length) {
-      res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có ${f.type === 'giao' ? 'ảnh bàn giao' : 'đơn'} nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : f.type === 'giao' ? 'Ảnh bàn giao sẽ hiện ở đây sau khi chụp và tải lên.' : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p></div>`;
+      res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có ${f.type === 'giao' ? 'ảnh bàn giao' : f.type === 'dong' ? 'video đóng hàng' : 'đơn'} nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : f.type === 'giao' ? 'Ảnh bàn giao sẽ hiện ở đây sau khi chụp và tải lên.' : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p></div>`;
       return;
     }
     res.innerHTML = table(items) + cards(items);
