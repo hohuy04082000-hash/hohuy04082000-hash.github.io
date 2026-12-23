@@ -7,6 +7,7 @@ import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
 import {license, loadAppConfig, serverUrlOf} from './license.js';
+import {keepAwake} from './awake.js';
 import {installBar} from './install.js';
 import {canPay, openPay} from './pay.js';
 import {canManageDevices, openDevices} from './devices.js';
@@ -263,6 +264,7 @@ function wake() {
   if (now - (wake.shop || 0) > 60e3) { wake.shop = now; refreshShop(); }
 }
 document.addEventListener('visibilitychange', wake);
+keepAwake();
 window.addEventListener('focus', wake);
 window.addEventListener('online', wake);
 setInterval(() => { lastWake = 0; wake(); }, 60e3);

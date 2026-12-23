@@ -1,4 +1,5 @@
 // Quản lý các camera quay đang chạy trên thiết bị này (giữ chạy khi chuyển trang)
+import {keepAwake} from './awake.js';
 import {Station} from './station.js';
 import {stations as loadStations, settings, stationOn, canRecord} from './store.js';
 import {initScanner} from './scanner.js';
@@ -15,7 +16,6 @@ class Rig extends EventTarget {
     this.ticker = null;
     this.scanning = false;
     this.scanIdx = 0;
-    this.wakeLock = null;
     this.reload();
     this.listenKeyboard();
   }
@@ -57,25 +57,31 @@ class Rig extends EventTarget {
   }
   async startAll() {
     if (!this.allowed()) return;
+    keepAwake(); // gọi ngay trong lần chạm (iPhone chỉ cho phát video lúc chạm)
     await initScanner().catch(e => toast(e.message, 'bad'));
     // mở lần lượt để trình duyệt hỏi quyền camera một lần
     for (const s of this.list) await s.start();
     this.ensureLoop();
-    this.keepAwake();
   }
   async startOne(st) {
     if (!this.allowed()) return;
+    keepAwake();
     await initScanner().catch(() => {});
     await st.start();
     this.ensureLoop();
-    this.keepAwake();
   }
   async stopAll() {
     await Promise.all(this.list.map(s => s.stop()));
     this.ticker?.stop(); this.ticker = null;
-    try { await this.wakeLock?.release(); } catch { /* bỏ qua */ }
-    this.wakeLock = null;
     this.emit();
+  }
+
+  /** Mở khóa máy / quay lại app: hình camera chạy tiếp; camera đã bị máy tắt thì lưu đơn đang quay rồi mở lại */
+  async resume() {
+    for (const s of this.list) {
+      if (s.state !== 'ready' && s.state !== 'recording') continue;
+      if (s.src?.lost) { await s.stop(); await s.start(); } else s.src?.video?.play?.().catch(() => {});
+    }
   }
 
   ensureLoop() {
@@ -94,10 +100,6 @@ class Rig extends EventTarget {
         st.scan(now).finally(() => { this.scanning = false; });
       }
     }
-  }
-
-  async keepAwake() {
-    try { if (!this.wakeLock && navigator.wakeLock) this.wakeLock = await navigator.wakeLock.request('screen'); } catch { /* bỏ qua */ }
   }
 
   // máy quét mã cầm tay (USB / Bluetooth) hoạt động như bàn phím: gõ rất nhanh rồi Enter
@@ -140,7 +142,7 @@ class Rig extends EventTarget {
 export const rig = new Rig();
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && rig.running) { rig.wakeLock = null; rig.keepAwake(); }
+  if (document.visibilityState === 'visible' && rig.running) rig.resume();
 });
 window.addEventListener('beforeunload', e => {
   if (rig.recordingCount) { e.preventDefault(); e.returnValue = ''; }

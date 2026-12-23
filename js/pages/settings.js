@@ -13,6 +13,7 @@ import {uploader} from '../uploader.js';
 import {logout, applyTheme, vendorButtons} from '../main.js';
 import {CARRIERS, customRules, carrierPill, detectCarrier} from '../carrier.js';
 import {play, SOUND_LIST, hasVoice} from '../sound.js';
+import {awakeMode} from '../awake.js';
 
 
 const TABS = [
@@ -1011,6 +1012,7 @@ function gioithieu(el) {
     catch (e) { rows.push(row(false, 'Google Drive của cửa hàng', esc(e.message))); }
     rows.push(row(!!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream), 'Ghi hình', window.MediaRecorder ? 'Trình duyệt hỗ trợ ghi hình' : 'Trình duyệt không hỗ trợ ghi hình. Hãy cập nhật trình duyệt.'));
     rows.push(row(!!navigator.mediaDevices?.getUserMedia, 'Camera', navigator.mediaDevices ? 'Trình duyệt hỗ trợ camera' : 'Không hỗ trợ camera'));
+    rows.push(row(!!awakeMode(), 'Giữ màn hình sáng', awakeMode() ? 'Đang bật, màn hình không tự tắt khi mở app' : 'Máy này không cho giữ màn hình sáng. Vào Cài đặt của điện thoại → Màn hình → Tự động khóa → chọn Không bao giờ.'));
     try {
       const est = await navigator.storage?.estimate?.();
       if (est) rows.push(row(est.quota - est.usage > 500 * 1048576 ? true : null, 'Bộ nhớ tạm trên máy', `Trống khoảng ${fmtBytes(est.quota - est.usage)} cho video chờ tải lên`));

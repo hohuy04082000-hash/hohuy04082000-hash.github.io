@@ -1,12 +1,12 @@
 // Bộ nhớ đệm để ứng dụng dùng được khi mất mạng.
 // 4.0: mã ứng dụng lấy MỚI từ mạng trước (luôn là bản mới nhất), mất mạng mới dùng bản đã lưu.
 // Mỗi lần phát hành bản mới: tăng VERSION -> ứng dụng tự cài bản mới (không cần bấm Cập nhật).
-const VERSION = 'qd-5.0.3';
+const VERSION = 'qd-5.0.4';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/util.js', 'js/ui.js', 'js/store.js', 'js/api.js', 'js/db.js', 'js/uploader.js',
   'js/scanner.js', 'js/scan-worker.js', 'js/station.js', 'js/rig.js', 'js/license.js', 'js/carrier.js', 'js/sound.js', 'js/admin.js', 'admin.html', 'ket-noi.html', 'js/connect.js',
-  'js/install.js', 'js/pay.js', 'js/devices.js', 'js/handover.js', 'js/pages/auth.js', 'js/pages/record.js', 'js/pages/orders.js', 'js/pages/scan.js', 'js/pages/dashboard.js', 'js/pages/settings.js', 'js/sync.js', 'js/labels.js',
+  'js/install.js', 'js/pay.js', 'js/devices.js', 'js/handover.js', 'js/awake.js', 'js/pages/auth.js', 'js/pages/record.js', 'js/pages/orders.js', 'js/pages/scan.js', 'js/pages/dashboard.js', 'js/pages/settings.js', 'js/sync.js', 'js/labels.js',
   'lib/zxing-reader.js', 'lib/zxing_reader.wasm', 'lib/qrcode.js',
   'img/icon-192.png', 'img/icon-512.png', 'img/apple-touch-icon.png',
 ];
