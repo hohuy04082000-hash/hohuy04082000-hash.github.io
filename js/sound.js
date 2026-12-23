@@ -1,16 +1,34 @@
 // Âm thanh của ứng dụng: tạo bằng Web Audio (không cần tệp, chạy cả khi mất mạng) + giọng đọc tiếng Việt
 import {settings} from './store.js';
 
-let ctx = null, master = null, nextAt = 0;
+let ctx = null, master = null, nextAt = 0, dirty = false, voiceOk = false;
+let pend = []; // tiếng vừa phát, chưa chắc loa đã kêu
 const VOL = {low: .35, mid: .7, high: 1};
 
+/** Cuộc gọi đến / rời app: iPhone khóa bộ âm thanh, có máy báo "đang chạy" mà vẫn im -> bỏ bộ cũ, tạo bộ mới */
+function renew() {
+  const old = ctx, oldMaster = master;
+  ctx = null; nextAt = 0;
+  const me = ac();
+  const close = c => { try { c?.close()?.catch?.(() => {}); } catch { /* bỏ qua */ } };
+  if (old) setTimeout(() => {
+    // máy không cho bộ mới tự chạy mà bộ cũ vẫn chạy: quay về bộ cũ
+    if (ctx === me && me?.state !== 'running' && old.state === 'running') { ctx = old; master = oldMaster; nextAt = 0; close(me); } else close(old);
+  }, 350);
+  return me;
+}
+export function soundInterrupted() { dirty = true; voiceOk = false; }
+
 function ac() {
+  if (ctx?.state === 'closed') ctx = null;
   if (!ctx) {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
     ctx = new C();
     master = ctx.createGain();
     master.connect(ctx.destination);
+    const me = ctx;
+    me.onstatechange = () => { if (me === ctx && me.state === 'interrupted') soundInterrupted(); };
   }
   if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
   return ctx;
@@ -60,12 +78,13 @@ const SOUNDS = {
 export const SOUND_LIST = Object.entries(SOUNDS).map(([k, v]) => ({key: k, label: v.label, cat: v.cat}));
 
 /** Phát âm thanh theo tên. Các âm nối đuôi nhau, không chồng lên nhau. force: bỏ qua cài đặt tắt (nút Nghe thử). */
-export function play(name, {say = '', force = false} = {}) {
+export function play(name, {say = '', force = false, again = false} = {}) {
   const s = SOUNDS[name];
   if (!s) return;
   if (!force && !settings.get(s.cat)) return;
-  dispatchEvent(new CustomEvent('qd-sound', {detail: name}));
-  const c = ac();
+  if (!again) dispatchEvent(new CustomEvent('qd-sound', {detail: name}));
+  let c;
+  if (dirty && !document.hidden) { dirty = false; c = renew(); } else c = ac();
   if (c && c.state !== 'closed') {
     try {
       master.gain.value = VOL[settings.get('soundVol')] ?? 1;
@@ -74,10 +93,23 @@ export function play(name, {say = '', force = false} = {}) {
       let end = t0;
       for (const [at, f, d, o] of s.notes) { note(t0 + at, f, d, o); end = Math.max(end, t0 + at + d); }
       nextAt = end + .04;
+      // kiểm tra tiếng có chạy thật không: đồng hồ âm thanh đứng yên -> tạo lại bộ âm thanh rồi phát lại một lần
+      if (!again) {
+        const t = c.currentTime;
+        pend.push(name);
+        setTimeout(() => {
+          const i = pend.indexOf(name);
+          if (i < 0) return; // đã được phát lại cùng tiếng trước
+          if (document.hidden || (c === ctx && c.state === 'running' && c.currentTime > t)) { pend.splice(i, 1); return; }
+          const list = pend.splice(0);
+          if (c === ctx) renew();
+          list.forEach(n => play(n, {force: true, again: true}));
+        }, 400);
+      }
     } catch { /* bỏ qua */ }
   }
   const text = say || s.say;
-  if (text && settings.get('voice')) speak(text, (Math.max(0, nextAt - (ctx?.currentTime || 0))) * 1000);
+  if (text && !again && settings.get('voice')) speak(text, (Math.max(0, nextAt - (ctx?.currentTime || 0))) * 1000);
 }
 
 // ---------------------------------------------------------------- giọng đọc tiếng Việt
@@ -95,7 +127,7 @@ export function speak(text, delayMs = 0) {
   if (!ss || !hasVoice()) return;
   setTimeout(() => {
     try {
-      ss.cancel();
+      ss.cancel(); ss.resume?.(); // sau cuộc gọi giọng đọc có thể bị treo ở trạng thái tạm dừng
       const u = new SpeechSynthesisUtterance(text);
       u.voice = viVoice; u.lang = viVoice.lang; u.rate = 1.05;
       u.volume = Math.min(1, (VOL[settings.get('soundVol')] ?? 1) + .2);
@@ -112,10 +144,10 @@ export function whenText(ms) {
 }
 
 // iPhone/iPad chỉ cho phát âm thanh sau khi chạm, và khóa lại khi rời app / có cuộc gọi: mỗi lần chạm mà âm đang khóa thì mở lại
-let voiceOk = false;
 function unlock() {
-  if (ctx?.state === 'running' && voiceOk) return;
-  const c = ac();
+  if (ctx?.state === 'running' && voiceOk && !dirty) return;
+  const c = dirty ? renew() : ac();
+  dirty = false;
   if (c) {
     try { const b = c.createBuffer(1, 1, 22050), src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(0); } catch { /* bỏ qua */ }
   }
@@ -123,4 +155,4 @@ function unlock() {
   voiceOk = true;
 }
 ['pointerdown', 'touchend', 'keydown'].forEach(e => addEventListener(e, unlock, true));
-document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx) ac(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (ctx) soundInterrupted(); } else if (ctx) { dirty = false; renew(); } });

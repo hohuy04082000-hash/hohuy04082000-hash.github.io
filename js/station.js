@@ -5,7 +5,7 @@ import {call} from './api.js';
 import {decode} from './scanner.js';
 import {uploader, shopTag} from './uploader.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
-import {play, whenText} from './sound.js';
+import {play, whenText, soundInterrupted} from './sound.js';
 import {snap, handed, photoInfo} from './handover.js';
 
 const QUALITY = {
@@ -49,7 +49,12 @@ class DeviceSource {
     await v.play().catch(() => {});
     for (let i = 0; i < 50 && !v.videoWidth; i++) await sleep(100);
     const tr = this.stream.getVideoTracks()[0];
-    tr.addEventListener('ended', () => { this.lost = true; });
+    tr.addEventListener('ended', () => { this.lost = true; soundInterrupted(); });
+    // cuộc gọi đến: máy tạm khóa camera / micro rồi trả lại
+    for (const t of this.stream.getTracks()) {
+      t.addEventListener('mute', soundInterrupted);
+      t.addEventListener('unmute', () => { soundInterrupted(); this.video?.play().catch(() => {}); });
+    }
   }
   get drawable() { return this.video; }
   get width() { return this.video?.videoWidth || 0; }
@@ -147,6 +152,7 @@ export class Station extends EventTarget {
   async start() {
     if (this.state === 'starting' || this.state === 'ready' || this.state === 'recording') return;
     this.setState('starting');
+    this.micSeen = false; this.micAt = 0; this.micTry = 0; this.lostWarned = false;
     const s = settings.all();
     this.src = this.cfg.source.kind === 'ip' ? new IpSource(this.cfg.source, s.helperUrl) : new DeviceSource(this.cfg.source);
     try {
@@ -200,6 +206,7 @@ export class Station extends EventTarget {
     const o = this.order;
     if (o && settings.get('overlay')) this.drawOverlay(o, now, c.width, c.height);
     if (o) {
+      if (this.needRec && now > this.needRec && src.ok && !document.hidden) { try { this.startRec(o); } catch { this.needRec = now + 2000; } }
       if (now - o.start > settings.get('maxMin') * 60000) this.closeOrder('timeout');
     }
   }
@@ -321,29 +328,116 @@ export class Station extends EventTarget {
     this.offer = null;
     play('start');
     this.checkDup(this.order);
-    const tracks = [...this.stream.getVideoTracks()];
-    const at = this.src?.audioTrack;
-    if (at) tracks.push(at);
-    const ms = new MediaStream(tracks);
-    const mime = pickMime();
-    const q = {bps: Math.max(150, +settings.get('bitrate') || 1000) * 1000};
-    this.chunks = [];
-    let rec;
-    try { rec = new MediaRecorder(ms, {...(mime ? {mimeType: mime} : {}), videoBitsPerSecond: q.bps}); }
-    catch { rec = new MediaRecorder(ms); }
-    rec.ondataavailable = e => { if (e.data && e.data.size) this.chunks.push(e.data); };
-    rec.onerror = e => { this.emit('warn', 'Lỗi ghi hình: ' + (e.error?.message || '')); play('error', {say: 'Lỗi ghi hình'}); };
-    rec.start(2000);
-    this.recorder = rec;
+    this.startRec(this.order);
     this.setState('recording');
     if (settings.get('vibrate')) navigator.vibrate?.(80);
     this.emit('open', this.order);
   }
 
+  /** Bắt đầu ghi một đoạn video của đơn. Bình thường mỗi đơn 1 đoạn; chỉ khi máy ngắt ghi hình (cuộc gọi đến) mới có đoạn tiếp theo. */
+  startRec(o) {
+    const tracks = [...this.stream.getVideoTracks()];
+    const at = this.src?.audioTrack;
+    if (at && at.readyState === 'live') tracks.push(at);
+    const mime = pickMime();
+    const bps = Math.max(150, +settings.get('bitrate') || 1000) * 1000;
+    let rec;
+    try { rec = new MediaRecorder(new MediaStream(tracks), {...(mime ? {mimeType: mime} : {}), videoBitsPerSecond: bps}); }
+    catch { rec = new MediaRecorder(new MediaStream(tracks)); }
+    o.parts = (o.parts || 0) + 1;
+    const seg = {o, rec, chunks: [], start: o.parts === 1 ? o.start : Date.now(), part: o.parts, audio: tracks.length > 1 ? at : null, reason: 'interrupted'};
+    seg.done = new Promise(r => { seg.resolve = r; });
+    rec.ondataavailable = e => { if (e.data && e.data.size) seg.chunks.push(e.data); };
+    rec.onerror = e => { this.emit('warn', 'Lỗi ghi hình: ' + (e.error?.message || '')); play('error', {say: 'Lỗi ghi hình'}); };
+    rec.onstop = () => {
+      // máy tự ngắt ghi hình giữa đơn (cuộc gọi đến): giữ đoạn đã quay, quay tiếp ngay khi camera chạy lại
+      if (this.order === o && this.seg === seg) { this.seg = null; this.needRec = Date.now() + 500; }
+      this.saveSeg(seg);
+    };
+    this.seg = seg;
+    this.needRec = 0;
+    rec.start(2000);
+  }
+  /** Dừng một đoạn và chờ lưu xong. Máy đã tự dừng ghi hoặc không báo lại thì vẫn lưu những gì đã quay. */
+  endSeg(seg) {
+    try { if (seg.rec.state !== 'inactive') seg.rec.stop(); else setTimeout(() => this.saveSeg(seg), 300); } catch { this.saveSeg(seg); }
+    setTimeout(() => this.saveSeg(seg), 5000);
+    return seg.done;
+  }
+  async saveSeg(seg) {
+    if (seg.saved) return; // chỉ lưu đúng một lần
+    seg.saved = true;
+    const {o, rec, chunks} = seg;
+    try {
+      const type = rec.mimeType || chunks[0]?.type || 'video/mp4';
+      const blob = new Blob(chunks, {type});
+      const end = Date.now();
+      if (blob.size > 0 && end - seg.start > 1500) {
+        const notes = [];
+        if (seg.part > 1) notes.push(`Phần ${seg.part}: quay tiếp sau khi bị ngắt (có cuộc gọi đến?)`);
+        if (o.dup) notes.push(`Quay lại (đơn trùng, đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)})`);
+        await uploader.add({
+          id: `${seg.start}_${safeName(o.code)}`, blob, mime: type.split(';')[0],
+          meta: {code: o.code, aliases: [...o.codes].filter(c => c !== o.code).join(' '), type: o.type,
+            station: this.cfg.name, device: o.staff && (session.get()?.scriptVersion || 0) < 4 ? `${o.staff} · ${deviceName()}` : deviceName(),
+            staff: o.staff || '', start: seg.start, end, reason: seg.reason,
+            shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || '',
+            ...(notes.length ? {note: notes.join('. ')} : {})},
+        });
+      }
+    } catch (e) {
+      this.emit('warn', 'Không lưu được video vào máy (bộ nhớ đầy?): ' + e.message);
+      play('error', {say: 'Không lưu được video, bộ nhớ máy có thể đã đầy'});
+    } finally { seg.resolve(); }
+  }
+
+  /** Camera bị máy lấy mất (cuộc gọi, app khác): mở lại, đơn đang quay vẫn tiếp tục */
+  async reopen() {
+    if (this.reopening || !this.src || this.cfg.source.kind === 'ip') return;
+    this.reopening = true;
+    const old = this.src, s = settings.all();
+    try {
+      old.close(); // iPhone chỉ cho mở lại sau khi đã trả camera
+      const src = new DeviceSource(this.cfg.source);
+      try { await src.open({quality: s.quality, fps: s.fps, audio: s.audio && license.feature('audio')}); }
+      catch (e) { src.close(); throw e; }
+      if (this.src !== old) { src.close(); return; } // đã tắt camera trong lúc chờ
+      this.src = src;
+      this.lostWarned = false;
+      if (this.torchOn) src.torch(true);
+      this.emit('state');
+    } catch {
+      old.lost = true; // còn đang gọi: ticker sẽ thử lại
+      if (!this.lostWarned && !document.hidden) { this.lostWarned = true; this.emit('warn', 'Camera đang bị cuộc gọi hoặc ứng dụng khác giữ. Sẽ tự chạy lại khi rảnh.'); }
+    } finally { this.reopening = false; }
+  }
+  /** Gọi đều mỗi 2 giây: phát hiện camera / micro chết sau cuộc gọi và tự khôi phục */
+  heal(now) {
+    if (document.hidden || this.reopening || !this.src || (this.state !== 'ready' && this.state !== 'recording')) return;
+    if (this.src.lost) { if (now - (this.healAt || 0) > 4000) { this.healAt = now; this.reopen(); } return; }
+    const seg = this.seg;
+    if (seg && seg.rec.state === 'paused') { try { seg.rec.resume(); } catch { /* bỏ qua */ } }
+    if (this.src.video?.paused) this.src.video.play().catch(() => {});
+    const a = this.src.audioTrack, v = this.src.track;
+    const live = !!a && a.readyState === 'live' && !a.muted;
+    if (live) this.micSeen = true;
+    // đơn đang quay còn gắn micro cũ đã bị cắt: ghi tiếp đoạn mới để phần còn lại có tiếng
+    if (live && this.order && seg && seg.audio !== a && now - seg.start > 1600) {
+      this.endSeg(seg);
+      this.startRec(this.order);
+    }
+    const dead = (a && (a.readyState === 'ended' || (a.muted && this.micSeen))) || v?.muted;
+    if (!dead) { this.micAt = 0; this.micTry = 0; return; }
+    this.micAt ||= now;
+    // bị im quá 6 giây dù đang mở app: mở lại camera + micro. Đang gọi thì máy chưa trả, nên thử thưa dần (tối đa 1 phút một lần)
+    const n = this.micTry || 0;
+    if (now - this.micAt > Math.min(60000, 6000 * 2 ** n) && (n < 8 || a?.readyState === 'ended')) { this.micTry = n + 1; this.micAt = now; this.reopen(); }
+  }
+
   closeOrder(reason) {
-    const o = this.order, rec = this.recorder;
-    if (!o || !rec) return Promise.resolve();
-    this.order = null; this.recorder = null;
+    const o = this.order, seg = this.seg;
+    if (!o) return Promise.resolve();
+    this.order = null; this.seg = null; this.needRec = 0;
     const now = Date.now();
     const tooShort = now - o.start <= 1500;
     if (!tooShort) {
@@ -355,32 +449,9 @@ export class Station extends EventTarget {
     } else this.emit('warn', `Đơn ${o.code} quay chưa tới 2 giây nên không lưu. Quét lại mã nếu cần quay đơn này.`);
     if (this.state === 'recording') this.setState('ready');
     if (reason === 'timeout') { play('timeout'); navigator.vibrate?.([200, 100, 200]); } else play('end');
-    const chunks = this.chunks;
-    return new Promise(resolve => {
-      rec.onstop = async () => {
-        const type = rec.mimeType || chunks[0]?.type || 'video/mp4';
-        const blob = new Blob(chunks, {type});
-        const end = Date.now();
-        if (blob.size > 0 && end - o.start > 1500) {
-          try {
-            await uploader.add({
-              id: `${o.start}_${safeName(o.code)}`, blob, mime: type.split(';')[0],
-              meta: {code: o.code, aliases: [...o.codes].filter(c => c !== o.code).join(' '), type: o.type,
-                station: this.cfg.name, device: o.staff && (session.get()?.scriptVersion || 0) < 4 ? `${o.staff} · ${deviceName()}` : deviceName(),
-                staff: o.staff || '', start: o.start, end, reason,
-                shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || '',
-                ...(o.dup ? {note: `Quay lại (đơn trùng, đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)})`} : {})},
-            });
-          } catch (e) {
-            this.emit('warn', 'Không lưu được video vào máy (bộ nhớ đầy?): ' + e.message);
-            play('error', {say: 'Không lưu được video, bộ nhớ máy có thể đã đầy'});
-          }
-        }
-        this.emit('close', {order: o, reason});
-        resolve();
-      };
-      try { rec.stop(); } catch { resolve(); }
-    });
+    if (!seg) { this.emit('close', {order: o, reason}); return Promise.resolve(); }
+    seg.reason = reason;
+    return this.endSeg(seg).then(() => this.emit('close', {order: o, reason}));
   }
 
   /** Báo đơn trùng: mã đã quay trên máy này, hoặc đã có trong dữ liệu cửa hàng */

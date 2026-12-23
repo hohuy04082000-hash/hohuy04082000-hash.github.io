@@ -640,6 +640,6 @@ h1 { letter-spacing: -.02em; }
 }
 @media (max-width: 420px) { .tile-foot [data-manual] .ico, .tile-foot [data-shoot] .ico, .tile-foot [data-end] .ico { display: none; } }
 @media (max-width: 900px) { .stations.one .tile.live.recording [data-pill] { display: none; } }
-@media (max-width: 480px) { #kind button { padding: 0 6px; font-size: 13px; gap: 4px; } #kind button:first-child { flex: .6; } }
+@media (max-width: 480px) { #kind button { padding: 0 6px; font-size: 13px; gap: 4px; } }
 @media (max-width: 380px) { #kind button .ico { display: none; } }
 [data-theme="dark"] .tabs button.on, [data-theme="dark"] .seg button.on { background: var(--brand-100); color: #fff; box-shadow: none; }

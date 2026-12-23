@@ -76,11 +76,11 @@ class Rig extends EventTarget {
     this.emit();
   }
 
-  /** Mở khóa máy / quay lại app: hình camera chạy tiếp; camera đã bị máy tắt thì lưu đơn đang quay rồi mở lại */
+  /** Mở khóa máy / quay lại app: hình camera chạy tiếp; camera đã bị máy tắt thì mở lại, đơn đang quay vẫn tiếp tục */
   async resume() {
     for (const s of this.list) {
       if (s.state !== 'ready' && s.state !== 'recording') continue;
-      if (s.src?.lost) { await s.stop(); await s.start(); } else s.src?.video?.play?.().catch(() => {});
+      if (s.src?.lost) await s.reopen(); else s.src?.video?.play?.().catch(() => {});
     }
   }
 
@@ -92,6 +92,7 @@ class Rig extends EventTarget {
   onTick() {
     const now = Date.now();
     for (const s of this.list) s.tick(now);
+    if (now - (this.healAt || 0) > 2000) { this.healAt = now; this.list.forEach(s => s.heal(now)); }
     if (!this.scanning && now - (this.lastScan || 0) > 250) {
       const run = this.list.filter(s => s.state === 'ready' || s.state === 'recording');
       if (run.length) {

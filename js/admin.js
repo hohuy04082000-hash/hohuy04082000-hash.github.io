@@ -25,7 +25,7 @@ const PLAN_LIMITS = {trial: {maxOrders: 2000, maxGB: 20}, basic: {maxOrders: 500
 const withQuota = f => ({...(f || {}), ...QUOTA_FEATURES});
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
-const NEED_SRV = 10; // phiên bản mã máy chủ mà bản ứng dụng này cần
+const NEED_SRV = 12; // phiên bản mã máy chủ mà bản ứng dụng này cần
 // Mã máy chủ KHÔNG để công khai trên web: web chỉ có bản mã hóa (Server.gs.enc), máy chủ đã cài đưa khóa giải mã cho quản trị.
 // Lần đầu (máy chủ chưa có khóa): lấy mã trong kho GitHub riêng tư, chỉ tài khoản GitHub của nhà cung cấp mở được.
 const GH_CODE = 'https://github.com/hohuy04082000-hash/video-dong-hang/blob/claude/festive-faraday-k41b22/vendor-server/Server.gs';

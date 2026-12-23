@@ -28,18 +28,30 @@ function rangeOf(r, from, to) {
   return {};
 }
 
+// cùng một lần quay bị ghi 2 dòng (lỗi bản cũ): chỉ hiện một, dòng đã có ghi chú / gắn cờ thì luôn hiện. Quay lại đơn cũ là lần quay khác nên vẫn hiện đủ.
+const uniq = list => {
+  const k = it => [it.code, it.type, it.start, it.seconds, it.device].join('|'), own = it => !!(it.note || it.mark || flagsOf(it).length);
+  const kept = new Set(list.filter(own).map(k)), ids = new Set();
+  return list.filter(it => {
+    if (ids.has(it.id)) return false;
+    if (!own(it)) { if (kept.has(k(it))) return false; kept.add(k(it)); }
+    ids.add(it.id);
+    return true;
+  });
+};
+
 export function render(page, {topRight}) {
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
-  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: params.get('type') || '', carrier: params.get('carrier') || '',
+  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: params.get('type') || 'dong', carrier: params.get('carrier') || '',
     flag: params.get('flag') || '', mark: params.get('mark') || '', branch: ''};
   const branches = isOwner() ? (session.get()?.branches || []) : [];
   let all = null; // khi lọc theo đơn vị vận chuyển: toàn bộ kết quả đã lọc ở máy
-  let items = [], total = 0, loading = false, lastItems = null;
+  let items = [], got = 0, total = 0, loading = false, lastItems = null;
 
   topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
   page.innerHTML = `
     <div id="pending"></div>
-    <div class="tabs mb" id="kind"><button data-kind="">Tất cả</button><button data-kind="dong">${icon('video', 's')} Video đóng hàng</button><button data-kind="giao">${icon('image', 's')} Ảnh bàn giao</button></div>
+    <div class="tabs mb" id="kind"><button data-kind="dong">${icon('video', 's')} Video đóng hàng</button><button data-kind="giao">${icon('image', 's')} Ảnh bàn giao</button></div>
     <div class="toolbar">
       <div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm mã vận đơn, mã khác, ghi chú…" value="${esc(f.q)}" enterkeyhint="search" autocomplete="off"></div>
       <button class="btn" id="scanBtn" title="Quét mã bằng camera">${icon('scan')}<span class="hide-m">Quét mã</span></button>
@@ -51,12 +63,13 @@ export function render(page, {topRight}) {
       <input class="input sm hide" type="date" id="from"><input class="input sm hide" type="date" id="to">
       <select class="input sm" id="staff"><option value="">Tất cả người đóng</option></select>
       <select class="input sm" id="carrier"><option value="">Tất cả hãng vận chuyển</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
-      <select class="input sm" id="type"><option value="">Tất cả loại</option>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}<option value="giao">📷 Ảnh bàn giao ĐVVC</option></select>
+      <select class="input sm" id="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}<option value="giao">📷 Ảnh bàn giao ĐVVC</option></select>
       ${branches.length ? `<select class="input sm" id="branch"><option value="">Tất cả chi nhánh</option><option value="-">Cửa hàng chính</option>${branches.map(x => `<option value="${esc(x.branch)}">${esc(x.branch)}</option>`).join('')}</select>` : ''}
       <select class="input sm" id="flagSel"><option value="">Tất cả cờ</option><option value="*">Có gắn cờ</option>${multiFlags() ? flagLabels().map(l => `<option value="${esc(l.name)}">Cờ: ${esc(l.name)}</option>`).join('') : ''}</select>
       ${marksOn() ? `<select class="input sm" id="markSel"><option value="">Tất cả đơn</option><option value="any">★ Đã đánh dấu</option>${MARKS.map(m => `<option value="${m.id}">★ ${m.name}</option>`).join('')}</select>` : ''}
       <span class="grow"></span><span class="small muted" id="count"></span>
     </div>
+    <div id="other"></div>
     <div id="results"></div>
     <div class="center mt"><button class="btn hide" id="more">Xem thêm</button></div>`;
   const res = $('#results', page);
@@ -74,7 +87,7 @@ export function render(page, {topRight}) {
   $('#from', page).onchange = e => { f.from = e.target.value; reload(); };
   $('#to', page).onchange = e => { f.to = e.target.value; reload(); };
   $('#staff', page).onchange = e => { f.staff = e.target.value; reload(); };
-  const kinds = () => $$('#kind button', page).forEach(b => b.classList.toggle('on', f.type === b.dataset.kind));
+  const kinds = () => $$('#kind button', page).forEach(b => b.classList.toggle('on', (b.dataset.kind === 'giao') === (f.type === 'giao')));
   $('#type', page).value = f.type; kinds();
   $('#type', page).onchange = e => { f.type = e.target.value; kinds(); reload(); };
   $$('#kind button', page).forEach(b => b.onclick = () => { f.type = $('#type', page).value = b.dataset.kind; kinds(); reload(); });
@@ -94,6 +107,20 @@ export function render(page, {topRight}) {
   const query = () => ({q: f.q, station: f.station, staff: f.staff, type: f.type, flag: !!f.flag,
     ...(f.flag && f.flag !== '*' ? {flagName: f.flag} : {}), ...(f.mark ? {mark: f.mark} : {}), ...(f.branch ? {branch: f.branch} : {}),
     ...rangeOf(f.range, f.from, f.to)});
+
+  /** Đang tìm mã / lọc cờ mà đơn nằm ở loại khác (ảnh bàn giao, hàng hoàn…): báo và cho bấm sang xem */
+  async function hintOther(my) {
+    const box = $('#other', page);
+    if (!f.q && !f.flag && !f.mark) { box.innerHTML = ''; return; }
+    let list = [];
+    try { list = (await call('list', {...query(), type: '', offset: 0, limit: 500}, {timeout: 45000})).items; } catch { /* chỉ là gợi ý */ }
+    if (my !== load.seq) return;
+    const n = {};
+    uniq(list).forEach(it => { if (it.type !== f.type && (!f.carrier || carrierOf(it).id === f.carrier)) n[it.type] = (n[it.type] || 0) + 1; });
+    box.innerHTML = Object.keys(n).length ? `<div class="row mb small" style="flex-wrap:wrap;gap:8px"><span class="muted">Cũng có ở:</span>${Object.entries(n).map(([k, c]) =>
+      `<button class="btn sm" data-go="${esc(k)}">${icon(k === 'giao' ? 'image' : 'video', 's')}${k === 'giao' ? 'Ảnh bàn giao' : 'Video ' + esc(typeLabel(k).toLowerCase())} (${c})</button>`).join('')}</div>` : '';
+    $$('[data-go]', box).forEach(b => b.onclick = () => { f.type = $('#type', page).value = b.dataset.go; kinds(); reload(); });
+  }
 
   async function loadStations() {
     if (!stationNames) {
@@ -115,34 +142,35 @@ export function render(page, {topRight}) {
     if (loading && !reset) return;
     loading = true;
     const my = (load.seq = (load.seq || 0) + 1);
-    if (reset) { items = []; if (!quiet) res.innerHTML = skeleton(); }
+    if (reset) { items = []; got = 0; if (!quiet) res.innerHTML = skeleton(); }
     $('#more', page).classList.add('hide');
+    if (reset && !quiet) hintOther(my);
     try {
       if (f.carrier) {
         // máy chủ không biết đơn vị vận chuyển: tải đơn theo các bộ lọc khác rồi lọc tại máy
         if (reset || !all) {
           const d = await call('list', {...query(), offset: 0, limit: 5000}, {timeout: 90000});
           if (my !== load.seq) return;
-          all = d.items.filter(it => carrierOf(it).id === f.carrier);
+          all = uniq(d.items).filter(it => carrierOf(it).id === f.carrier);
         }
         items = all.slice(0, items.length + PAGE);
-        total = all.length;
+        total = all.length; got = items.length;
         draw();
         return;
       }
       all = null;
-      const d = await call('list', {...query(), offset: items.length, limit: PAGE}, {timeout: 45000});
+      const d = await call('list', {...query(), offset: got, limit: PAGE}, {timeout: 45000});
       if (my !== load.seq) return;
-      if (quiet && reset && JSON.stringify(d.items) === JSON.stringify(lastItems)) { items = d.items; total = d.total; return; }
+      if (quiet && reset && JSON.stringify(d.items) === JSON.stringify(lastItems)) { items = uniq(d.items); got = d.items.length; total = d.total; return; }
       if (reset) lastItems = d.items;
-      items = items.concat(d.items);
+      items = uniq(items.concat(d.items)); got += d.items.length;
       total = d.total;
       draw();
     } catch (e) {
       if (my !== load.seq) return;
-      const local = recent.list().filter(it => !f.q || (it.code + ' ' + (it.aliases || '')).toUpperCase().includes(f.q.toUpperCase()));
+      const local = recent.list().filter(it => (it.type || 'dong') === f.type).filter(it => !f.q || (it.code + ' ' + (it.aliases || '')).toUpperCase().includes(f.q.toUpperCase()));
       res.innerHTML = `<div class="alert warn mb">${icon('wifi-off')}<div><b>Không tải được danh sách:</b> ${esc(e.message)}${local.length ? '<br>Đang hiện các đơn vừa tải lên từ thiết bị này.' : ''}</div></div>`;
-      items = local; total = local.length;
+      items = local; got = total = local.length;
       if (local.length) res.insertAdjacentHTML('beforeend', table(local) + cards(local));
       bindRows();
     } finally { if (my === load.seq) loading = false; }
@@ -151,17 +179,17 @@ export function render(page, {topRight}) {
   function draw() {
     $('#count', page).textContent = total ? `${total.toLocaleString('vi-VN')} đơn` : '';
     if (!items.length) {
-      res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có ${f.type === 'giao' ? 'ảnh bàn giao' : f.type === 'dong' ? 'video đóng hàng' : 'đơn'} nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : f.type === 'giao' ? 'Ảnh bàn giao sẽ hiện ở đây sau khi chụp và tải lên.' : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p></div>`;
+      res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có ${f.type === 'giao' ? 'ảnh bàn giao' : 'video ' + typeLabel(f.type).toLowerCase()} nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : f.type === 'giao' ? 'Ảnh bàn giao sẽ hiện ở đây sau khi chụp và tải lên.' : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p></div>`;
       return;
     }
     res.innerHTML = table(items) + cards(items);
     bindRows();
-    $('#more', page).classList.toggle('hide', items.length >= total);
+    $('#more', page).classList.toggle('hide', got >= total);
   }
 
   function bindRows() {
     $$('[data-i]', res).forEach(r => r.onclick = () => openDetail(items[+r.dataset.i], updated => {
-      if (updated === null) { const gone = items.splice(+r.dataset.i, 1)[0]; total--; if (all) all = all.filter(x => x !== gone); } else Object.assign(items[+r.dataset.i], updated);
+      if (updated === null) { const gone = items.splice(+r.dataset.i, 1)[0]; total--; got--; if (all) all = all.filter(x => x !== gone); } else Object.assign(items[+r.dataset.i], updated);
       draw();
     }));
     // đánh dấu nhanh ngay trên danh sách

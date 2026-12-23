@@ -18,6 +18,16 @@ const toB64 = b => new Promise((res, rej) => {
   r.readAsDataURL(b);
 });
 
+// video đã tải xong (mã trong hàng đợi): dù máy chưa kịp xóa khỏi hàng đợi cũng không bao giờ tải lại
+const doneUp = {
+  list() { try { return JSON.parse(localStorage.getItem('qd_up_done') || '[]'); } catch { return []; } },
+  has(id) { return this.list().includes(id); },
+  add(id) { try { localStorage.setItem('qd_up_done', JSON.stringify([id, ...this.list().filter(x => x !== id)].slice(0, 300))); } catch { /* bộ nhớ đầy */ } },
+};
+// gửi thẳng lên Drive bị chặn: tạm chuyển sang gửi qua máy chủ 1 giờ (trước đây là vĩnh viễn, chỉ vì một lần mạng chập chờn)
+const directOff = () => Date.now() < +(localStorage.getItem('qd_direct_off') || 0);
+localStorage.removeItem('qd_direct');
+
 class Uploader extends EventTarget {
   constructor() {
     super();
@@ -43,6 +53,7 @@ class Uploader extends EventTarget {
   }
 
   async add(item) {
+    if (doneUp.has(item.id)) return;
     await queue.put(item);
     await this.refresh();
     this.kick();
@@ -110,7 +121,19 @@ class Uploader extends EventTarget {
     }
   }
 
+  /** Đơn này đã có trên máy chủ chưa? sentAt: lúc gửi lệnh ghi đơn mà không nhận được trả lời -> máy chủ có thể còn đang ghi, chờ tới 45 giây */
+  async already(api, m, sentAt) {
+    while (true) {
+      const d = await api('list', {q: m.code, from: m.start - 1000, to: m.start + 1000, limit: 20});
+      const hit = (d.items || []).find(x => x.code === m.code && x.type === m.type && Math.abs(x.start - m.start) <= 1000 && x.seconds === Math.round((m.end - m.start) / 1000));
+      if (hit) return hit;
+      if (Date.now() - sentAt > 45000) return null;
+      await sleep(4000);
+    }
+  }
+
   async one(it) {
+    if (doneUp.has(it.id)) { await this.remove(it.id); return; }
     let {blob, meta, mime} = it;
     const ext = mime.includes('jpeg') ? 'jpg' : mime.includes('webm') ? 'webm' : 'mp4';
     const d = new Date(meta.start);
@@ -129,20 +152,39 @@ class Uploader extends EventTarget {
       }
     };
     let offset = 0;
+    const save = () => localStorage.setItem(key, JSON.stringify(prog));
+    // lệnh có thể làm máy chủ ghi đơn: nhớ lại đã gửi, mất trả lời thì lần sau hỏi máy chủ trước, không gửi lại ngay (tránh ghi 2 lần)
+    const commit = async (a, b, o = {}) => {
+      prog.sent = Date.now(); save();
+      try {
+        const r = await api(a, b, {timeout: 180000, ...o});
+        if (!r.done) { delete prog.sent; save(); }
+        return r;
+      } catch (e) {
+        if (!e.network && !e.unsure) { delete prog.sent; save(); }
+        throw e;
+      }
+    };
     const setPct = p => { this.current = {id: it.id, pct: p}; this.emit(); };
     setPct(0);
     if (prog?.session) {
-      const r = await api('status', {...base, session: prog.session});
+      if (prog.sent) { const x = await this.already(api, meta, prog.sent); if (x) return this.finish(it, key, x); }
+      const r = await commit('status', {...base, session: prog.session});
       if (r.done) return this.finish(it, key, r);
-      if (r.expired) prog = null; else offset = r.next;
+      if (r.expired) { // phiên cũ hết hạn: chắc chắn đơn chưa có trên máy chủ rồi mới tải lại từ đầu
+        const x = await this.already(api, meta, 0);
+        if (x) return this.finish(it, key, x);
+        prog = null;
+      } else offset = r.next;
     }
     if (!prog?.session) {
       const r = await api('init', {...base, name, size: blob.size, origin: location.origin, deviceId: deviceId()});
-      prog = {session: r.session, direct: !!r.direct && localStorage.getItem('qd_direct') !== '0'};
+      prog = {session: r.session, direct: !!r.direct && !directOff()};
       localStorage.setItem(key, JSON.stringify(prog));
       offset = 0;
     }
     // cửa hàng do quản trị tạo: gửi thẳng video lên Google Drive (nhanh, không qua máy chủ)
+    let blips = 0;
     while (prog.direct && offset < blob.size) {
       setPct(Math.round(offset / blob.size * 100));
       const part = blob.slice(offset, offset + CHUNK);
@@ -152,42 +194,43 @@ class Uploader extends EventTarget {
       } catch {
         // trình duyệt chặn gửi thẳng -> chuyển sang gửi qua máy chủ, hỏi lại đã nhận tới đâu
         if (!navigator.onLine) throw new Error('Không có mạng, sẽ thử lại');
-        localStorage.setItem('qd_direct', '0');
-        prog.direct = false;
-        localStorage.setItem(key, JSON.stringify(prog));
-        const st = await api('status', {...base, session: prog.session});
+        if (++blips > 1) { localStorage.setItem('qd_direct_off', String(Date.now() + 3600e3)); prog.direct = false; save(); }
+        else await sleep(1500); // mạng chập chờn: thử lại một lần trước khi đổi cách gửi
+        const st = await commit('status', {...base, session: prog.session});
         if (st.done) return this.finish(it, key, st);
-        if (st.expired) { localStorage.removeItem(key); throw new Error('Phiên tải lên hết hạn, sẽ tải lại'); }
+        if (st.expired) throw new Error('Phiên tải lên hết hạn, sẽ tải lại');
         offset = st.next;
-        break;
+        continue;
       }
       if (res.status === 200 || res.status === 201) {
         const f = await res.json();
-        const r = await api('finalize', {fileId: f.id, meta, total: blob.size});
+        const r = await commit('finalize', {fileId: f.id, meta, total: blob.size});
         return this.finish(it, key, r);
       }
-      if (res.status === 308) { offset += part.size; continue; }
-      if (res.status === 404 || res.status === 410) { localStorage.removeItem(key); throw new Error('Phiên tải lên hết hạn, sẽ tải lại'); }
-      const st = await api('status', {...base, session: prog.session});
+      if (res.status === 308) { offset += part.size; blips = 0; continue; }
+      if (res.status === 404 || res.status === 410) throw new Error('Phiên tải lên hết hạn, sẽ tải lại');
+      const st = await commit('status', {...base, session: prog.session});
       if (st.done) return this.finish(it, key, st);
-      if (st.expired) { localStorage.removeItem(key); throw new Error('Phiên tải lên hết hạn, sẽ tải lại'); }
+      if (st.expired) throw new Error('Phiên tải lên hết hạn, sẽ tải lại');
       offset = st.next;
       throw new Error('Google Drive báo lỗi ' + res.status + ', sẽ thử lại');
     }
     while (offset < blob.size) {
       setPct(Math.round(offset / blob.size * 100));
       const data = await toB64(blob.slice(offset, offset + CHUNK));
-      const r = await api('chunk', {...base, session: prog.session, start: offset, data}, {timeout: 300000});
+      const last = offset + CHUNK >= blob.size; // phần cuối: máy chủ ghi đơn luôn
+      const r = await (last ? commit : api)('chunk', {...base, session: prog.session, start: offset, data}, {timeout: 300000});
       if (r.done) return this.finish(it, key, r);
       offset = r.next;
     }
-    const r = await api('status', {...base, session: prog.session});
+    const r = await commit('status', {...base, session: prog.session});
     if (r.done) return this.finish(it, key, r);
     await sleep(1000);
     throw new Error('Tải lên chưa hoàn tất, sẽ thử lại');
   }
 
   async finish(it, key, r) {
+    doneUp.add(it.id);
     await queue.del(it.id);
     localStorage.removeItem(key);
     const m = it.meta;

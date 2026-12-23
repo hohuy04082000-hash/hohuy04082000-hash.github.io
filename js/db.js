@@ -3,10 +3,18 @@ let dbp;
 const open = () => dbp || (dbp = new Promise((res, rej) => {
   const r = indexedDB.open('quaydon', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('queue', {keyPath: 'id'});
-  r.onsuccess = () => res(r.result);
-  r.onerror = () => rej(r.error);
+  r.onsuccess = () => { const db = r.result; db.onclose = () => { dbp = null; }; db.onversionchange = () => { db.close(); dbp = null; }; res(db); };
+  r.onerror = () => { dbp = null; rej(r.error); };
 }));
+// iPhone hay cắt kết nối kho khi app bị tạm dừng (cuộc gọi, khóa máy): mở lại và làm lại một lần
 const tx = async (mode, fn) => {
+  try { return await tx1(mode, fn); } catch (e) {
+    if (e?.name === 'QuotaExceededError') throw e;
+    dbp = null;
+    return tx1(mode, fn);
+  }
+};
+const tx1 = async (mode, fn) => {
   const db = await open();
   return new Promise((res, rej) => {
     const t = db.transaction('queue', mode);

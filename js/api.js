@@ -39,7 +39,9 @@ export async function call(action, body = {}, {timeout = 60000, url, key} = {}) 
   } finally { clearTimeout(t); }
   let d;
   try { d = JSON.parse(text); } catch {
-    throw new ApiError('Link không đúng, hoặc chưa triển khai với quyền truy cập "Bất kỳ ai"');
+    const e = new ApiError('Link không đúng, hoặc chưa triển khai với quyền truy cập "Bất kỳ ai"');
+    e.unsure = true; // Google trả trang lỗi (quá tải): có thể máy chủ đã ghi xong
+    throw e;
   }
   if (!d.ok) throw new ApiError(d.error || 'Lỗi máy chủ', {auth: !!d.auth});
   return d;
