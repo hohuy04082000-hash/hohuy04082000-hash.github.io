@@ -12,7 +12,7 @@ function ac() {
     master = ctx.createGain();
     master.connect(ctx.destination);
   }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
   return ctx;
 }
 
@@ -43,8 +43,8 @@ const SOUNDS = {
   start:    {cat: 'beep', label: 'Bắt đầu ghi đơn', notes: [[0, 880, .14], [.11, 1320, .26]]},
   end:      {cat: 'beep', label: 'Kết thúc, lưu đơn', notes: [[0, 1320, .12, {vol: .4}], [.1, 880, .24, {vol: .4}]]},
   ready:    {cat: 'beep', label: 'Camera sẵn sàng', notes: [[0, 660, .1, {vol: .3}], [.09, 990, .16, {vol: .3}]]},
-  shot:     {cat: 'beep', label: 'Đã chụp ảnh bàn giao', notes: [[0, 2400, .05, {type: 'triangle', vol: .3, bell: false}], [.06, 1600, .09, {type: 'triangle', vol: .3, bell: false}], [.16, 1320, .22, {vol: .35}]]},
-  scan:     {cat: 'beep', label: 'Đọc được mã', notes: [[0, 1760, .07, {vol: .35, bell: false}]]},
+  shot:     {cat: 'beep', label: 'Đã chụp ảnh bàn giao', notes: [[0, 1568, .13, {vol: .8}], [.12, 2349, .4, {vol: .8}]]},
+  scan:     {cat: 'beep', label: 'Đọc được mã', notes: [[0, 1760, .09, {vol: .55, bell: false}]]},
   synced:   {cat: 'beep', label: 'Đã tải hết video lên', notes: [[0, 784, .12, {vol: .35}], [.1, 988, .12, {vol: .35}], [.2, 1175, .25, {vol: .35}]],
     say: 'Đã tải xong video'},
   dup:      {cat: 'dupSound', label: 'Cảnh báo đơn trùng', notes: [
@@ -111,13 +111,16 @@ export function whenText(ms) {
   return d.toDateString() === now.toDateString() ? t : `${t} ngày ${d.getDate()} tháng ${d.getMonth() + 1}`;
 }
 
-// iPhone/iPad chỉ cho phát âm thanh sau lần chạm đầu tiên: mở khóa âm thanh ngay lần chạm đó
+// iPhone/iPad chỉ cho phát âm thanh sau khi chạm, và khóa lại khi rời app / có cuộc gọi: mỗi lần chạm mà âm đang khóa thì mở lại
+let voiceOk = false;
 function unlock() {
+  if (ctx?.state === 'running' && voiceOk) return;
   const c = ac();
   if (c) {
     try { const b = c.createBuffer(1, 1, 22050), src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(0); } catch { /* bỏ qua */ }
   }
-  try { if (window.speechSynthesis && hasVoice()) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch { /* bỏ qua */ }
-  if (c && c.state === 'running') ['pointerdown', 'touchend', 'keydown'].forEach(e => removeEventListener(e, unlock, true));
+  try { if (!voiceOk && window.speechSynthesis && hasVoice()) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch { /* bỏ qua */ }
+  voiceOk = true;
 }
 ['pointerdown', 'touchend', 'keydown'].forEach(e => addEventListener(e, unlock, true));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx) ac(); });

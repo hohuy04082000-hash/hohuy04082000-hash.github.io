@@ -445,6 +445,7 @@ export class Station extends EventTarget {
     const old = codes.find(c => handed.when(c));
     if (old) return this.phSet('done', {code: old, at: handed.when(old)});
     P.armed = {code: codes[0], aliases: new Set(codes.slice(1)), at: now, seenAt: now};
+    play('scan'); // báo đã nhận mã: bắt đầu canh gói hàng
     this.phSet('hold', {code: codes[0]});
   }
   /** Chụp ngay (tự động, máy quét cầm tay, nhập tay hoặc bấm nút chụp) */
