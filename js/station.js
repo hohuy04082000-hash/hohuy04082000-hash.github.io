@@ -124,6 +124,9 @@ class IpSource {
   close() { this.closed = true; this.ctl?.abort(); this.frame?.close?.(); this.frame = null; }
 }
 
+/** Khóa ghi nhớ "đã làm": xét trùng riêng từng loại (đóng hàng, hàng hoàn, kiểm hàng, ảnh bàn giao) */
+const dupKey = (kind, code) => kind === 'dong' ? code : kind + '~' + code;
+
 // ---------------------------------------------------------------- camera quay
 export class Station extends EventTarget {
   constructor(cfg) {
@@ -145,6 +148,9 @@ export class Station extends EventTarget {
     this.mode = localStorage.getItem('qd_mode_' + cfg.id) === 'photo' ? 'photo' : 'video';
     this.ph = {status: 'idle'};
     this.shots = []; // ảnh vừa chụp: {code, at, thumb}
+    this.block = null;  // đơn trùng đang bị chặn, chờ bấm cho phép: {code, others, at, kind, via, seenAt}
+    this.rest = {};     // tem của đơn vừa xong / vừa bỏ qua còn nằm trước camera: không báo lại cho tới khi lấy ra rồi đưa vào lại
+    this.pass = null;   // ảnh bàn giao được phép chụp lại: {code, until}
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, {detail})); }
   setState(s, err = '') { this.state = s; this.error = err; this.emit('state'); }
@@ -251,24 +257,37 @@ export class Station extends EventTarget {
     const src = this.src;
     if (!src || this.paused || !src.ok) return;
     const codes = await decode(src.drawable, src.width, src.height);
+    return this.onCodes(codes, now);
+  }
+  async onCodes(codes, now) {
     if (codes.length) { this.seen = codes; this.seenAt = now; this.emit('seen'); }
     if (this.mode === 'photo') return this.photoScan(codes);
     const hit = this.feed(codes, Date.now());
-    if (hit) await this.switchTo(hit.code, hit.others, 'camera');
+    if (hit?.dupAt) this.blockDup({code: hit.code, others: hit.others, at: hit.dupAt, kind: this.type, via: 'camera'});
+    else if (hit) await this.switchTo(hit.code, hit.others, 'camera');
   }
 
   feed(codes, now) {
     const s = settings.all();
     const cur = this.order;
     const recent = recentCodes.get();
+    const lying = new Set(codes.filter(c => this.resting(this.type, c, now)));
     for (const code of codes) {
       if (cur && cur.codes.has(code)) continue;
       if (cur && now - cur.start < s.aliasSec * 1000) { cur.codes.add(code); continue; } // mã khác trên cùng tem
-      if (recent[code] && now - recent[code] < s.recentMin * 60000) { this.offerRedo(code, recent[code], now); continue; }
+      if (this.block?.code === code && now - this.block.seenAt < 5000) { this.block.seenAt = now; continue; } // đang chờ cho phép
+      const near = recent[code] && now - recent[code] < s.recentMin * 60000;
+      // tem đơn vừa xong còn nằm trên bàn, hoặc lướt qua khi đang quay đơn khác: chỉ hỏi nhẹ, không báo động
+      if (near && (cur || lying.has(code) || !s.dupWarn)) { this.offerRedo(code, recent[code], now); continue; }
+      if (lying.has(code)) continue;
       const h = this.hits[code];
       const n = h && now - h.t < 1800 ? h.n + 1 : 1;
       this.hits[code] = {n, t: now};
-      if (n >= s.confirmHits) { this.hits = {}; return {code, others: codes.filter(c => c !== code)}; }
+      if (n >= s.confirmHits) {
+        this.hits = {};
+        const others = codes.filter(c => c !== code && !lying.has(c));
+        return {code, others, dupAt: this.dupLocal([code, ...others], this.type)};
+      }
     }
     return null;
   }
@@ -277,7 +296,7 @@ export class Station extends EventTarget {
   offerRedo(code, at, now) {
     if (this.order && now - this.order.start < 15000) return; // tem đơn trước còn nằm trên bàn lúc vừa sang đơn mới
     if (this.offer?.code === code && now < this.offer.until) return;
-    if (this.offerSkip?.[code] && now - this.offerSkip[code] < 30000) return;
+    if (this.offerSkip?.[code] && now - this.offerSkip[code] < 30000) { this.offerSkip[code] = now; return; } // đã bấm bỏ qua, tem vẫn nằm đó
     this.offer = {code, at, until: now + 10000};
     play('ask', {say: 'Đơn này vừa quay. Quay lại?'});
     this.emit('offer', this.offer);
@@ -291,21 +310,24 @@ export class Station extends EventTarget {
   async redo(code) {
     this.offer = null;
     if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
-    await this.switchTo(code, [], 'redo');
+    await this.switchTo(code, [], 'redo', this.dupLocal([code], this.type) || recentCodes.get()[code] || 0);
   }
 
-  /** Nhập mã từ máy quét cầm tay hoặc gõ tay: nhận ngay (kể cả mã đã quay -> báo trùng) */
+  /** Nhập mã từ máy quét cầm tay hoặc gõ tay: nhận ngay. Mã đã quay thì báo trùng và chờ cho phép */
   async manual(code) {
     code = String(code || '').trim();
     if (!code) return;
     if (this.order && this.order.codes.has(code)) return;
     if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
     if (this.mode === 'photo') return this.capture(code, [], 'manual');
+    // tem có 2 mã / máy quét bắn 2 lần ngay sau khi mở đơn: để switchTo gộp vào đơn đang quay
+    const at = this.order && Date.now() - this.order.start < 1500 ? 0 : this.dupLocal([code], this.type);
+    if (at) return this.blockDup({code, others: [], at, kind: this.type, via: 'manual'});
     await this.switchTo(code, [], 'manual');
   }
 
   /** Chuyển sang đơn mới. Các lần quét nối đuôi nhau (không chồng lên nhau), nên quét dồn dập không làm mất video. */
-  switchTo(code, others, via) {
+  switchTo(code, others, via, dupAt = 0) {
     const run = async () => {
       // tem có 2 mã vạch / máy quét bắn 2 lần: mã thứ hai đến ngay sau khi mở đơn -> gộp làm mã phụ của đơn đó
       const o = this.order;
@@ -315,19 +337,21 @@ export class Station extends EventTarget {
       }
       if (o && o.codes.has(code) && via !== 'redo') return;
       await this.closeOrder('next_code');
-      this.openOrder(code, others, via);
+      this.openOrder(code, others, via, dupAt);
     };
     this._q = (this._q || Promise.resolve()).then(run, run);
     return this._q;
   }
 
-  openOrder(code, others = [], via = 'camera') {
+  openOrder(code, others = [], via = 'camera', dupAt = 0) {
     if (!this.stream) { this.setState('error', 'Trình duyệt này không hỗ trợ ghi hình. Hãy dùng Chrome, Edge hoặc Safari mới.'); play('error'); return; }
     const now = Date.now();
     this.order = {code, codes: new Set([code, ...others]), start: now, type: this.type, via, staff: this.cfg.staff || ""};
+    if (dupAt) this.order.dup = {at: dupAt}; // đã được cho phép quay lại
     this.offer = null;
+    this.block = null;
     play('start');
-    this.checkDup(this.order);
+    if (via !== 'redo') this.checkDup(this.order);
     this.startRec(this.order);
     this.setState('recording');
     if (settings.get('vibrate')) navigator.vibrate?.(80);
@@ -443,7 +467,8 @@ export class Station extends EventTarget {
     if (!tooShort) {
       const rc = recentCodes.get();
       o.codes.forEach(c => rc[c] = now);
-      doneCodes.add([...o.codes], o.start);
+      doneCodes.add([...o.codes].map(c => dupKey(o.type, c)), o.start);
+      o.codes.forEach(c => { this.rest[dupKey(o.type, c)] = now; });
       for (const k in rc) if (now - rc[k] > 6 * 3600e3) delete rc[k];
       recentCodes.save(rc);
     } else this.emit('warn', `Đơn ${o.code} quay chưa tới 2 giây nên không lưu. Quét lại mã nếu cần quay đơn này.`);
@@ -454,25 +479,89 @@ export class Station extends EventTarget {
     return this.endSeg(seg).then(() => this.emit('close', {order: o, reason}));
   }
 
-  /** Báo đơn trùng: mã đã quay trên máy này, hoặc đã có trong dữ liệu cửa hàng */
+  // ---------------------------------------------------------------- đơn trùng: báo động, không quay / chụp cho tới khi được cho phép
+  /** Tem này nằm yên trước camera từ lúc xong đơn (chưa rời đi quá 5 giây)? */
+  resting(kind, code, now) {
+    const k = dupKey(kind, code), t = this.rest[k];
+    if (!t) return false;
+    if (now - t < 5000) { this.rest[k] = now; return true; }
+    delete this.rest[k];
+    return false;
+  }
+  /** Máy này đã quay / chụp một trong các mã này chưa? Trả về thời điểm, 0 = chưa */
+  dupLocal(codes, kind) {
+    if (!settings.get('dupWarn')) return 0;
+    const done = doneCodes.get();
+    return Math.max(0, ...codes.map(c => done[dupKey(kind, c)] || (kind === 'giao' && handed.when(c)) || 0));
+  }
+  /** Máy khác của cửa hàng đã quay / chụp mã này chưa? */
+  async dupRemote(code, kind, before) {
+    if (!settings.get('dupWarn') || !navigator.onLine) return 0;
+    try {
+      const d = await call('list', session.get()?.cloud ? {dup: code, dupKind: kind} : {q: code, type: kind, limit: 10}, {timeout: 20000});
+      const hit = (d.items || []).find(it => (it.type || 'dong') === kind && it.start < before &&
+        (it.code === code || String(it.aliases || '').split(/\s+/).includes(code)));
+      if (!hit) return 0;
+      doneCodes.note(dupKey(kind, code), hit.start); // lần sau báo ngay, không cần hỏi lại
+      return hit.start;
+    } catch { return 0; /* mất mạng: bỏ qua */ }
+  }
+  /** Đơn vừa mở: tra lại xem có trùng không. Trùng thì dừng, bỏ đoạn vừa quay và chờ cho phép */
   async checkDup(o) {
-    if (!settings.get('dupWarn')) return;
-    const local = doneCodes.get();
-    let at = 0;
-    for (const c of o.codes) if (local[c] && local[c] < o.start) at = Math.max(at, local[c]);
-    if (!at && navigator.onLine) {
-      try {
-        const d = await call('list', session.get()?.cloud ? {dup: o.code} : {q: o.code, limit: 10}, {timeout: 20000});
-        const hit = (d.items || []).find(it => it.type !== 'giao' && it.start < o.start - 1000 &&
-          (it.code === o.code || String(it.aliases || '').split(/\s+/).includes(o.code)));
-        if (hit) at = hit.start;
-      } catch { /* mất mạng: bỏ qua */ }
+    const kind = o.type;
+    const at = this.dupLocal([...o.codes], kind) || await this.dupRemote(o.code, kind, o.start - 1000);
+    if (!at || o.type !== kind) return;
+    if (this.order !== o) { if (!o.dropped) this.lateDup(o.code, at, kind); return; }
+    this.dropOrder();
+    this.blockDup({code: o.code, others: [...o.codes].filter(c => c !== o.code), at, kind, via: o.via});
+  }
+  /** Bỏ hẳn đơn đang quay, không lưu */
+  dropOrder() {
+    const o = this.order, seg = this.seg;
+    if (!o) return;
+    o.dropped = true;
+    this.order = null; this.seg = null; this.needRec = 0;
+    if (seg) {
+      seg.saved = true;
+      try { if (seg.rec.state !== 'inactive') seg.rec.stop(); } catch { /* bỏ qua */ }
+      seg.resolve();
     }
-    if (!at || this.order !== o) return;
-    o.dup = {at};
-    play('dup', {say: `Đơn trùng. Đã quay lúc ${whenText(at)}`});
+    if (this.state === 'recording') this.setState('ready');
+    this.emit('close', {order: o, reason: 'dup'});
+  }
+  /** Mạng chậm: đơn đã lưu rồi máy chủ mới báo trùng */
+  lateDup(code, at, kind) {
+    const did = kind === 'giao' ? 'chụp bàn giao' : 'quay';
+    play('dup', {say: `Đơn trùng. Đã ${did} lúc ${whenText(at)}`});
+    this.emit('warn', `ĐƠN TRÙNG: ${code} đã ${did} trước đó lúc ${fmtTime(at)} ${fmtDate(at)}. Kiểm tra lại đơn vừa lưu.`);
+  }
+  blockDup(b) {
+    this.block = {...b, seenAt: Date.now()};
+    this.offer = null;
+    const did = b.kind === 'giao' ? 'chụp' : 'quay';
+    play('dup', {say: `Đơn trùng. Đã ${did} lúc ${whenText(b.at)}`});
     navigator.vibrate?.([120, 80, 120, 80, 300]);
-    this.emit('dup', o);
+    this.emit('dup', this.block);
+    this.emit('state');
+  }
+  /** Người dùng bấm "Cho phép" */
+  async allowDup() {
+    const b = this.block;
+    if (!b) return;
+    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
+    if (b.kind !== 'giao') return this.switchTo(b.code, b.others, 'redo', b.at);
+    this.block = null;
+    this.emit('state');
+    // mã đọc bằng camera: canh lại gói hàng rồi tự chụp như bình thường; máy quét / nhập tay: chụp luôn
+    if (b.via === 'auto') return this.retake(b.code);
+    return this.capture(b.code, b.others, 'manual', {pass: true});
+  }
+  /** Người dùng bấm "Bỏ qua" */
+  dismissDup() {
+    const b = this.block;
+    if (!b) return;
+    this.block = null;
+    [b.code, ...b.others].forEach(c => { this.rest[dupKey(b.kind, c)] = (this.offerSkip ||= {})[c] = Date.now(); });
     this.emit('state');
   }
 
@@ -484,7 +573,7 @@ export class Station extends EventTarget {
     this.mode = m;
     localStorage.setItem('qd_mode_' + this.cfg.id, m);
     this.ph = {status: 'idle'};
-    this.offer = null;
+    this.offer = null; this.block = null; this.pass = null;
     this.emit('state');
   }
   phSet(status, extra = {}) {
@@ -508,30 +597,63 @@ export class Station extends EventTarget {
       // tới giờ: chụp khi mã vẫn còn trước camera (tay che thoáng qua thì chờ thấy lại rồi chụp ngay)
       if (now - A.at >= (+settings.get('photoDelayMs') || 1500) - 100 && now - A.seenAt < 1000) {
         P.armed = null;
-        await this.capture(A.code, [...A.aliases], 'auto');
+        await this.capture(A.code, [...A.aliases], 'auto', A);
       }
       return;
     }
     if (!codes.length) return this.phSet('idle');
-    const old = codes.find(c => handed.when(c));
-    if (old) return this.phSet('done', {code: old, at: handed.when(old)});
-    P.armed = {code: codes[0], aliases: new Set(codes.slice(1)), at: now, seenAt: now};
+    const pass = this.pass && now < this.pass.until && codes.includes(this.pass.code) ? this.pass.code : '';
+    if (!pass) {
+      // vừa chụp xong (hoặc vừa bấm Bỏ qua), gói hàng còn nằm trước camera: im lặng
+      const lying = codes.filter(c => this.resting('giao', c, now));
+      const old = lying[0] || (!settings.get('dupWarn') && codes.find(c => handed.when(c)));
+      if (old) return this.phSet('done', {code: old, at: handed.when(old) || doneCodes.get()[dupKey('giao', old)] || now});
+      if (this.block && codes.includes(this.block.code) && now - this.block.seenAt < 5000) { this.block.seenAt = now; return this.phSet('idle'); }
+      const at = this.dupLocal(codes, 'giao');
+      if (at) { this.phSet('idle'); return this.blockDup({code: codes[0], others: codes.slice(1), at, kind: 'giao', via: 'auto'}); }
+    }
+    const main = pass || codes[0];
+    P.armed = {code: main, aliases: new Set(codes.filter(c => c !== main)), at: now, seenAt: now, pass: !!pass};
+    if (!pass) this.armCheck(P.armed, now);
     play('scan'); // báo đã nhận mã: bắt đầu canh gói hàng
-    this.phSet('hold', {code: codes[0]});
+    this.phSet('hold', {code: main});
+  }
+  /** Hỏi máy chủ ngay trong lúc chờ canh gói hàng: máy khác đã chụp mã này thì chặn trước khi chụp */
+  armCheck(A, now) {
+    A.check = this.dupRemote(A.code, 'giao', now - 1000);
+    A.check.then(at => {
+      if (!at || this.ph.armed !== A) return;
+      this.ph.armed = null;
+      this.phSet('idle');
+      this.blockDup({code: A.code, others: [...A.aliases], at, kind: 'giao', via: 'auto'});
+    });
   }
   /** Chụp ngay (tự động, máy quét cầm tay, nhập tay hoặc bấm nút chụp) */
-  async capture(code, aliases = [], via = 'manual') {
+  async capture(code, aliases = [], via = 'manual', {pass = false, check = null} = {}) {
     const src = this.src, P = this.ph;
     if (!src?.ok) throw new Error('Camera này chưa bật');
     if (P.busy) return;
-    P.busy = true;
     P.armed = null;
+    const was = this.dupLocal([code, ...aliases], 'giao');
+    const block = at => { this.phSet('idle'); this.blockDup({code, others: aliases, at, kind: 'giao', via}); };
+    if (was && !pass) return block(was);
+    P.busy = true;
     try {
       const staff = this.cfg.staff || '';
       const info = photoInfo(code, aliases.join(' '), staff);
       const {blob, thumb} = await snap(src.drawable, src.width, src.height, info);
       if (!blob) throw new Error('Không chụp được ảnh');
+      if (!pass) {
+        // mạng chậm thì không bắt chờ lâu: lưu ảnh trước, máy chủ báo trùng sau thì cảnh báo
+        const ask = check || this.dupRemote(code, 'giao', info.at - 1000);
+        const at = await Promise.race([ask, sleep(3000).then(() => -1)]);
+        if (at > 0) return block(at);
+        if (at < 0) ask.then(t => { if (t) this.lateDup(code, t, 'giao'); });
+      }
+      this.pass = null; this.block = null;
       handed.add([code, ...aliases], info.at);
+      doneCodes.add([code, ...aliases].map(c => dupKey('giao', c)), info.at);
+      [code, ...aliases].forEach(c => { this.rest[dupKey('giao', c)] = Date.now(); });
       this.shots.unshift({code, at: info.at, thumb});
       this.shots.length = Math.min(this.shots.length, 8);
       play('shot');
@@ -542,34 +664,26 @@ export class Station extends EventTarget {
         id: `${info.at}_${safeName(code)}_bg`, blob, mime: 'image/jpeg',
         meta: {code, aliases: aliases.join(' '), type: 'giao', station: this.cfg.name, device: deviceName(), staff,
           start: info.at, end: info.at, reason: via === 'auto' ? 'photo' : 'photo_' + via,
-          shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || ''},
+          shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || '',
+          ...(was ? {note: `Chụp lại (đã chụp ${fmtTime(was)} ${fmtDate(was)})`} : {})},
       });
-      this.checkHandedDup(code, info.at);
     } catch (e) {
       this.emit('warn', 'Không lưu được ảnh: ' + e.message);
       play('error', {say: 'Không lưu được ảnh'});
     } finally { P.busy = false; }
   }
-  /** Mã này đã chụp bàn giao trước đó (máy khác)? báo để kiểm tra giao trùng */
-  async checkHandedDup(code, at) {
-    if (!navigator.onLine) return;
-    try {
-      const d = await call('list', session.get()?.cloud ? {dup: code, dupKind: 'giao'} : {q: code, type: 'giao', limit: 10}, {timeout: 20000});
-      const hit = (d.items || []).find(it => it.type === 'giao' && it.start < at - 60000 &&
-        (it.code === code || String(it.aliases || '').split(/\s+/).includes(code)));
-      if (hit) { play('dup', {say: `Đơn này đã bàn giao lúc ${whenText(hit.start)}`}); this.emit('warn', `Đơn ${code} đã chụp bàn giao trước đó lúc ${fmtTime(hit.start)} ${fmtDate(hit.start)}. Kiểm tra có giao trùng không.`); }
-    } catch { /* mất mạng: bỏ qua */ }
-  }
   /** Chụp lại đơn đã chụp (ảnh trước bị mờ / thiếu) */
   async retake(code) {
-    handed.drop(code);
+    this.block = null;
+    this.pass = {code, until: Date.now() + 60000};
     this.phSet('idle');
   }
 
   setType(t) {
     this.type = t;
     // vừa quét xong mới đổi (chọn nhầm loại): đổi cho đơn đang quay; còn lại: áp dụng từ đơn tiếp theo
-    if (this.order && Date.now() - this.order.start < 10000) this.order.type = t;
+    if (this.order && Date.now() - this.order.start < 10000 && this.order.type !== t) { this.order.type = t; if (this.order.via !== 'redo') this.checkDup(this.order); }
+    this.block = null; // loại đơn khác thì xét trùng lại từ đầu (vd. chuyển sang Hàng hoàn)
     this.emit('state');
   }
 

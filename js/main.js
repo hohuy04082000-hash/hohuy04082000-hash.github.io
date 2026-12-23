@@ -1,6 +1,6 @@
 // Khung ứng dụng: đăng nhập, menu, chuyển trang, cập nhật phiên bản
 import {$, $$, esc, initials, isMobile} from './util.js';
-import {icon, toast} from './ui.js';
+import {icon, toast, setBusy} from './ui.js';
 import {APP, session, settings, isStaff, isManager, isOwner, accounts, canRecord} from './store.js';
 import * as sync from './sync.js';
 import {call} from './api.js';
@@ -53,13 +53,14 @@ function shell() {
       </div>
     </aside>
     <div class="main">
-      <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
+      <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div><button class="btn icon" id="refresh" title="Làm mới" aria-label="Làm mới">${icon('refresh')}</button></header>
       <div id="licBar"></div><div id="instSlot"></div>
       <main class="content" id="page"></main>
     </div>
     <nav class="bottom-nav">${nav}</nav>
   </div>`;
   window.addEventListener('scroll', () => $('#top')?.classList.toggle('scrolled', scrollY > 4), {passive: true});
+  $('#refresh').onclick = e => refreshPage(e.currentTarget);
   renderStatus();
   renderLicense();
 }
@@ -253,6 +254,27 @@ function applySynced() {
 sync.events.addEventListener('change', applySynced);
 rig.addEventListener('change', () => { if (pendingApply && !rig.recordingCount) applySynced(); });
 
+/** Nút Làm mới (có ở mọi trang, mọi tài khoản): tải lại cấu hình, bản quyền, dữ liệu của trang đang xem. Không ngắt đơn đang quay. */
+async function refreshPage(btn) {
+  if (btn.disabled) return;
+  if (!navigator.onLine) return toast('Đang mất mạng, chưa làm mới được', 'warn');
+  setBusy(btn, true);
+  try {
+    const jobs = [];
+    const key = (location.hash.match(/^#\/([\w-]+)/) || [])[1];
+    await Promise.all([refreshShop(), pullPrefs(), license.check()]);
+    if (!session.get()?.key) return;
+    uploader.kick();
+    navigator.serviceWorker?.getRegistration?.().then(r => r?.update()).catch(() => {});
+    if (key === 'quay') { if (!rig.recordingCount) { rig.reload(); await Promise.all(rig.list.filter(s => s.state === 'error').map(s => rig.startOne(s))); } }
+    else if (key === 'cai-dat') await route();
+    else window.dispatchEvent(new CustomEvent('qd:refresh', {detail: {force: true, wait: p => jobs.push(p)}}));
+    await Promise.all(jobs);
+    toast('Đã làm mới');
+  } catch (e) { toast(e.message, 'bad'); }
+  finally { if (btn.isConnected) setBusy(btn, false); }
+}
+
 let lastWake = 0;
 function wake() {
   if (document.hidden || !session.get()?.key || !navigator.onLine) return;
@@ -278,11 +300,21 @@ export async function logout(msg) {
   authPage.render(root, {onDone: () => onLoggedIn(true), message: msg});
 }
 
+/** Cửa hàng dùng mã Google riêng: số ngày lưu video do nhà cung cấp đặt được gửi kèm cấu hình, máy của quản lý áp dụng giúp */
+async function pushKeepDays() {
+  const s = session.get(), want = license.lic?.config?.keepDays;
+  if (!s?.key || s.hosted || (s.role || 'owner') !== 'owner' || want == null) return;
+  const months = Math.ceil(want / 31); // mã Google bản cũ chỉ hiểu tháng
+  if (s.keepDays != null ? s.keepDays === want : s.retentionMonths === months) return;
+  try { const d = await call('settings', {keepDays: want, retentionMonths: months}); session.patch({keepDays: d.keepDays, retentionMonths: d.retentionMonths}); } catch { /* thử lại lần sau */ }
+}
+license.addEventListener('change', pushKeepDays);
+
 async function refreshShop() {
   try {
     const before = JSON.stringify([session.get()?.role, session.get()?.account, canRecord()]);
     const d = await call('login', {}, {timeout: 30000});
-    session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths,
+    session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, keepDays: d.keepDays,
       shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null,
       hosted: !!d.hosted, cloud: !!d.cloud, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || []});
     renderLicense();

@@ -16,13 +16,11 @@ export function render(page, {topRight, go}) {
       <p>Biểu đồ số đơn, năng suất từng người đóng và dung lượng lưu trữ có ở gói cao hơn. Liên hệ nhà cung cấp để nâng gói.</p><div class="row" style="justify-content:center">${vendorButtons()}</div></div>`;
     return;
   }
-  topRight.innerHTML = `<select class="input sm" id="days" style="width:auto"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option></select>
-    <button class="btn icon" id="refresh" title="Làm mới">${icon('refresh')}</button>`;
+  topRight.innerHTML = `<select class="input sm" id="days" style="width:auto"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option></select>`;
   let days = 30;
   $('#days').value = String(cache?.days || 30);
   days = +$('#days').value;
   $('#days').onchange = e => { days = +e.target.value; load(true); };
-  $('#refresh').onclick = e => load(true, e.currentTarget);
 
   async function load(force, btn) {
     const who = session.get()?.key || '';
@@ -88,7 +86,7 @@ export function render(page, {topRight, go}) {
   }
   load(false);
   // tự làm mới số liệu khi quay lại ứng dụng / mỗi phút
-  const onRefresh = () => { if (!document.querySelector('.overlay')) load(true); };
+  const onRefresh = e => { if (e.detail?.force) e.detail.wait(load(true)); else if (!document.querySelector('.overlay')) load(true); };
   window.addEventListener('qd:refresh', onRefresh);
   return () => window.removeEventListener('qd:refresh', onRefresh);
 }

@@ -204,7 +204,8 @@ export function render(page, {topRight}) {
     });
   }
   // tự làm mới danh sách (dữ liệu từ máy khác) khi quay lại ứng dụng / mỗi phút
-  const onRefresh = () => {
+  const onRefresh = e => {
+    if (e.detail?.force) { stationNames = null; drawPending(); e.detail.wait(Promise.all([loadStations(), load(true)])); return; } // bấm nút Làm mới
     if (loading || items.length > PAGE || document.querySelector('.overlay') || document.activeElement?.id === 'q') return;
     stationNames = null; loadStations();
     load(true, true);
@@ -343,9 +344,9 @@ export function openDetail(it, onChange) {
         <div data-related></div>
         ${photo ? '<input type="hidden" data-type value="giao">' : `<div class="field mt"><label>Loại đơn</label><select class="input" data-type>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>`}
         <div class="field"><label>Ghi chú</label><textarea class="input" data-note placeholder="Ví dụ: khách báo thiếu hàng, đã gửi video cho sàn…">${esc(it.note)}</textarea></div>
-        ${multiFlags() ? `<div class="field"><label>Gắn cờ <span class="faint">· chọn nhiều nhãn, không giới hạn</span></label><div class="flags" data-flags></div>
+        ${multiFlags() ? `<div class="field"><label>Gắn cờ <span class="faint">· đơn gắn cờ không bị tự xóa khi hết hạn lưu</span></label><div class="flags" data-flags></div>
           <div class="row nowrap mt-s"><input class="input sm grow" data-newflag placeholder="Nhãn mới, ví dụ: Sai màu" maxlength="40"><button class="btn sm" data-addflag type="button">${icon('plus', 's')}Thêm</button></div></div>` : ''}
-        ${marksOn() && canManage() ? `<div class="field"><label>Đánh dấu đơn</label><div class="row" data-marks style="gap:10px"></div></div>` : ''}
+        ${marksOn() && canManage() ? `<div class="field"><label>Đánh dấu sao <span class="faint">· vẫn tự xóa khi hết hạn lưu</span></label><div class="row" data-marks style="gap:10px"></div></div>` : ''}
         <div class="row">
           ${multiFlags() ? '' : `<button class="btn ${it.flag ? 'on' : ''}" data-flag>${icon('flag')}${it.flag ? 'Bỏ gắn cờ' : 'Gắn cờ khiếu nại'}</button>`}
           <button class="btn pri" data-save>${icon('check')}Lưu</button>
@@ -436,7 +437,7 @@ export function openDetail(it, onChange) {
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
   };
   if ($('[data-del]', b)) $('[data-del]', b).onclick = async () => {
-    if (!await confirmBox(`Xóa ${what} đơn <b>${esc(it.code)}</b>? Không khôi phục được từ ứng dụng.`, {danger: true, ok: 'Xóa'})) return;
+    if (!await confirmBox(`${flagsOf(it).length ? 'Đơn này <b>đang gắn cờ</b>. ' : ''}Xóa ${what} đơn <b>${esc(it.code)}</b>? Không khôi phục được từ ứng dụng.`, {danger: true, ok: 'Xóa'})) return;
     try {
       await call('remove', {id: it.id});
       toast('Đã xóa ' + what);

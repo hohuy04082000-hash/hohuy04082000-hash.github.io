@@ -25,7 +25,7 @@ const PLAN_LIMITS = {trial: {maxOrders: 2000, maxGB: 20}, basic: {maxOrders: 500
 const withQuota = f => ({...(f || {}), ...QUOTA_FEATURES});
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
-const NEED_SRV = 12; // phiên bản mã máy chủ mà bản ứng dụng này cần
+const NEED_SRV = 13; // phiên bản mã máy chủ mà bản ứng dụng này cần
 // Mã máy chủ KHÔNG để công khai trên web: web chỉ có bản mã hóa (Server.gs.enc), máy chủ đã cài đưa khóa giải mã cho quản trị.
 // Lần đầu (máy chủ chưa có khóa): lấy mã trong kho GitHub riêng tư, chỉ tài khoản GitHub của nhà cung cấp mở được.
 const GH_CODE = 'https://github.com/hohuy04082000-hash/video-dong-hang/blob/claude/festive-faraday-k41b22/vendor-server/Server.gs';
@@ -141,7 +141,7 @@ const SETTING_KEYS = {
   minLen: {label: 'Độ dài mã tối thiểu', opts: [[4, '4'], [6, '6'], [8, '8'], [10, '10']], num: true},
   recentMin: {label: 'Hỏi trước khi quay lại tem đơn vừa đóng (phút)', opts: [[0, 'Tắt'], [2, '2'], [5, '5'], [10, '10'], [30, '30'], [60, '60']], num: true},
   aliasSec: {label: 'Gộp mã cùng tem (giây đầu)', opts: [[3, '3'], [6, '6'], [10, '10']], num: true},
-  dupWarn: {label: 'Báo đơn trùng', bool: true},
+  dupWarn: {label: 'Chặn đơn trùng (báo động, không quay / chụp)', bool: true},
 };
 
 /** Bộ chỉnh "cấu hình ép buộc": mỗi dòng chọn Không ép / giá trị */
@@ -298,7 +298,7 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để máy chủ <b>chạy nhanh hơn khi nhiều cửa hàng dùng cùng lúc</b> (tải video lên, mở Tổng quan, kiểm tra bản quyền) và để nối với máy chủ đám mây.
+      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để <b>đặt số ngày lưu video</b> cho từng cửa hàng và <b>giữ lại đơn gắn cờ</b> khi dọn video cũ.
         Bấm <b>Sao chép mã máy chủ</b> → mở dự án máy chủ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → xóa hết mã cũ, dán mã mới, bấm Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai</b>. Link máy chủ giữ nguyên.
         <div class="mt-s"><button class="btn sm" id="copySrvTop">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></div>` : ''}<div id="page"></div></main>
     </div>
@@ -368,6 +368,8 @@ const miniList = (list, right) => `<div class="list">${list.map(s => `
   <div class="list-item" data-shop="${esc(s.id)}" style="cursor:pointer"><div class="avatar">${esc(initialsOf(s.name))}</div>
     <div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(s.name || 'Chưa đặt tên')}</b><div class="xs faint ellipsis">${esc(s.email || s.id)}</div></div>
     <div style="text-align:right">${right(s)}</div></div>`).join('')}</div>`;
+/** Số ngày lưu video đặt riêng cho cửa hàng (0 = chưa đặt) */
+const keepOwnOf = s => +(s.keepOwn ?? s.config?.keepDays) || 0;
 const initialsOf = n => String(n || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase();
 
 // ================================================================ cửa hàng
@@ -450,6 +452,9 @@ async function openShop(id, onChange) {
               ${s.status === 'locked' ? `<button class="btn" id="unlock">${icon('lock')}Mở khóa</button>` : `<button class="btn danger" id="lock">${icon('lock')}Khóa ngay</button>`}
             </div>
           </div>`)}
+        ${card('Số ngày lưu video', `<div class="field"><label>Lưu video và ảnh trong (ngày)</label>
+            <div class="row nowrap"><input class="input" type="number" inputmode="numeric" id="keepDays" min="1" max="3650" value="${keepOwnOf(s) || ''}" placeholder="${s.kind === 'cloud' ? `Mặc định ${s.keepDefault || 90} ngày` : 'Giữ mãi'}"><button class="btn" id="saveKeep">${icon('check')}Lưu</button></div>
+            <div class="hint">Để trống = ${s.kind === 'cloud' ? `theo mặc định chung (${s.keepDefault || 90} ngày)` : 'giữ mãi, không tự xóa'}. Quá hạn thì tự xóa; đơn <b>gắn cờ</b> luôn được giữ, đơn đánh dấu sao vẫn xóa. Cửa hàng chỉ xem, không đổi được.</div></div>`)}
         ${card('Tính năng riêng cho cửa hàng này', `<p class="small muted">Để "Theo gói" thì dùng tính năng của gói <b>${esc(plan.name || s.plan)}</b>. Chọn giá trị khác để ghi đè riêng.</p>
           <div id="feat">${featureEditor(s.features, {base: {...(PLAN_LIMITS[s.plan] || {maxOrders: 0, maxGB: 0}), ...plan.features}})}</div>
           <button class="btn mt" id="saveFeat">${icon('check')}Lưu tính năng</button>`)}
@@ -459,7 +464,7 @@ async function openShop(id, onChange) {
       <div>
         ${card('Thông tin', `<dl class="kv">
           <dt>Mã cửa hàng</dt><dd class="mono small">${esc(s.id)}</dd>
-          ${s.kind === 'cloud' ? `<dt>Lưu trữ</dt><dd>☁ Kho ${esc(s.drive || '—')}${s.retention ? ' · giữ ' + s.retention + ' tháng' : ''}</dd>` : `<dt>Email Google Drive</dt><dd>${esc(s.email || '—')} ${driveBadge(s)}</dd>`}
+          ${s.kind === 'cloud' ? `<dt>Lưu trữ</dt><dd>☁ Kho ${esc(s.drive || '—')}</dd>` : `<dt>Email Google Drive</dt><dd>${esc(s.email || '—')} ${driveBadge(s)}</dd>`}
           ${s.kind === 'hosted' || s.kind === 'cloud' ? `<dt>Quản lý</dt><dd>${esc(s.owner?.name || '—')}${s.owner?.phone ? ' · ' + esc(s.owner.phone) : ''}</dd><dt>Nhân viên</dt><dd>${fmtNum(s.staff || 0)} tài khoản</dd>` : ''}
           <dt>Đăng ký</dt><dd>${s.created ? fmtDateTime(s.created) : '—'}</dd>
           <dt>Hoạt động</dt><dd>${seenTxt(s.seen)}</dd>
@@ -516,8 +521,15 @@ async function openShop(id, onChange) {
       upd(e.target.closest('button'), {status: 'locked'}, 'Đã khóa cửa hàng');
     });
     $('#unlock', b)?.addEventListener('click', e => upd(e.currentTarget, {status: 'active'}, 'Đã mở khóa'));
+    $('#saveKeep', b).onclick = async e => {
+      const btn = e.currentTarget, v = $('#keepDays', b).value.trim(), d = +v;
+      if (v && !(Number.isInteger(d) && d >= 1 && d <= 3650)) return toast('Nhập số ngày từ 1 đến 3650, hoặc để trống', 'bad');
+      const old = s.kind === 'cloud' ? s.keepDays : keepOwnOf(s), next = d || (s.kind === 'cloud' ? s.keepDefault : 0);
+      if (next && (!old || next < old) && !await confirmBox(`Đổi thời gian lưu của <b>${esc(s.name)}</b> còn <b>${next} ngày</b>? Video và ảnh cũ hơn ${next} ngày sẽ <b>bị xóa</b>, trừ đơn gắn cờ.`, {danger: true, ok: 'Đổi'})) return;
+      upd(btn, {keepDays: d || 0}, 'Đã lưu số ngày lưu video');
+    };
     $('#saveFeat', b).onclick = e => upd(e.currentTarget, {features: readFeatureEditor($('#feat', b))}, 'Đã lưu tính năng');
-    $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: readConfigEditor($('#cfg', b))}, 'Đã lưu cấu hình');
+    $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: {...readConfigEditor($('#cfg', b)), ...(s.config?.keepDays != null ? {keepDays: s.config.keepDays} : {})}}, 'Đã lưu cấu hình');
     $('#saveInfo', b).onclick = async e => {
       const btn = e.currentTarget;
       const em = s.kind === 'cloud' ? undefined : $('#email', b)?.value.trim();
@@ -789,14 +801,18 @@ async function cloudCard(box) {
   try { c = (await cloudApi('configSync', {})).config; } catch (e) {
     box.innerHTML = card('Khách tự đăng ký (máy chủ đám mây)', `<div class="alert warn">${icon('alert')}<div class="small">${esc(e.message)}</div></div>`); return;
   }
+  const keep0 = +c.cloudKeepDays || (c.cloudKeepMonths >= 12 ? Math.round(c.cloudKeepMonths / 12 * 365) : (+c.cloudKeepMonths || 3) * 30);
   box.innerHTML = card('Khách tự đăng ký (máy chủ đám mây)', `<div class="form">
     <label class="switch"><div><div style="font-weight:600">Cho khách tự đăng ký</div><div class="hint">Khách bấm <b>Đăng ký cửa hàng mới</b> trên app, không cần email. Video lưu vào <a href="#/kho">kho lưu trữ</a> của bạn.</div></div><input type="checkbox" id="cSign" ${c.cloudSignup !== false ? 'checked' : ''}></label>
-    <div class="field"><label>Giữ video tối đa</label><select class="input" id="cKeep">${[1, 2, 3, 6, 12].map(n => `<option value="${n}" ${+c.cloudKeepMonths === n ? 'selected' : ''}>${n} tháng</option>`).join('')}</select>
-      <div class="hint">Video cũ hơn bị xóa hẳn khỏi kho để tiết kiệm dung lượng. Cửa hàng có thể chọn ngắn hơn.</div></div>
+    <div class="field"><label>Số ngày lưu video (mặc định chung)</label><input class="input" type="number" inputmode="numeric" id="cKeep" min="1" max="3650" value="${keep0}">
+      <div class="hint">Áp dụng cho mọi cửa hàng chưa đặt riêng (đặt riêng trong từng cửa hàng). Video cũ hơn bị xóa hẳn khỏi kho, trừ đơn gắn cờ. Cửa hàng không tự đổi được.</div></div>
     <button class="btn" id="cSave">${icon('check')}Lưu</button></div>`);
   $('#cSave', box).onclick = async e => {
-    const btn = e.currentTarget; setBusy(btn, true);
-    try { await cloudApi('configSync', {config: {cloudSignup: $('#cSign', box).checked, cloudKeepMonths: +$('#cKeep', box).value}}); toast('Đã lưu'); }
+    const btn = e.currentTarget, d = +$('#cKeep', box).value;
+    if (!(Number.isInteger(d) && d >= 1 && d <= 3650)) return toast('Nhập số ngày từ 1 đến 3650', 'bad');
+    if (d < keep0 && !await confirmBox(`Giảm số ngày lưu mặc định còn <b>${d} ngày</b>? Video và ảnh cũ hơn ${d} ngày của các cửa hàng chưa đặt riêng sẽ <b>bị xóa hẳn</b>, trừ đơn gắn cờ.`, {danger: true, ok: 'Đổi'})) return;
+    setBusy(btn, true);
+    try { await cloudApi('configSync', {config: {cloudSignup: $('#cSign', box).checked, cloudKeepDays: d}}); toast('Đã lưu'); await cloudCard(box); return; }
     catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
   };
 }
@@ -988,7 +1004,8 @@ async function pLogs(page, top) {
 }
 
 // ================================================================ tài khoản
-async function pAccount(page) {
+async function pAccount(page, top) {
+  if (top) refreshBtn(top, async btn => { setBusy(btn, true); await route(); toast('Đã làm mới'); });
   const a = adm.get();
   const appUrl = new URL('./', location.href).href;
   page.innerHTML = `<div style="max-width:760px">

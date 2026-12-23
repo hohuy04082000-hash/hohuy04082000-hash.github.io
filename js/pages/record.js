@@ -90,6 +90,7 @@ export function render(page, {topRight, go}) {
           <div class="guide hide" data-guide></div>
           <div class="seen hide" data-seen></div>
           <div class="offer hide" data-offer></div>
+          <div class="dupbox hide" data-dup role="alert"></div>
           <div class="flash" data-flash></div>
         </div>
         <div class="shots hide" data-shots></div>
@@ -159,7 +160,7 @@ export function render(page, {topRight, go}) {
     const on = st.state === 'ready' || st.state === 'recording';
     const P = st.ph || {};
     const g = el.querySelector('[data-guide]'), safe = el.querySelector('[data-safe]');
-    g.classList.toggle('hide', !photo || !on);
+    g.classList.toggle('hide', !photo || !on || !!st.block);
     const [lvl, txt] = GUIDE[P.status] || GUIDE.idle;
     safe.className = 'safe ' + (lvl || '') + (photo ? '' : ' hide');
     if (photo && on) {
@@ -172,7 +173,7 @@ export function render(page, {topRight, go}) {
       const key = P.status + '|' + (P.code || '') + '|' + (P.fresh && Date.now() - P.at < 4000);
       if (g.dataset.key !== key) {
         g.dataset.key = key;
-        g.className = 'guide ' + (lvl || '');
+        g.className = 'guide ' + (lvl || '') + (st.block ? ' hide' : '');
         g.innerHTML = html;
         g.querySelector('[data-retake]')?.addEventListener('click', () => st.retake(P.code));
       }
@@ -259,7 +260,7 @@ export function render(page, {topRight, go}) {
   }
   function renderOffer(st, el) {
     const box = el.querySelector('[data-offer]');
-    const of = st.mode !== 'photo' && st.offer && Date.now() < st.offer.until ? st.offer : null;
+    const of = st.mode !== 'photo' && st.offer && !st.block && Date.now() < st.offer.until ? st.offer : null;
     box.classList.toggle('hide', !of);
     if (!of) { box.dataset.code = ''; return; }
     if (box.dataset.code === of.code) return;
@@ -269,11 +270,30 @@ export function render(page, {topRight, go}) {
     box.querySelector('[data-redo]').onclick = () => st.redo(of.code).catch(e => toast(e.message, 'bad'));
     box.querySelector('[data-no]').onclick = () => st.dismissOffer();
   }
+  /** Đơn trùng: che khung hình bằng bảng đỏ, chỉ quay / chụp khi bấm cho phép */
+  function renderDup(st, el) {
+    const box = el.querySelector('[data-dup]');
+    const b = st.block && (st.state === 'ready' || st.state === 'recording') ? st.block : null;
+    box.classList.toggle('hide', !b);
+    el.classList.toggle('dup', !!b);
+    const key = b ? b.code + b.kind + b.at : '';
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    if (!b) { box.innerHTML = ''; return; }
+    const photo = b.kind === 'giao';
+    box.innerHTML = `<div class="dup-t">${icon('alert')}<b>ĐƠN TRÙNG</b></div>
+      <div class="mono dup-c">${esc(b.code)}</div>
+      <div class="small">Đã ${photo ? 'chụp bàn giao' : 'quay'} lúc <b>${fmtTime(b.at)} ${fmtDate(b.at)}</b>. Đơn này <b>chưa được ${photo ? 'chụp' : 'quay'} lại</b>.</div>
+      <div class="dup-b"><button class="btn" data-dupno>Bỏ qua</button><button class="btn danger-fill" data-dupok>${icon(photo ? 'camera' : 'video')}Cho phép ${photo ? 'chụp' : 'quay'} lại</button></div>`;
+    box.querySelector('[data-dupok]').onclick = () => st.allowDup().catch(e => toast(e.message, 'bad'));
+    box.querySelector('[data-dupno]').onclick = () => st.dismissDup();
+  }
   function tickTile(st, el) {
     renderOffer(st, el);
+    renderDup(st, el);
     if (st.order) el.querySelector('[data-timer]').textContent = fmtDur((Date.now() - st.order.start) / 1000);
     const seen = el.querySelector('[data-seen]');
-    const show = st.mode !== 'photo' && st.seen?.length && Date.now() - st.seenAt < 1500 && !st.order;
+    const show = st.mode !== 'photo' && st.seen?.length && Date.now() - st.seenAt < 1500 && !st.order && !st.block;
     seen.classList.toggle('hide', !show);
     if (show) seen.textContent = 'Thấy mã: ' + st.seen.join(', ');
     if (st.mode === 'photo') renderPhoto(st, el);

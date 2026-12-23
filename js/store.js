@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.0.5',
+  version: '5.0.6',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -74,7 +74,7 @@ const DEF = {
   minLen: 6,
   ignoreProduct: true,   // bỏ qua mã vạch sản phẩm EAN/UPC
   recentMin: 10,         // mã của đơn vừa xong trong N phút: không tự quay, hỏi "Quay lại đơn này?"
-  dupWarn: true,         // báo khi quay mã đã từng quay (đơn trùng)
+  dupWarn: true,         // đơn trùng: báo động, không quay / chụp cho tới khi bấm cho phép
   aliasSec: 6,           // các mã khác trên cùng tem trong N giây đầu = cùng đơn
   keyboardScanner: true, // nhận máy quét cầm tay (USB/Bluetooth)
   helperUrl: 'http://127.0.0.1:8787',
@@ -194,6 +194,8 @@ export const doneCodes = {
     if (left.length > 8000) left.sort((a, b) => m[a] - m[b]).slice(0, left.length - 8000).forEach(k => delete m[k]);
     write('done_codes', m);
   },
+  /** ghi nhớ mã mà máy khác đã quay (giữ nguyên thời điểm quay) */
+  note(k, t) { const m = this.get(); if (!m[k]) { m[k] = t; write('done_codes', m); } },
 };
 
 // mã của các đơn vừa xong (để không tạo đơn mới khi tem cũ còn trên bàn)

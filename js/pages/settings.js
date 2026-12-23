@@ -129,6 +129,11 @@ function bindLicense(el) {
 const driveStatus = s => s.drive?.connected
   ? `<b>Đã kết nối</b><div class="small muted">${esc(s.drive.email)} · video lưu trong thư mục QuayQuanLyDon</div>`
   : `<b style="color:var(--warn)">Chưa kết nối Google Drive</b><div class="small muted">Bấm Kết nối, đăng nhập Google${s.drive?.wanted ? ' bằng <b>' + esc(s.drive.wanted) + '</b>' : ''} và cho phép. Chỉ làm 1 lần.</div>`;
+/** Số ngày lưu video (0 = giữ mãi). Máy chủ bản cũ chỉ trả về số tháng */
+function keepText(s) {
+  const d = s.keepDays != null ? s.keepDays : (s.retentionMonths || 0) * 30;
+  return d ? `${d} ngày` : 'Giữ mãi, không tự xóa';
+}
 function cuahang(el) {
   const s = session.get();
   el.innerHTML = licenseCard(s) + card('Thông tin cửa hàng', `
@@ -148,10 +153,9 @@ function cuahang(el) {
         ${s.folderUrl ? `<a class="btn" href="${esc(s.folderUrl)}" target="_blank" rel="noopener">${icon('folder')}Thư mục video</a>` : ''}
         ${s.sheetUrl ? `<a class="btn" href="${esc(s.sheetUrl)}" target="_blank" rel="noopener">${icon('table')}Google Sheet dữ liệu</a>` : ''}
       </div>
-      <div class="field mt"><label>Tự xóa video cũ</label>
-        <select class="input" id="retention">${[[0, 'Không bao giờ (giữ mãi)'], [1, 'Sau 1 tháng'], [2, 'Sau 2 tháng'], [3, 'Sau 3 tháng'], [6, 'Sau 6 tháng'], [12, 'Sau 12 tháng'], [24, 'Sau 24 tháng']]
-          .filter(([v]) => s.cloud ? v && v <= (s.keepMax || 3) : v !== 2).map(([v, t]) => `<option value="${v}" ${(s.retentionMonths || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <div class="hint">${s.cloud ? `Video được giữ tối đa <b>${s.keepMax || 3} tháng</b> theo gói của nhà cung cấp, quá hạn thì tự xóa. Tải video quan trọng về máy nếu cần giữ lâu hơn.` : 'Mỗi đêm hệ thống tự chuyển video quá hạn vào Thùng rác của Drive. Đơn <b>gắn cờ khiếu nại</b> luôn được giữ lại.'}</div></div>`) +
+      <div class="field mt"><label>Thời gian lưu video</label>
+        <div class="list-item" style="padding:4px 0"><div class="ico-box">${icon('clock')}</div><div class="grow"><b id="keepTxt">${keepText(s)}</b><div class="small muted">Do nhà cung cấp đặt</div></div></div>
+        <div class="hint">Quá hạn thì video và ảnh tự xóa. Đơn <b>gắn cờ</b> luôn được giữ lại; đơn chỉ đánh dấu sao vẫn bị xóa khi đến hạn.</div></div>`) +
     card('Bảo mật', `
       <div class="list">
         <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu quản lý</b><div class="small muted">Máy đăng nhập bằng mật khẩu quản lý phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
@@ -170,13 +174,6 @@ function cuahang(el) {
       document.querySelectorAll('.shop-chip .ellipsis')[0].textContent = d.shopName;
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
   };
-  $('#retention', el).onchange = async e => {
-    try {
-      const d = await call('settings', {retentionMonths: +e.target.value});
-      session.patch({retentionMonths: d.retentionMonths});
-      toast('Đã lưu');
-    } catch (ex) { toast(ex.message, 'bad'); }
-  };
   $('#connDrive', el)?.addEventListener('click', async e => {
     const btn = e.currentTarget; setBusy(btn, true);
     try {
@@ -185,7 +182,8 @@ function cuahang(el) {
     } catch (ex) { toast(ex.message, 'bad'); setBusy(btn, false); }
   });
   call('settings', {}).then(d => {
-    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, ...(d.keepMax ? {keepMax: d.keepMax} : {}), ...(d.hosted ? {drive: d.drive, ownerEmail: d.ownerEmail, ...(d.owner ? {owner: d.owner} : {})} : {})});
+    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, keepDays: d.keepDays, ...(d.hosted ? {drive: d.drive, ownerEmail: d.ownerEmail, ...(d.owner ? {owner: d.owner} : {})} : {})});
+    if ($('#keepTxt', el)) $('#keepTxt', el).textContent = keepText(session.get());
     if (d.hosted && $('#driveSt', el)) $('#driveSt', el).innerHTML = driveStatus(d);
     if (d.owner && $('#ownerBox', el)) $('#ownerBox', el).innerHTML = ownerView(session.get());
     if (d.driveError) { const b = $('#storage', el); if (b) b.innerHTML = ''; return; }
@@ -877,13 +875,13 @@ function bindQuality(el) {
 // ---------------------------------------------------------------- quét mã
 function quetma(el) {
   el.innerHTML = syncNote() + card('Nhận mã vận đơn', `
-      ${sw('dupWarn', 'Báo đơn trùng', 'Quét mã đã từng quay: vẫn quay lại, nhưng phát báo động (xem mục Âm thanh), hiện chữ ĐƠN TRÙNG, in "QUAY LẠI" lên video và ghi chú vào đơn')}
+      ${sw('dupWarn', 'Chặn đơn trùng', 'Quét mã đã quay hoặc đã chụp bàn giao: phát báo động và <b>không quay, không chụp</b>. Chỉ khi bấm <b>Cho phép</b> mới làm lại, và đơn được ghi chú là quay lại')}
       ${sw('ignoreProduct', 'Bỏ qua mã vạch sản phẩm (EAN/UPC)', 'Mã trên vỏ hàng hóa không làm chuyển sang đơn mới khi đóng gói')}
       ${sw('keyboardScanner', 'Dùng máy quét mã cầm tay', 'Máy quét USB hoặc Bluetooth. Quét ở trang Quay là bắt đầu đơn, ở trang khác là tìm đơn.')}
       <div class="form mt">
         ${sel('confirmHits', 'Độ chắc chắn khi đọc mã bằng camera', [[1, 'Nhanh · đọc 1 lần là nhận'], [2, 'Khuyên dùng · đọc 2 lần liên tiếp'], [3, 'Chắc chắn · đọc 3 lần liên tiếp']])}
         ${sel('minLen', 'Độ dài mã tối thiểu', [[4, '4 ký tự'], [6, '6 ký tự (khuyên dùng)'], [8, '8 ký tự'], [10, '10 ký tự']], 'Mã ngắn hơn sẽ bị bỏ qua')}
-        ${sel('recentMin', 'Tem của đơn vừa đóng trong', [[0, 'Tắt · quay lại ngay khi thấy'], [2, '2 phút'], [5, '5 phút'], [10, '10 phút'], [30, '30 phút'], [60, '60 phút']], 'Không tự quay lại (tránh tem cũ còn nằm trên bàn) mà hiện nút <b>Quay lại đơn này</b>. Máy quét cầm tay và Nhập mã luôn quay ngay.')}
+        ${sel('recentMin', 'Tem của đơn vừa đóng trong', [[0, 'Tắt · quay lại ngay khi thấy'], [2, '2 phút'], [5, '5 phút'], [10, '10 phút'], [30, '30 phút'], [60, '60 phút']], 'Tem cũ còn nằm trên bàn thì không báo động, chỉ hiện nút <b>Quay lại đơn này</b>.')}
         ${sel('aliasSec', 'Gộp các mã trên cùng một tem trong', [[3, '3 giây đầu'], [6, '6 giây đầu'], [10, '10 giây đầu']], 'Tem có cả mã vạch lẫn QR được tính là một đơn; tìm bằng mã nào cũng ra')}
       </div>`) + card('Đơn vị vận chuyển', `<div id="carrierBox"></div>`);
   bindSettings(el);
