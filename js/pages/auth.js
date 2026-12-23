@@ -57,7 +57,7 @@ function login(box, onDone, {url = '', message = ''} = {}) {
         <button type="button" class="btn icon sm ghost" data-forget="${i}" title="Bỏ khỏi máy này">${icon('x', 's')}</button></div>`).join('')}</div></div>
       <div class="small muted center mb">hoặc đăng nhập tài khoản khác</div>` : ''}
     <form class="form" id="f">
-      <div class="field"><label>Tên cửa hàng</label><input class="input" name="acc" required autocomplete="username" autocapitalize="off" placeholder="Tên cửa hàng do nhà cung cấp cấp"></div>
+      <div class="field"><label>Tên cửa hàng</label><input class="input" name="acc" required autocomplete="username" autocapitalize="off" placeholder="Tên cửa hàng lúc đăng ký"></div>
       <div class="field"><label>Mật khẩu</label><input class="input" name="pw" type="password" required autocomplete="current-password"></div>
       <label class="check"><input type="checkbox" name="remember" checked> Ghi nhớ đăng nhập trên máy này</label>
       <div id="err"></div>
@@ -110,10 +110,12 @@ function login(box, onDone, {url = '', message = ''} = {}) {
       const key = await passKey(f.pw.value);
       const remember = f.remember.checked;
       // 0) cửa hàng trên máy chủ đám mây (tự đăng ký)
+      // cửa hàng đã đổi tên lúc máy này đăng xuất: gửi kèm mã cửa hàng đã lưu để máy chủ nhận ra
+      const sid = () => { const o = accounts.byName(f.acc.value); return o?.hosted && o.shopId ? {shopId: o.shopId} : {}; };
       const cloud = cloudUrlOf();
       if (cloud && !(inviteUrl && isScriptUrl(inviteUrl))) {
         let d = null;
-        try { d = await call('shopLogin', {account: f.acc.value}, {url: cloud, key, timeout: 30000}); } catch (ex) { if (ex.auth || !ex.network) throw ex; }
+        try { d = await call('shopLogin', {account: f.acc.value, ...sid()}, {url: cloud, key, timeout: 30000}); } catch (ex) { if (ex.auth || !ex.network) throw ex; }
         if (d?.found) {
           startSession(cloud, key, d, remember);
           toast(hello(d));
@@ -123,7 +125,7 @@ function login(box, onDone, {url = '', message = ''} = {}) {
       // 1) cửa hàng do quản trị tạo (máy chủ trung tâm)
       const server = serverUrlOf();
       if (server && !(inviteUrl && isScriptUrl(inviteUrl))) {
-        const d = await call('shopLogin', {account: f.acc.value}, {url: server, key, timeout: 45000});
+        const d = await call('shopLogin', {account: f.acc.value, ...sid()}, {url: server, key, timeout: 45000});
         if (d.found) {
           startSession(server, key, d, remember);
           toast(hello(d));

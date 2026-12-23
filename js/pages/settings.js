@@ -997,7 +997,7 @@ function gioithieu(el) {
       <li>Xuất danh sách đơn ra Excel ở trang <b>Đơn hàng</b> → <b>Xuất Excel</b>.</li></ul>`) +
     card('Kiểm tra hệ thống', `<div id="diag" class="list"></div><button class="btn mt" id="runDiag">${icon('refresh')}Kiểm tra lại</button>`) +
     (contact ? card('Liên hệ hỗ trợ', `<p class="small muted">${esc(v.name || '')}</p><div class="row">${contact}</div>`) : '') +
-    card('Quyền riêng tư & dữ liệu', `<p class="small muted">Video và danh sách đơn được lưu trực tiếp trong <b>Google Drive của cửa hàng</b>, không đi qua máy chủ của bên thứ ba. Link video ở chế độ "ai có link đều xem được" để nhân viên và sàn xem được khi cần. Chỉ người có tài khoản của cửa hàng mới xem được danh sách đơn.</p>
+    card('Quyền riêng tư & dữ liệu', `<p class="small muted">${session.get()?.cloud ? 'Video và ảnh được lưu trong <b>kho Google Drive của nhà cung cấp</b>, danh sách đơn lưu trên máy chủ của nhà cung cấp.' : 'Video được lưu trong <b>Google Drive của cửa hàng</b>.'} Link video ở chế độ "ai có link đều xem được" để nhân viên và sàn xem được khi cần. Chỉ người có tài khoản của cửa hàng mới xem được danh sách đơn.</p>
       <div class="row ${isStaff() ? 'hide' : ''}"><button class="btn danger" id="wipe">${icon('trash')}Xóa dữ liệu ứng dụng trên thiết bị này</button></div>`) +
     `<p class="center xs faint">${esc(APP.name)} · phiên bản ${APP.version}</p>`;
   const runDiag = async () => {

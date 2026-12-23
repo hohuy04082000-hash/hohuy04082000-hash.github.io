@@ -6,6 +6,7 @@ import * as sync from './sync.js';
 import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
+import {recoverParts} from './station.js';
 import {license, loadAppConfig, serverUrlOf} from './license.js';
 import {keepAwake} from './awake.js';
 import {installBar} from './install.js';
@@ -275,6 +276,9 @@ async function refreshPage(btn) {
   finally { if (btn.isConnected) setBusy(btn, false); }
 }
 
+// đơn đang quay dở lúc app bị tắt hẳn lần trước: ghép lại và tải lên
+setTimeout(() => recoverParts().then(l => { if (l.length) toast(`Đã cứu lại video đơn ${l.join(', ')} đang quay dở lúc ứng dụng bị tắt`, 'warn', 8000); }), 2500);
+
 let lastWake = 0;
 function wake() {
   if (document.hidden || !session.get()?.key || !navigator.onLine) return;
@@ -324,7 +328,13 @@ async function refreshShop() {
       root.innerHTML = '';
       route();
     }
+    const nameNow = d.shopName; // cửa hàng đổi tên: tài khoản đã lưu trên máy này cũng đổi theo
+    if (nameNow) accounts.rename(session.get(), nameNow);
   } catch (e) {
+    if (e.auth && /cửa hàng đã bị khóa/.test(e.message)) {
+      const v = license.vendor || {};
+      return logout('Cửa hàng đang bị khóa. Hãy liên hệ nhà cung cấp' + (v.phone || v.zalo ? ' (' + (v.phone || v.zalo) + ')' : '') + ' để mở lại. Mật khẩu và đơn hàng của bạn không thay đổi.');
+    }
     if (e.auth) { const ss = session.get(); if (ss) accounts.forgetKey(ss.url, ss.key); }
     if (e.auth) logout(isStaff() || isManager() ? 'Mật khẩu của bạn đã được đổi hoặc tài khoản bị khóa. Hãy đăng nhập lại.' : 'Mật khẩu cửa hàng đã được đổi. Hãy đăng nhập lại.');
   }
@@ -337,7 +347,7 @@ function recPill() {
   if (!n || onRec) { el?.remove(); return; }
   if (!el) {
     el = document.createElement('a'); el.id = 'recPill'; el.href = '#/quay';
-    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav, 0px) + env(safe-area-inset-bottom) + 14px);z-index:120;background:#dc2626;color:#fff;padding:10px 16px;border-radius:999px;font-weight:700;font-size:14px;box-shadow:0 4px 14px #0004;text-decoration:none;white-space:nowrap';
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav, 0px) + env(safe-area-inset-bottom) + 14px);z-index:120;background:#dc2626;color:#fff;padding:10px 16px;border-radius:999px;font-weight:700;font-size:14px;box-shadow:0 4px 14px #0004;text-decoration:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;box-sizing:border-box';
     document.body.appendChild(el);
   }
   const code = rig.list.find(x => x.state === 'recording')?.order?.code || '';

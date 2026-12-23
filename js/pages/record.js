@@ -107,7 +107,7 @@ export function render(page, {topRight, go}) {
       el.addEventListener('pointerdown', () => { if (rig.activeId !== st.cfg.id) rig.setActive(st.cfg.id); });
       el.querySelector('.tile-name').onclick = () => go('cai-dat?tab=ban');
       el.querySelector('[data-type]').value = st.type;
-      el.querySelector('[data-type]').onchange = e => st.setType(e.target.value);
+      el.querySelector('[data-type]').onchange = e => { st.setType(e.target.value); e.target.blur(); }; // trả lại cho máy quét cầm tay
       el.querySelectorAll('[data-mode]').forEach(b => b.onclick = async () => {
         const m = b.dataset.mode;
         if (m === st.mode) return;

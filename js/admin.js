@@ -25,7 +25,7 @@ const PLAN_LIMITS = {trial: {maxOrders: 2000, maxGB: 20}, basic: {maxOrders: 500
 const withQuota = f => ({...(f || {}), ...QUOTA_FEATURES});
 let CFG = null; // cấu hình chung đang tải
 let SRV_VER = 0;
-const NEED_SRV = 13; // phiên bản mã máy chủ mà bản ứng dụng này cần
+const NEED_SRV = 14; // phiên bản mã máy chủ mà bản ứng dụng này cần
 // Mã máy chủ KHÔNG để công khai trên web: web chỉ có bản mã hóa (Server.gs.enc), máy chủ đã cài đưa khóa giải mã cho quản trị.
 // Lần đầu (máy chủ chưa có khóa): lấy mã trong kho GitHub riêng tư, chỉ tài khoản GitHub của nhà cung cấp mở được.
 const GH_CODE = 'https://github.com/hohuy04082000-hash/video-dong-hang/blob/claude/festive-faraday-k41b22/vendor-server/Server.gs';
@@ -78,7 +78,7 @@ async function api(action, body = {}, opt = {}) {
     }
     if (action === 'logs') {
       const [g, c] = await Promise.all([api(action, body, {...opt, url: a.url}), api(action, body, {...opt, url: CLOUD}).catch(() => ({logs: []}))]);
-      return {...g, logs: [...g.logs, ...c.logs.map(l => ({...l, action: '☁ ' + l.action}))].sort((x, y) => y.t - x.t).slice(0, body.limit || 300)};
+      return {...g, logs: [...g.logs, ...c.logs.map(l => ({...l, action: '☁ ' + l.action}))].sort((x, y) => y.time - x.time).slice(0, body.limit || 300)};
     }
   }
   try {
@@ -86,7 +86,8 @@ async function api(action, body = {}, opt = {}) {
     if (CLOUD && !opt.url && (action === 'configSet' || action === 'oauthSet')) syncCloud(action === 'oauthSet' ? body : null);
     return out;
   } catch (e) {
-    if (e.auth && a.key && !opt.key) { adm.patch({key: ''}); toast(e.message, 'bad', 5000); boot(); }
+    // chỉ đăng xuất khi chính mật khẩu quản trị bị từ chối, không phải lỗi mật khẩu của cửa hàng đang sửa
+    if (e.auth && /quản trị|quá nhiều lần|đăng nhập lại|máy chủ chưa/.test(e.message) && a.key && !opt.key) { adm.patch({key: ''}); toast(e.message, 'bad', 5000); boot(); }
     throw e;
   }
 }
@@ -298,7 +299,7 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div></header>
-      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để <b>đặt số ngày lưu video</b> cho từng cửa hàng và <b>giữ lại đơn gắn cờ</b> khi dọn video cũ.
+      <main class="content">${SRV_VER && SRV_VER < NEED_SRV ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Máy chủ cần cập nhật mã mới</b> (đang bản ${SRV_VER}, cần bản ${NEED_SRV}) để <b>nhân viên chưa gán chi nhánh không xem được đơn của chi nhánh khác</b>, và đăng nhập được sau khi cửa hàng đổi tên.
         Bấm <b>Sao chép mã máy chủ</b> → mở dự án máy chủ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → xóa hết mã cũ, dán mã mới, bấm Lưu → <b>Triển khai → Quản lý các bản triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai</b>. Link máy chủ giữ nguyên.
         <div class="mt-s"><button class="btn sm" id="copySrvTop">${icon('copy', 's')}Sao chép mã máy chủ</button></div></div></div>` : ''}<div id="page"></div></main>
     </div>
@@ -556,7 +557,7 @@ async function openShop(id, onChange) {
       const pw = await promptBox('Mật khẩu quản lý mới cho ' + s.name, {label: 'Mật khẩu mới (tối thiểu 6 ký tự)', ok: 'Đặt lại'});
       if (pw == null) return;
       if (pw.length < 6) return toast('Mật khẩu tối thiểu 6 ký tự', 'bad');
-      try { await api('shopOwnerPassword', {shopId: id, ownerKey: await passKey(pw)}); toast('Đã đặt lại mật khẩu quản lý'); } catch (ex) { toast(ex.message, 'bad'); }
+      try { await api('shopOwnerPassword', {shopId: id, ...(k => ({ownerKey: k, newKey: k}))(await passKey(pw))}); toast('Đã đặt lại mật khẩu quản lý'); } catch (ex) { toast(ex.message, 'bad'); }
     });
     const editBr = x => {
       const bd = dialog({

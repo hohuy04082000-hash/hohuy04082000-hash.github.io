@@ -1,4 +1,5 @@
 // Quản lý các camera quay đang chạy trên thiết bị này (giữ chạy khi chuyển trang)
+import {uploader} from './uploader.js';
 import {keepAwake} from './awake.js';
 import {Station} from './station.js';
 import {stations as loadStations, settings, stationOn, canRecord} from './store.js';
@@ -33,7 +34,8 @@ class Rig extends EventTarget {
       else {
         st = new Station(cfg);
         ['state', 'open', 'close', 'seen', 'offer', 'dup'].forEach(ev => st.addEventListener(ev, () => this.emit()));
-        st.addEventListener('dup', e => toast(`ĐƠN TRÙNG: ${e.detail.code} đã ${e.detail.kind === 'giao' ? 'chụp bàn giao' : 'quay'} trước đó. Chưa ${e.detail.kind === 'giao' ? 'chụp' : 'quay'} lại.`, 'warn', 5000));
+        // trang Quay đã có bảng đỏ, chỉ báo thêm khi đang ở trang khác
+        st.addEventListener('dup', e => /^#\/quay|^#?$/.test(location.hash.split('?')[0]) || toast(`ĐƠN TRÙNG: ${e.detail.code} đã ${e.detail.kind === 'giao' ? 'chụp bàn giao' : 'quay'} trước đó. Chưa ${e.detail.kind === 'giao' ? 'chụp' : 'quay'} lại.`, 'warn', 5000));
         st.addEventListener('warn', e => toast(e.detail, 'warn', 5000));
       }
       keep.push(st);
@@ -108,7 +110,8 @@ class Rig extends EventTarget {
     let buf = '', last = 0, fast = 0;
     document.addEventListener('keydown', e => {
       if (!settings.get('keyboardScanner')) return;
-      const t = e.target;
+      let t = e.target;
+      if (t?.matches?.('select[data-type]') && e.key.length === 1) { t.blur(); e.preventDefault(); t = null; } // vừa chọn loại đơn xong quét ngay
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       if (typing) return;
       const now = performance.now();
@@ -146,5 +149,5 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && rig.running) rig.resume();
 });
 window.addEventListener('beforeunload', e => {
-  if (rig.recordingCount) { e.preventDefault(); e.returnValue = ''; }
+  if (rig.recordingCount || uploader.mem.size) { e.preventDefault(); e.returnValue = ''; }
 });

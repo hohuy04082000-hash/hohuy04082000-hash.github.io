@@ -35,11 +35,11 @@ export async function call(action, body = {}, {timeout = 60000, url, key} = {}) 
     text = await r.text();
   } catch (e) {
     if (e.name === 'AbortError') throw new ApiError('Mạng chậm, quá thời gian chờ', {network: true});
-    throw new ApiError(navigator.onLine ? 'Không kết nối được tới Google. Kiểm tra lại link hoặc mạng.' : 'Không có mạng', {network: true});
+    throw new ApiError(!navigator.onLine ? 'Không có mạng' : s.hosted ? 'Không kết nối được máy chủ. Video vẫn an toàn trong máy và sẽ tự tải lên lại.' : 'Không kết nối được tới Google. Kiểm tra lại link hoặc mạng.', {network: true});
   } finally { clearTimeout(t); }
   let d;
   try { d = JSON.parse(text); } catch {
-    const e = new ApiError('Link không đúng, hoặc chưa triển khai với quyền truy cập "Bất kỳ ai"');
+    const e = new ApiError(s.hosted ? 'Máy chủ đang bận. Video vẫn an toàn trong máy và sẽ tự tải lên lại.' : 'Link không đúng, hoặc chưa triển khai với quyền truy cập "Bất kỳ ai"');
     e.unsure = true; // Google trả trang lỗi (quá tải): có thể máy chủ đã ghi xong
     throw e;
   }

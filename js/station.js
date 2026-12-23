@@ -4,6 +4,7 @@ import {settings, recentCodes, doneCodes, deviceName, session, camLabel} from '.
 import {call} from './api.js';
 import {decode} from './scanner.js';
 import {uploader, shopTag} from './uploader.js';
+import {parts, queue} from './db.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
 import {play, whenText, soundInterrupted} from './sound.js';
 import {snap, handed, photoInfo} from './handover.js';
@@ -127,6 +128,48 @@ class IpSource {
 /** Khóa ghi nhớ "đã làm": xét trùng riêng từng loại (đóng hàng, hàng hoàn, kiểm hàng, ảnh bàn giao) */
 const dupKey = (kind, code) => kind === 'dong' ? code : kind + '~' + code;
 
+let lowAt = 0;
+/** Sắp hết bộ nhớ: nhắc trước khi không lưu được video */
+async function lowSpace() {
+  try {
+    const e = await navigator.storage.estimate();
+    if (!e.quota || e.quota - e.usage > 250e6 || Date.now() - lowAt < 30 * 60e3) return false;
+    lowAt = Date.now();
+    return true;
+  } catch { return false; }
+}
+
+/** Mở app: ghép lại video đang quay dở lúc app bị tắt hẳn. Trả về danh sách mã đơn cứu được */
+export async function recoverParts() {
+  const out = [];
+  let segs = [];
+  try { segs = await parts.keys(); } catch { return out; }
+  for (const seg of segs) {
+    const one = async () => {
+      const l = await parts.get(seg);
+      const last = l[l.length - 1];
+      if (!last) return;
+      if (!navigator.locks && Date.now() - last.t < 15000) return; // có thể tab khác đang quay
+      const m = last.meta, id = `${m.start}_${safeName(m.code)}`;
+      // thiếu đoạn đầu thì video không mở được
+      if (l[0].i === 0 && last.t - m.start > 1500 && !(await queue.get(id).catch(() => null))) {
+        const ok = l.findIndex((x, i) => x.i !== i); // chỉ ghép tới chỗ còn liền mạch
+        const use = ok < 0 ? l : l.slice(0, ok), end = use[use.length - 1].t;
+        const kept = await uploader.add({id, blob: new Blob(use.map(x => x.data), {type: last.type}), mime: last.type.split(';')[0],
+          meta: {...m, end, reason: 'recovered', note: [m.note, 'Khôi phục sau khi ứng dụng bị tắt lúc đang quay'].filter(Boolean).join('. ')}});
+        if (kept === false) return; // bộ nhớ đầy: giữ nguyên các đoạn, lần sau ghép lại
+        if (kept) { out.push(m.code); doneCodes.add([m.code, ...m.aliases.split(' ').filter(Boolean)].map(c => dupKey(m.type, c)), m.start); }
+      }
+      await parts.del(seg);
+    };
+    try {
+      if (navigator.locks) await navigator.locks.request('qd-rec-' + seg, {ifAvailable: true}, lock => lock ? one() : null);
+      else await one();
+    } catch { /* thử lại lần mở sau */ }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- camera quay
 export class Station extends EventTarget {
   constructor(cfg) {
@@ -188,6 +231,7 @@ export class Station extends EventTarget {
 
   async stop() {
     await this.closeOrder('stopped');
+    this.block = null; this.pass = null; this.offer = null;
     this.src?.close();
     this.src = null;
     this.stream?.getTracks().forEach(t => t.stop());
@@ -272,10 +316,11 @@ export class Station extends EventTarget {
     const cur = this.order;
     const recent = recentCodes.get();
     const lying = new Set(codes.filter(c => this.resting(this.type, c, now)));
+    const held = this.held(codes, now); // tem đang bị báo trùng, chờ cho phép
     for (const code of codes) {
       if (cur && cur.codes.has(code)) continue;
       if (cur && now - cur.start < s.aliasSec * 1000) { cur.codes.add(code); continue; } // mã khác trên cùng tem
-      if (this.block?.code === code && now - this.block.seenAt < 5000) { this.block.seenAt = now; continue; } // đang chờ cho phép
+      if (held.has(code)) continue;
       const near = recent[code] && now - recent[code] < s.recentMin * 60000;
       // tem đơn vừa xong còn nằm trên bàn, hoặc lướt qua khi đang quay đơn khác: chỉ hỏi nhẹ, không báo động
       if (near && (cur || lying.has(code) || !s.dupWarn)) { this.offerRedo(code, recent[code], now); continue; }
@@ -290,6 +335,16 @@ export class Station extends EventTarget {
       }
     }
     return null;
+  }
+
+  /** Các mã thuộc tem đang bị báo trùng (tem có 2 mã: camera có thể đọc luân phiên từng mã) -> không báo động lại */
+  held(codes, now) {
+    const b = this.block, out = new Set();
+    if (!b || now - b.seenAt >= 5000) return out;
+    const all = [b.code, ...b.others], done = doneCodes.get();
+    for (const c of codes) if (all.includes(c) || done[dupKey(b.kind, c)] === b.at) out.add(c);
+    if (out.size) { b.seenAt = now; b.others = [...new Set([...b.others, ...out])].filter(c => c !== b.code); }
+    return out;
   }
 
   /** Mã của đơn vừa đóng lại hiện trước camera: không tự quay (tránh tem cũ còn trên bàn), mà hỏi "Quay lại?" */
@@ -366,12 +421,14 @@ export class Station extends EventTarget {
     const mime = pickMime();
     const bps = Math.max(150, +settings.get('bitrate') || 1000) * 1000;
     let rec;
-    try { rec = new MediaRecorder(new MediaStream(tracks), {...(mime ? {mimeType: mime} : {}), videoBitsPerSecond: bps}); }
+    try { rec = new MediaRecorder(new MediaStream(tracks), {...(mime ? {mimeType: mime} : {}), videoBitsPerSecond: bps, videoKeyFrameIntervalDuration: 2000}) } // khung khóa mỗi 2 giây: Chrome mới trả từng đoạn mp4 đều đặn
     catch { rec = new MediaRecorder(new MediaStream(tracks)); }
     o.parts = (o.parts || 0) + 1;
     const seg = {o, rec, chunks: [], start: o.parts === 1 ? o.start : Date.now(), part: o.parts, audio: tracks.length > 1 ? at : null, reason: 'interrupted'};
     seg.done = new Promise(r => { seg.resolve = r; });
-    rec.ondataavailable = e => { if (e.data && e.data.size) seg.chunks.push(e.data); };
+    seg.id = `${seg.start}-${Math.random().toString(36).slice(2, 8)}`;
+    navigator.locks?.request('qd-rec-' + seg.id, () => new Promise(r => { seg.unlock = r; if (seg.over) r(); })).catch(() => {}); // tab khác biết đoạn này đang quay
+    rec.ondataavailable = e => { if (e.data && e.data.size) { seg.chunks.push(e.data); this.keepPart(seg, e.data); } };
     rec.onerror = e => { this.emit('warn', 'Lỗi ghi hình: ' + (e.error?.message || '')); play('error', {say: 'Lỗi ghi hình'}); };
     rec.onstop = () => {
       // máy tự ngắt ghi hình giữa đơn (cuộc gọi đến): giữ đoạn đã quay, quay tiếp ngay khi camera chạy lại
@@ -381,6 +438,28 @@ export class Station extends EventTarget {
     this.seg = seg;
     this.needRec = 0;
     rec.start(2000);
+  }
+  /** Thông tin đơn đi kèm một đoạn video */
+  segMeta(seg) {
+    const {o} = seg, notes = [];
+    if (seg.part > 1) notes.push(`Phần ${seg.part}: quay tiếp sau khi bị ngắt (có cuộc gọi đến?)`);
+    if (o.dup) notes.push(`Quay lại (đơn trùng, đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)})`);
+    return {code: o.code, aliases: [...o.codes].filter(c => c !== o.code).join(' '), type: o.type,
+      station: this.cfg.name, device: o.staff && (session.get()?.scriptVersion || 0) < 4 ? `${o.staff} · ${deviceName()}` : deviceName(),
+      staff: o.staff || '', start: seg.start, reason: seg.reason,
+      shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || '',
+      ...(notes.length ? {note: notes.join('. ')} : {})};
+  }
+  /** Cất ngay đoạn 2 giây vừa quay vào máy, phòng khi app bị tắt hẳn */
+  keepPart(seg, data) {
+    if (seg.saved || seg.noParts) return;
+    const v = {seg: seg.id, i: seg.chunks.length - 1, t: Date.now(), data, type: seg.rec.mimeType || data.type || 'video/mp4', meta: this.segMeta(seg)};
+    seg.wr = (seg.wr || Promise.resolve()).then(() => parts.put(v)).catch(() => { seg.noParts = true; });
+  }
+  async dropParts(seg) {
+    seg.over = true;
+    try { await seg.wr; await parts.del(seg.id); } catch { /* bỏ qua */ }
+    seg.unlock?.();
   }
   /** Dừng một đoạn và chờ lưu xong. Máy đã tự dừng ghi hoặc không báo lại thì vẫn lưu những gì đã quay. */
   endSeg(seg) {
@@ -397,21 +476,21 @@ export class Station extends EventTarget {
       const blob = new Blob(chunks, {type});
       const end = Date.now();
       if (blob.size > 0 && end - seg.start > 1500) {
-        const notes = [];
-        if (seg.part > 1) notes.push(`Phần ${seg.part}: quay tiếp sau khi bị ngắt (có cuộc gọi đến?)`);
-        if (o.dup) notes.push(`Quay lại (đơn trùng, đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)})`);
-        await uploader.add({
-          id: `${seg.start}_${safeName(o.code)}`, blob, mime: type.split(';')[0],
-          meta: {code: o.code, aliases: [...o.codes].filter(c => c !== o.code).join(' '), type: o.type,
-            station: this.cfg.name, device: o.staff && (session.get()?.scriptVersion || 0) < 4 ? `${o.staff} · ${deviceName()}` : deviceName(),
-            staff: o.staff || '', start: seg.start, end, reason: seg.reason,
-            shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || '',
-            ...(notes.length ? {note: notes.join('. ')} : {})},
-        });
+        const item = {id: `${seg.start}_${safeName(o.code)}`, blob, mime: type.split(';')[0], meta: {...this.segMeta(seg), end}};
+        if (await uploader.add(item) === false) {
+          // bộ nhớ đầy: bỏ các đoạn ghi tạm để lấy chỗ rồi cất lại; vẫn không được thì giữ trong app và tải thẳng lên
+          await this.dropParts(seg);
+          await uploader.settle();
+          if (uploader.mem.has(item.id)) {
+            this.emit('warn', `Bộ nhớ máy đầy. Video đơn ${o.code} đang được tải thẳng lên, ĐỪNG TẮT ứng dụng cho tới khi tải xong. Hãy xóa bớt ảnh, video trong máy.`);
+            play('error', {say: 'Bộ nhớ máy đầy. Đừng tắt ứng dụng cho tới khi tải xong'});
+          }
+        } else if (await lowSpace()) this.emit('warn', 'Bộ nhớ máy sắp đầy. Hãy xóa bớt ảnh, video trong máy để tiếp tục quay.');
       }
+      this.dropParts(seg);
     } catch (e) {
-      this.emit('warn', 'Không lưu được video vào máy (bộ nhớ đầy?): ' + e.message);
-      play('error', {say: 'Không lưu được video, bộ nhớ máy có thể đã đầy'});
+      this.emit('warn', 'Không lưu được video vào máy: ' + (e?.message || 'lỗi bộ nhớ'));
+      play('error', {say: 'Không lưu được video'});
     } finally { seg.resolve(); }
   }
 
@@ -502,7 +581,7 @@ export class Station extends EventTarget {
       const hit = (d.items || []).find(it => (it.type || 'dong') === kind && it.start < before &&
         (it.code === code || String(it.aliases || '').split(/\s+/).includes(code)));
       if (!hit) return 0;
-      doneCodes.note(dupKey(kind, code), hit.start); // lần sau báo ngay, không cần hỏi lại
+      [code, hit.code, ...String(hit.aliases || '').split(/\s+/)].filter(Boolean).forEach(c => doneCodes.note(dupKey(kind, c), hit.start)); // lần sau báo ngay, không cần hỏi lại
       return hit.start;
     } catch { return 0; /* mất mạng: bỏ qua */ }
   }
@@ -524,6 +603,7 @@ export class Station extends EventTarget {
     if (seg) {
       seg.saved = true;
       try { if (seg.rec.state !== 'inactive') seg.rec.stop(); } catch { /* bỏ qua */ }
+      this.dropParts(seg);
       seg.resolve();
     }
     if (this.state === 'recording') this.setState('ready');
@@ -536,6 +616,8 @@ export class Station extends EventTarget {
     this.emit('warn', `ĐƠN TRÙNG: ${code} đã ${did} trước đó lúc ${fmtTime(at)} ${fmtDate(at)}. Kiểm tra lại đơn vừa lưu.`);
   }
   blockDup(b) {
+    const was = this.block;
+    if (was && was.code !== b.code && was.via === 'manual' && Date.now() - was.seenAt < 4000) this.emit('warn', `Đơn trùng ${was.code}: chưa ${was.kind === 'giao' ? 'chụp' : 'quay'}.`);
     this.block = {...b, seenAt: Date.now()};
     this.offer = null;
     const did = b.kind === 'giao' ? 'chụp' : 'quay';
@@ -586,6 +668,7 @@ export class Station extends EventTarget {
   async photoScan(codes) {
     const P = this.ph, now = Date.now();
     if (!this.src || P.busy) return;
+    if (codes.some(c => this.pend?.has(c))) return; // vừa chụp, đang chờ máy chủ kiểm tra trùng
     const A = P.armed;
     if (codes.length) { P.box = (codes.boxes || [])[0] || null; P.boxAt = now; }
     if (A) {
@@ -597,7 +680,7 @@ export class Station extends EventTarget {
       // tới giờ: chụp khi mã vẫn còn trước camera (tay che thoáng qua thì chờ thấy lại rồi chụp ngay)
       if (now - A.at >= (+settings.get('photoDelayMs') || 1500) - 100 && now - A.seenAt < 1000) {
         P.armed = null;
-        await this.capture(A.code, [...A.aliases], 'auto', A);
+        this.capture(A.code, [...A.aliases], 'auto', A).catch(() => {}); // không chờ máy chủ: gói kế tiếp vẫn đọc được mã
       }
       return;
     }
@@ -608,7 +691,7 @@ export class Station extends EventTarget {
       const lying = codes.filter(c => this.resting('giao', c, now));
       const old = lying[0] || (!settings.get('dupWarn') && codes.find(c => handed.when(c)));
       if (old) return this.phSet('done', {code: old, at: handed.when(old) || doneCodes.get()[dupKey('giao', old)] || now});
-      if (this.block && codes.includes(this.block.code) && now - this.block.seenAt < 5000) { this.block.seenAt = now; return this.phSet('idle'); }
+      if (this.held(codes, now).size) return this.phSet('idle');
       const at = this.dupLocal(codes, 'giao');
       if (at) { this.phSet('idle'); return this.blockDup({code: codes[0], others: codes.slice(1), at, kind: 'giao', via: 'auto'}); }
     }
@@ -628,29 +711,50 @@ export class Station extends EventTarget {
       this.blockDup({code: A.code, others: [...A.aliases], at, kind: 'giao', via: 'auto'});
     });
   }
-  /** Chụp ngay (tự động, máy quét cầm tay, nhập tay hoặc bấm nút chụp) */
-  async capture(code, aliases = [], via = 'manual', {pass = false, check = null} = {}) {
+  /** Chụp ngay (tự động, máy quét cầm tay, nhập tay hoặc bấm nút chụp).
+   *  Chụp trước, hỏi máy chủ có trùng không sau: quét dồn dập lúc mạng chậm cũng không sót gói nào. */
+  capture(code, aliases = [], via = 'manual', opt = {}) {
+    if (!this.src?.ok) return Promise.reject(new Error('Camera này chưa bật'));
+    if (via === 'auto' && this.ph.busy) return Promise.resolve();
+    this.pend ||= new Set();
+    if (this.pend.has(code)) return Promise.resolve(); // máy quét bắn 2 lần
+    this.pend.add(code);
+    let shot;
+    const run = () => { shot = this.snapOne(code, aliases, via, opt); return shot.then(x => x, () => null); };
+    this._cap = (this._cap || Promise.resolve()).then(run, run); // các lần chụp nối đuôi nhau, không bỏ lần nào
+    return this._cap.then(x => x && this.keepShot(x)).finally(() => this.pend.delete(code));
+  }
+  async snapOne(code, aliases, via, {pass = false, check = null}) {
     const src = this.src, P = this.ph;
-    if (!src?.ok) throw new Error('Camera này chưa bật');
-    if (P.busy) return;
     P.armed = null;
     const was = this.dupLocal([code, ...aliases], 'giao');
-    const block = at => { this.phSet('idle'); this.blockDup({code, others: aliases, at, kind: 'giao', via}); };
-    if (was && !pass) return block(was);
+    if (was && !pass) { this.phSet('idle'); this.blockDup({code, others: aliases, at: was, kind: 'giao', via}); return null; }
     P.busy = true;
     try {
       const staff = this.cfg.staff || '';
       const info = photoInfo(code, aliases.join(' '), staff);
       const {blob, thumb} = await snap(src.drawable, src.width, src.height, info);
       if (!blob) throw new Error('Không chụp được ảnh');
+      return {code, aliases, via, pass, check, was, staff, info, blob, thumb};
+    } catch (e) {
+      this.emit('warn', `Không chụp được ảnh đơn ${code}: ` + (e?.message || ''));
+      play('error', {say: 'Không chụp được ảnh'});
+      return null;
+    } finally { P.busy = false; }
+  }
+  async keepShot({code, aliases, via, pass, check, was, staff, info, blob, thumb}) {
+    try {
       if (!pass) {
         // mạng chậm thì không bắt chờ lâu: lưu ảnh trước, máy chủ báo trùng sau thì cảnh báo
         const ask = check || this.dupRemote(code, 'giao', info.at - 1000);
+        const slow = via === 'auto' ? 0 : setTimeout(() => play('scan'), 400); // báo đã nhận mã trong lúc chờ
         const at = await Promise.race([ask, sleep(3000).then(() => -1)]);
-        if (at > 0) return block(at);
-        if (at < 0) ask.then(t => { if (t) this.lateDup(code, t, 'giao'); });
+        clearTimeout(slow);
+        if (at > 0 && this.mode === 'photo') { if (!this.ph.armed) this.phSet('idle'); return this.blockDup({code, others: aliases, at, kind: 'giao', via}); }
+        if (at) ask.then(t => { if (t) this.lateDup(code, t, 'giao'); });
       }
-      this.pass = null; this.block = null;
+      if (this.pass?.code === code) this.pass = null;
+      if (this.block && [this.block.code, ...this.block.others].includes(code)) this.block = null;
       handed.add([code, ...aliases], info.at);
       doneCodes.add([code, ...aliases].map(c => dupKey('giao', c)), info.at);
       [code, ...aliases].forEach(c => { this.rest[dupKey('giao', c)] = Date.now(); });
@@ -659,18 +763,22 @@ export class Station extends EventTarget {
       play('shot');
       if (settings.get('vibrate')) navigator.vibrate?.(60);
       this.emit('shot', {code, via});
-      this.phSet('done', {code, at: info.at, fresh: true});
-      await uploader.add({
+      if (!this.ph.armed) this.phSet('done', {code, at: info.at, fresh: true});
+      const kept = await uploader.add({
         id: `${info.at}_${safeName(code)}_bg`, blob, mime: 'image/jpeg',
         meta: {code, aliases: aliases.join(' '), type: 'giao', station: this.cfg.name, device: deviceName(), staff,
           start: info.at, end: info.at, reason: via === 'auto' ? 'photo' : 'photo_' + via,
           shop: shopTag(), shopName: session.get()?.shopName || '', ukey: session.get()?.key || '',
           ...(was ? {note: `Chụp lại (đã chụp ${fmtTime(was)} ${fmtDate(was)})`} : {})},
       });
+      if (kept === false) {
+        this.emit('warn', `Bộ nhớ máy đầy. Ảnh đơn ${code} đang được tải thẳng lên, ĐỪNG TẮT ứng dụng cho tới khi tải xong.`);
+        play('error', {say: 'Bộ nhớ máy đầy. Đừng tắt ứng dụng cho tới khi tải xong'});
+      }
     } catch (e) {
-      this.emit('warn', 'Không lưu được ảnh: ' + e.message);
+      this.emit('warn', 'Không lưu được ảnh: ' + (e?.message || 'lỗi bộ nhớ'));
       play('error', {say: 'Không lưu được ảnh'});
-    } finally { P.busy = false; }
+    }
   }
   /** Chụp lại đơn đã chụp (ảnh trước bị mờ / thiếu) */
   async retake(code) {

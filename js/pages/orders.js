@@ -3,7 +3,6 @@ import {$, $$, esc, fmtDate, fmtTime, fmtDur, fmtMB, fmtBytes, fmtDateTime, relD
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call} from '../api.js';
 import {uploader} from '../uploader.js';
-import {queue} from '../db.js';
 import {recent, session, isStaff, isOwner, canManage} from '../store.js';
 import {flagLabels, flagsOf, flagChips, markBtn, markOf, MARKS, multiFlags, marksOn, labelColor, addFlagLabel} from '../labels.js';
 import {license} from '../license.js';
@@ -219,8 +218,8 @@ export function render(page, {topRight}) {
     const list = uploader.items;
     if (!list.length) { el.innerHTML = ''; return; }
     el.innerHTML = `<div class="card mb"><div class="card-head">${icon('cloud')}<h3 class="grow">Chờ tải lên từ thiết bị này (${list.length})</h3>
-      ${uploader.error ? `<span class="small" style="color:var(--bad)">${esc(uploader.error)}</span>` : ''}
       <button class="btn sm" id="retryUp">${icon('refresh', 's')}Thử lại</button></div>
+      ${uploader.error ? `<div class="small" style="color:var(--bad);padding:8px 16px 0">${esc(uploader.error)}</div>` : ''}
       <div class="card-body" style="padding-top:6px;padding-bottom:6px"><div class="list">${list.map(it => `
         <div class="list-item"><div class="ico-box">${icon(it.type === 'giao' ? 'image' : 'video')}</div><div class="grow">
           <div class="mono" style="font-weight:650">${esc(it.code)}</div>
@@ -228,12 +227,12 @@ export function render(page, {topRight}) {
           ${uploader.current?.id === it.id ? `<div class="progress mt-s"><i style="width:${uploader.current.pct}%"></i></div>` : ''}</div>
           <button class="btn sm" data-play="${esc(it.id)}">${icon('play', 's')}</button>
           ${isStaff() ? '' : `<button class="btn sm danger" data-del="${esc(it.id)}">${icon('trash', 's')}</button>`}</div>`).join('')}</div></div></div>`;
-    $('#retryUp', el).onclick = () => uploader.kick();
+    $('#retryUp', el).onclick = () => { uploader.kick(true); toast('Đang thử tải lên lại', 'info'); };
     $$('[data-del]', el).forEach(b => b.onclick = async () => {
       if (await confirmBox('Video này chưa được tải lên. Xóa sẽ mất hẳn video. Bạn chắc chắn?', {danger: true, ok: 'Xóa video'})) uploader.remove(b.dataset.del);
     });
     $$('[data-play]', el).forEach(b => b.onclick = async () => {
-      const it = await queue.get(b.dataset.play);
+      const it = await uploader.get(b.dataset.play);
       if (!it) return;
       const url = URL.createObjectURL(it.blob);
       const img = it.meta.type === 'giao';
@@ -362,7 +361,8 @@ export function openDetail(it, onChange) {
     const box = $('[data-related]', b);
     if (!box || !rel.length) return;
     box.innerHTML = `<div class="related mt"><div class="label">Cùng mã đơn</div>${rel.map((x, i) => `<button type="button" class="rel-item" data-rel="${i}">${icon(isPhoto(x) ? 'truck' : 'video', 's')}<span class="grow">${isPhoto(x) ? 'Ảnh bàn giao ĐVVC' : 'Video ' + esc(typeLabel(x.type).toLowerCase())}</span><span class="xs faint">${fmtTime(x.start)} ${fmtDate(x.start).slice(0, 5)}</span></button>`).join('')}</div>`;
-    $$('[data-rel]', box).forEach(x => x.onclick = () => { d.close(); openDetail(rel[+x.dataset.rel], onChange); });
+    $$('[data-rel]', box).forEach(x => x.onclick = () => { d.close(); // đơn khác cùng mã: sửa / xóa thì tải lại danh sách, không đụng vào dòng đang mở lúc đầu
+      openDetail(rel[+x.dataset.rel], () => { window.dispatchEvent(new CustomEvent('qd:refresh', {detail: {force: true, wait() {}}})); }); });
   }).catch(() => {});
   const shareText = `${photo ? 'Ảnh bàn giao' : 'Video đóng gói'} đơn ${it.code} (${fmtDateTime(it.start)})${session.get()?.shopName ? ' - ' + session.get().shopName : ''}`;
   if ($('[data-share]', b)) $('[data-share]', b).onclick = async () => {

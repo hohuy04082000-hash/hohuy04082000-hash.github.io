@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.0.6',
+  version: '5.0.7',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -44,6 +44,10 @@ export const accounts = {
   },
   remove(id) { write('accounts', this.list().filter(x => x.id !== id)); },
   forgetKey(url, key) { write('accounts', this.list().map(x => x.url === url && x.key === key ? {...x, key: ''} : x)); },
+  rename(s, name) {
+    const l = this.list(), same = x => s.hosted ? x.hosted && x.shopId === s.shopId : x.url === s.url;
+    if (l.some(x => same(x) && x.shopName !== name)) write('accounts', l.map(x => same(x) ? {...x, shopName: name} : x));
+  },
   byName(name) {
     const n = String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
     return this.list().find(x => String(x.shopName || '').trim().replace(/\s+/g, ' ').toLowerCase() === n);

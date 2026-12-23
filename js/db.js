@@ -20,8 +20,9 @@ const tx1 = async (mode, fn) => {
     const t = db.transaction('queue', mode);
     const req = fn(t.objectStore('queue'));
     t.oncomplete = () => res(req && req.result);
-    t.onerror = () => rej(t.error);
-    t.onabort = () => rej(t.error || new Error('Bộ nhớ máy đầy'));
+    const err = e => t.error || e?.target?.error || new Error('Bộ nhớ máy đầy');
+    t.onerror = e => rej(err(e));
+    t.onabort = e => rej(err(e));
   });
 };
 export const queue = {
@@ -29,5 +30,32 @@ export const queue = {
   del: id => tx('readwrite', s => s.delete(id)),
   get: id => tx('readonly', s => s.get(id)),
   all: () => tx('readonly', s => s.getAll()),
+};
+
+// ---------------------------------------------------------------- video đang quay dở: ghi dần từng đoạn 2 giây
+// App bị tắt hẳn / máy hết pin khi đang quay: lần mở sau ghép lại các đoạn này thành video (mất nhiều nhất vài giây cuối)
+let pdb;
+const openParts = () => pdb || (pdb = new Promise((res, rej) => {
+  const r = indexedDB.open('quaydon-rec', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('parts', {keyPath: ['seg', 'i']});
+  r.onsuccess = () => { const db = r.result; db.onclose = () => { pdb = null; }; db.onversionchange = () => { db.close(); pdb = null; }; res(db); };
+  r.onerror = () => { pdb = null; rej(r.error); };
+}));
+const ptx = async (mode, fn) => {
+  const db = await openParts();
+  return new Promise((res, rej) => {
+    let t;
+    try { t = db.transaction('parts', mode); } catch (e) { pdb = null; throw e; }
+    const req = fn(t.objectStore('parts'));
+    t.oncomplete = () => res(req && req.result);
+    t.onerror = t.onabort = e => rej(t.error || e?.target?.error || new Error('Bộ nhớ máy đầy'));
+  });
+};
+const segRange = seg => IDBKeyRange.bound([seg, 0], [seg, 1e9]);
+export const parts = {
+  put: v => ptx('readwrite', s => s.put(v)),
+  del: seg => ptx('readwrite', s => s.delete(segRange(seg))),
+  get: seg => ptx('readonly', s => s.getAll(segRange(seg))),
+  keys: async () => [...new Set((await ptx('readonly', s => s.getAllKeys())).map(k => k[0]))],
 };
 try { navigator.storage?.persist?.(); } catch { /* bỏ qua */ }

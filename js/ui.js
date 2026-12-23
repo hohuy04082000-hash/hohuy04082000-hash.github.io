@@ -73,6 +73,7 @@ export const icon = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24
 let toastBox;
 export function toast(msg, kind = 'ok', ms = 2600) {
   toastBox = toastBox || Object.assign(document.body.appendChild(document.createElement('div')), {className: 'toasts'});
+  [...toastBox.children].forEach(x => { if (x.textContent === String(msg)) x.remove(); }); // cùng một câu: không xếp chồng
   const ic = {ok: 'check', bad: 'alert', warn: 'alert', info: 'info'}[kind] || 'info';
   const el = document.createElement('div');
   el.className = `toast ${kind}`;

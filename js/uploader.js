@@ -36,12 +36,17 @@ class Uploader extends EventTarget {
     this.error = '';
     this.running = false;
     this.wake = null;
+    this.mem = new Map(); // bộ nhớ máy đầy: video giữ tạm trong app, ưu tiên tải thẳng lên
+    this.fails = {};      // số lần lỗi của từng video: video lỗi xếp ra sau, không chặn video khác
+    this.put = null;      // đang gửi một đoạn: {ctl, at}
   }
   emit() { this.dispatchEvent(new Event('change')); }
   get count() { return this.items.length; }
 
   async refresh() {
-    const every = await queue.all();
+    let every = [];
+    try { every = await queue.all(); } catch (e) { if (!this.mem.size) throw e; }
+    every = [...every.filter(i => !this.mem.has(i.id)), ...this.mem.values()];
     const all = every.filter(mine);
     const other = every.filter(i => !mine(i));
     this.foreign = other.length;
@@ -54,18 +59,29 @@ class Uploader extends EventTarget {
 
   async add(item) {
     if (doneUp.has(item.id)) return;
-    await queue.put(item);
+    let kept = true;
+    try { await queue.put(item); } catch { this.mem.set(item.id, item); kept = false; }
     await this.refresh();
     this.kick();
+    return kept;
+  }
+  /** Đọc lại một video đang chờ (kể cả video chỉ nằm trong app vì bộ nhớ máy đầy) */
+  async get(id) { return this.mem.get(id) || queue.get(id); }
+  /** Vừa có chỗ trống: cất video đang giữ tạm vào bộ nhớ máy */
+  async settle() {
+    for (const [id, it] of [...this.mem]) { try { await queue.put(it); this.mem.delete(id); } catch { return; } }
   }
 
   async remove(id) {
+    this.mem.delete(id);
     await queue.del(id);
     localStorage.removeItem('qd_up_' + id);
     await this.refresh();
   }
 
-  kick() {
+  /** force: người dùng bấm Thử lại, hoặc vừa có mạng lại -> ngắt lần gửi đang bị treo */
+  kick(force) {
+    if (force && this.put && Date.now() - this.put.at > 8000) this.put.ctl.abort();
     if (this.running) { this.wake?.(); return; }
     this.run();
   }
@@ -97,19 +113,26 @@ class Uploader extends EventTarget {
         const all = await this.refresh();
         if (!all.length && (hadErr || done >= 3)) play('synced'); // tải xong một loạt video hoặc hết lỗi
         if (!all.length || !session.get()?.key) break;
-        all.sort((a, b) => a.meta.start - b.meta.start);
+        const nf = i => this.fails[i.id] || 0;
+        all.sort((a, b) => nf(a) - nf(b) || a.meta.start - b.meta.start);
+        const it = all[0];
         try {
-          await this.one(all[0]);
+          await this.one(it);
+          delete this.fails[it.id];
           this.error = '';
           done++;
         } catch (e) {
           const msg = e.message || String(e);
           if (msg !== this.error && !e.auth) play('uploadErr', /Google Drive/.test(msg) ? {say: 'Chưa kết nối Google Drive, video chưa tải lên được'} : {});
           hadErr = true;
+          this.fails[it.id] = nf(it) + 1;
           this.error = msg;
           this.current = null;
           this.emit();
           if (e.auth) break; // sai mật khẩu -> dừng, chờ đăng nhập lại
+          // lỗi riêng của video này: thử ngay video kế tiếp. Lỗi chung (mạng, hết hạn mức, Google Drive): chờ một lúc
+          const common = e.network || e.unsure || !navigator.onLine || /mạng|hạn mức|của gói|Gói đã hết hạn|Google Drive|đang bận/.test(msg);
+          if (!common && all.some(x => x !== it && nf(x) < nf(it))) { await sleep(300); continue; }
           await new Promise(r => { this.wake = r; setTimeout(r, /hạn mức|của gói .* trong tháng này|Gói đã hết hạn/.test(this.error) ? 600000 : /chưa kết nối Google Drive|Mất kết nối Google Drive/.test(this.error) ? 120000 : 20000); });
           this.wake = null;
         }
@@ -189,19 +212,22 @@ class Uploader extends EventTarget {
       setPct(Math.round(offset / blob.size * 100));
       const part = blob.slice(offset, offset + CHUNK);
       let res;
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 120000);
+      this.put = {ctl, at: Date.now()};
       try {
-        res = await fetch(prog.session, {method: 'PUT', body: part, headers: {'Content-Range': `bytes ${offset}-${offset + part.size - 1}/${blob.size}`}});
+        res = await fetch(prog.session, {method: 'PUT', body: part, signal: ctl.signal, headers: {'Content-Range': `bytes ${offset}-${offset + part.size - 1}/${blob.size}`}});
       } catch {
         // trình duyệt chặn gửi thẳng -> chuyển sang gửi qua máy chủ, hỏi lại đã nhận tới đâu
         if (!navigator.onLine) throw new Error('Không có mạng, sẽ thử lại');
-        if (++blips > 1) { localStorage.setItem('qd_direct_off', String(Date.now() + 3600e3)); prog.direct = false; save(); }
+        if (ctl.signal.aborted) { /* mạng quá chậm hoặc bị treo: hỏi Google đã nhận tới đâu rồi gửi tiếp */ }
+        else if (++blips > 1) { localStorage.setItem('qd_direct_off', String(Date.now() + 3600e3)); prog.direct = false; save(); }
         else await sleep(1500); // mạng chập chờn: thử lại một lần trước khi đổi cách gửi
         const st = await commit('status', {...base, session: prog.session});
         if (st.done) return this.finish(it, key, st);
         if (st.expired) throw new Error('Phiên tải lên hết hạn, sẽ tải lại');
         offset = st.next;
         continue;
-      }
+      } finally { clearTimeout(timer); this.put = null; }
       if (res.status === 200 || res.status === 201) {
         const f = await res.json();
         const r = await commit('finalize', {fileId: f.id, meta, total: blob.size});
@@ -231,7 +257,9 @@ class Uploader extends EventTarget {
 
   async finish(it, key, r) {
     doneUp.add(it.id);
-    await queue.del(it.id);
+    this.mem.delete(it.id);
+    await queue.del(it.id).catch(() => {});
+    if (this.mem.size) await this.settle();
     localStorage.removeItem(key);
     const m = it.meta;
     recent.add({id: r.id, link: r.link, code: m.code, aliases: m.aliases, start: m.start, end: m.end, type: m.type,
@@ -242,5 +270,5 @@ class Uploader extends EventTarget {
 }
 
 export const uploader = new Uploader();
-window.addEventListener('online', () => uploader.kick());
+window.addEventListener('online', () => uploader.kick(true));
 setInterval(() => uploader.kick(), 60000);
