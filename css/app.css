@@ -700,3 +700,13 @@ body:has(.overlay) .chat-fab, body:not(.chat-open):has(#licLock):has(.overlay) .
 #lienHe:empty { display: none; }
 @media (max-width: 430px) { .top { gap: 8px; } .top h1 { font-size: 18px; flex-shrink: 0; } .top #days { padding-left: 10px; padding-right: 26px; background-position: right 8px center; } }
 @media (max-width: 370px) { .top .top-logo { display: none; } }
+
+/* Đơn hàng: 4 mục (đóng hàng, hoàn hàng, kiểm hàng, bàn giao). Điện thoại: chia đều một hàng, hình trên chữ dưới */
+#kind button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+#kind button > span::first-letter { text-transform: uppercase; }
+#kind button > span { display: inline-block; }
+@media (max-width: 900px) {
+  #kind button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 3px; height: 52px; padding: 0 2px; font-size: 13px; }
+  #kind button.on { color: var(--brand); }
+}
+@media (max-width: 350px) { #kind button { font-size: 12px; } }

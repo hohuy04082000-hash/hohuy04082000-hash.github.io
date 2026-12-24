@@ -1,16 +1,21 @@
 // Nhắc đơn chưa tải lên: báo máy chủ số video còn trên máy lúc tắt app, nhận thông báo, báo quản lý máy nào còn sót
 import {$, esc, fmtDateTime} from './util.js';
 import {icon, toast, confirmBox} from './ui.js';
-import {call} from './api.js';
+import {call as api, isScriptUrl} from './api.js';
 import {session, deviceId, deviceName, isStaff} from './store.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
-import {license} from './license.js';
+import {license, cloudUrlOf} from './license.js';
 
-const ready = () => { const s = session.get(); return !!s?.key && !!s.cloud && !!license.lic?.live; }; // máy chủ đã có phần này
+// cửa hàng loại cũ (máy chủ Google riêng): phần nhắc vẫn do máy chủ đám mây lo, đơn và video không đi qua đó
+const old = s => !s.cloud && !!cloudUrlOf() && isScriptUrl(s.url || '');
+const ready = () => { const s = session.get(); return !!s?.key && (s.cloud ? !!license.lic?.live : old(s)); };
+const extra = s => s.cloud ? {shop: s.shopId} : {gas: s.url, ...(s.hosted ? {shop: s.shopId} : {})};
+const call = (a, body = {}, o = {}) => { const s = session.get(); return api(a, {...body, ...extra(s)}, s.cloud ? o : {...o, url: cloudUrlOf()}); };
+const sid = s => s?.shopId || s?.url;
 const SK = 'qd_pend_sent'; // các cửa hàng đang được máy chủ ghi là "máy này còn video"
 const sentList = () => { try { return JSON.parse(localStorage.getItem(SK) || '[]'); } catch { return []; } };
-const sent = () => sentList().includes(session.get()?.shopId);
+const sent = () => sentList().includes(sid(session.get()));
 const mark = (id, on) => localStorage.setItem(SK, JSON.stringify([...sentList().filter(x => x !== id), ...(on ? [id] : [])]));
 
 /** Các đơn còn trên máy: đang chờ tải + đang quay dở */
@@ -26,16 +31,16 @@ function payload(hid) {
 async function report(hid, beacon) {
   if (!ready()) return;
   const s = session.get();
-  if (!beacon) { await uploader.refresh().catch(() => {}); if (session.get()?.shopId !== s.shopId) return; }
+  if (!beacon) { await uploader.refresh().catch(() => {}); if (sid(session.get()) !== sid(s)) return; }
   const p = payload(hid);
   if (!p.n && !sent()) return;
   if (beacon && navigator.sendBeacon) {
-    const ok = navigator.sendBeacon(s.url, new Blob([JSON.stringify({action: 'pendSet', key: s.key, shop: s.shopId, ...p})], {type: 'text/plain;charset=utf-8'}));
-    if (ok) { if (p.n) mark(s.shopId, true); return; } // về 0 thì để lần báo có trả lời xóa dấu
+    const ok = navigator.sendBeacon(s.cloud ? s.url : cloudUrlOf(), new Blob([JSON.stringify({action: 'pendSet', key: s.key, ...extra(s), ...p})], {type: 'text/plain;charset=utf-8'}));
+    if (ok) { if (p.n) mark(sid(s), true); return; } // về 0 thì để lần báo có trả lời xóa dấu
   }
   try {
     await call('pendSet', p, {timeout: 20000});
-    mark(s.shopId, p.n > 0);
+    mark(sid(s), p.n > 0);
   } catch { /* lần sau báo lại */ }
 }
 let timer = 0;
@@ -53,7 +58,7 @@ setInterval(() => { if (uploader.count && navigator.onLine) report(false); }, 5 
 const canPush = () => 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
 const ios = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const PK = 'qd_push_on';
-const sig = () => { const s = session.get(); return [s.shopId, s.role, s.account?.name || '', (s.key || '').slice(0, 8)].join('|'); };
+const sig = () => { const s = session.get(); return [sid(s), s.role, s.account?.name || '', (s.key || '').slice(0, 8)].join('|'); };
 const toKey = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
 export function pushState() {
@@ -75,6 +80,13 @@ async function subscribe() {
   sub ||= await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: toKey(key)});
   await call('pushSub', {deviceId: deviceId(), sub: sub.toJSON()});
   localStorage.setItem(PK, sig());
+  localStorage.setItem('qd_push_t', Date.now());
+}
+/** Cửa hàng loại cũ vừa đổi mật khẩu / sửa chi nhánh: máy khác của quản lý phải xác nhận lại */
+export async function pendReset(pass) {
+  const s = session.get();
+  if (!s || s.cloud || !ready()) return;
+  try { await call('oldReset', {deviceId: deviceId(), pass: pass ? 1 : 0}); if (localStorage.getItem(PK)) await subscribe(); } catch { /* quá 14 ngày không mở lại app thì cũng tự thôi nhận */ }
 }
 /** Đăng xuất: báo số video còn lại, thôi nhận tin dành cho quản lý trên máy này */
 export async function pendLogout() {
@@ -128,7 +140,8 @@ window.addEventListener('qd:refresh', pull);
 export function pendStart() {
   if (!ready()) return;
   if (sent()) soon();
-  if (canPush() && Notification.permission === 'granted' && localStorage.getItem(PK) !== null && localStorage.getItem(PK) !== sig()) subscribe().catch(() => {});
+  else if (!session.get().cloud && isStaff()) call('pushKey').catch(() => {}); // xác nhận sẵn, lúc tắt app báo được ngay
+  if (canPush() && Notification.permission === 'granted' && localStorage.getItem(PK) !== null && (localStorage.getItem(PK) !== sig() || (!session.get().cloud && Date.now() - (+localStorage.getItem('qd_push_t') || 0) > 12 * 36e5))) subscribe().catch(() => {});
   items = []; draw(); pull();
   setTimeout(askBar, 6000); // sau thẻ mời cài app
 }

@@ -10,11 +10,14 @@ import {scanOnce} from './scan.js';
 import {carrierOf, carrierOptions, carrierPill} from '../carrier.js';
 
 const PAGE = 50;
+// các mục ở đầu trang: [loại, hình, chữ đứng trước (chỉ máy tính), tên]
+const KINDS = [['dong', 'video', 'Video', 'đóng hàng'], ['hoan', 'undo', 'Video', 'hoàn hàng'], ['kiem', 'check-square', 'Video', 'kiểm hàng'], ['giao', 'image', 'Ảnh', 'bàn giao']];
 let stationNames = null, staffNames = null;
 
 function rangeOf(r, from, to) {
   const now = new Date();
   if (r === 'today') return {from: startOfDay()};
+  if (r === 'yesterday') return {from: startOfDay(new Date(startOfDay() - 432e5)), to: startOfDay() - 1};
   if (r === '7') return {from: startOfDay() - 6 * 864e5};
   if (r === '30') return {from: startOfDay() - 29 * 864e5};
   if (r === 'month') return {from: new Date(now.getFullYear(), now.getMonth(), 1).getTime()};
@@ -41,7 +44,7 @@ const uniq = list => {
 
 export function render(page, {topRight}) {
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
-  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: params.get('type') || 'dong', carrier: params.get('carrier') || '',
+  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: KINDS.some(k => k[0] === params.get('type')) ? params.get('type') : 'dong', carrier: params.get('carrier') || '',
     flag: params.get('flag') || '', mark: params.get('mark') || '', branch: ''};
   const branches = isOwner() ? (session.get()?.branches || []) : [];
   let all = null; // khi lọc theo đơn vị vận chuyển: toàn bộ kết quả đã lọc ở máy
@@ -50,19 +53,18 @@ export function render(page, {topRight}) {
   topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
   page.innerHTML = `
     <div id="pending"></div>
-    <div class="tabs mb" id="kind"><button data-kind="dong">${icon('video', 's')} Video đóng hàng</button><button data-kind="giao">${icon('image', 's')} Ảnh bàn giao</button></div>
+    <div class="tabs mb" id="kind">${KINDS.map(([k, ic, pre, name]) => `<button data-kind="${k}">${icon(ic, 's')}<span><span class="hide-m">${pre} </span>${name}</span></button>`).join('')}</div>
     <div class="toolbar">
       <div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm mã vận đơn, mã khác, ghi chú…" value="${esc(f.q)}" enterkeyhint="search" autocomplete="off"></div>
       <button class="btn" id="scanBtn" title="Quét mã bằng camera">${icon('scan')}<span class="hide-m">Quét mã</span></button>
     </div>
     <div class="filters mb">
       <select class="input sm" id="range">
-        <option value="all">Tất cả thời gian</option><option value="today">Hôm nay</option><option value="7">7 ngày qua</option>
+        <option value="all">Tất cả thời gian</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="7">7 ngày qua</option>
         <option value="30">30 ngày qua</option><option value="month">Tháng này</option><option value="custom">Chọn ngày…</option></select>
       <input class="input sm hide" type="date" id="from"><input class="input sm hide" type="date" id="to">
       <select class="input sm" id="staff"><option value="">Tất cả người đóng</option></select>
       <select class="input sm" id="carrier"><option value="">Tất cả hãng vận chuyển</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
-      <select class="input sm" id="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}<option value="giao">📷 Ảnh bàn giao ĐVVC</option></select>
       ${branches.length ? `<select class="input sm" id="branch"><option value="">Tất cả chi nhánh</option><option value="-">Cửa hàng chính</option>${branches.map(x => `<option value="${esc(x.branch)}">${esc(x.branch)}</option>`).join('')}</select>` : ''}
       <select class="input sm" id="flagSel"><option value="">Tất cả cờ</option><option value="*">Có gắn cờ</option>${multiFlags() ? flagLabels().map(l => `<option value="${esc(l.name)}">Cờ: ${esc(l.name)}</option>`).join('') : ''}</select>
       ${marksOn() ? `<select class="input sm" id="markSel"><option value="">Tất cả đơn</option><option value="any">★ Đã đánh dấu</option>${MARKS.map(m => `<option value="${m.id}">★ ${m.name}</option>`).join('')}</select>` : ''}
@@ -86,10 +88,10 @@ export function render(page, {topRight}) {
   $('#from', page).onchange = e => { f.from = e.target.value; reload(); };
   $('#to', page).onchange = e => { f.to = e.target.value; reload(); };
   $('#staff', page).onchange = e => { f.staff = e.target.value; reload(); };
-  const kinds = () => $$('#kind button', page).forEach(b => b.classList.toggle('on', (b.dataset.kind === 'giao') === (f.type === 'giao')));
-  $('#type', page).value = f.type; kinds();
-  $('#type', page).onchange = e => { f.type = e.target.value; kinds(); reload(); };
-  $$('#kind button', page).forEach(b => b.onclick = () => { f.type = $('#type', page).value = b.dataset.kind; kinds(); reload(); });
+  const kinds = () => $$('#kind button', page).forEach(b => b.classList.toggle('on', b.dataset.kind === f.type));
+  const setKind = k => { f.type = k; kinds(); reload(); };
+  kinds();
+  $$('#kind button', page).forEach(b => b.onclick = () => setKind(b.dataset.kind));
   $('#carrier', page).value = f.carrier;
   $('#carrier', page).onchange = e => { f.carrier = e.target.value; reload(); };
   $('#flagSel', page).value = f.flag;
@@ -118,7 +120,7 @@ export function render(page, {topRight}) {
     uniq(list).forEach(it => { if (it.type !== f.type && (!f.carrier || carrierOf(it).id === f.carrier)) n[it.type] = (n[it.type] || 0) + 1; });
     box.innerHTML = Object.keys(n).length ? `<div class="row mb small" style="flex-wrap:wrap;gap:8px"><span class="muted">Cũng có ở:</span>${Object.entries(n).map(([k, c]) =>
       `<button class="btn sm" data-go="${esc(k)}">${icon(k === 'giao' ? 'image' : 'video', 's')}${k === 'giao' ? 'Ảnh bàn giao' : 'Video ' + esc(typeLabel(k).toLowerCase())} (${c})</button>`).join('')}</div>` : '';
-    $$('[data-go]', box).forEach(b => b.onclick = () => { f.type = $('#type', page).value = b.dataset.go; kinds(); reload(); });
+    $$('[data-go]', box).forEach(b => b.onclick = () => setKind(b.dataset.go));
   }
 
   async function loadStations() {

@@ -11,7 +11,7 @@ import {canPay, openPay} from '../pay.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
 import {logout, applyTheme} from '../main.js';
-import {pushCard} from '../pending.js';
+import {pushCard, pendReset} from '../pending.js';
 import {hasContact, contactRows} from '../contact.js';
 import {openChat} from '../chat.js';
 import {CARRIERS, customRules, carrierPill, detectCarrier} from '../carrier.js';
@@ -282,6 +282,7 @@ function changePassword() {
         const s = session.get();
         const ex = savedOwner(s);
         if (ex) accounts.save({...ex, key: ex.key ? newKey : ''});
+        pendReset(true);
         toast('Đã đổi mật khẩu');
       } catch (ex) { toast(ex.message, 'bad'); return false; }
     }}],
@@ -515,7 +516,7 @@ function editBranch(x, onSaved) {
     actions: [
       ...(x ? [{label: 'Xóa', kind: 'ghost danger', onClick: async () => {
         if (!await confirmBox(`Xóa chi nhánh <b>${esc(x.branch)}</b>? Tài khoản quản lý chi nhánh bị xóa, nhân viên của chi nhánh chuyển về cửa hàng chính. Đơn cũ vẫn giữ tên chi nhánh.`, {danger: true, ok: 'Xóa'})) return false;
-        try { const r = await call('branchDelete', {id: x.id}); onSaved(r.branches); toast('Đã xóa chi nhánh'); } catch (ex) { toast(ex.message, 'bad'); return false; }
+        try { const r = await call('branchDelete', {id: x.id}); onSaved(r.branches); pendReset(); toast('Đã xóa chi nhánh'); } catch (ex) { toast(ex.message, 'bad'); return false; }
       }}] : []),
       {label: 'Hủy'},
       {label: x ? 'Lưu' : 'Thêm chi nhánh', kind: 'pri', onClick: async () => {
@@ -523,6 +524,7 @@ function editBranch(x, onSaved) {
           const body = await readBranchForm(d.body, x);
           const r = await call('branchSave', body);
           onSaved(r.branches);
+          pendReset();
           toast(x ? 'Đã lưu' : `Đã thêm chi nhánh ${body.branch}`);
         } catch (ex) { toast(ex.message, 'bad', 6000); return false; }
       }}],
