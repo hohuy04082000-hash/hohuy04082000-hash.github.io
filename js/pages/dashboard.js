@@ -5,6 +5,7 @@ import {call} from '../api.js';
 import {openDetail} from './orders.js';
 import {license} from '../license.js';
 import {vendorButtons} from '../main.js';
+import {pendCard, events as pendEvents} from '../pending.js';
 import {session, isOwner} from '../store.js';
 import {labelColor, marksOn} from '../labels.js';
 
@@ -43,7 +44,7 @@ export function render(page, {topRight, go}) {
   }
 
   function draw({stats: s, recent, storage}) {
-    page.innerHTML = `
+    page.innerHTML = `<div id="pendBox">${pendCard()}</div>
       <div class="grid grid-4">
         ${kpi('calendar', 'Hôm nay', fmtNum(s.today), `đơn đã quay · TB ${fmtDur(s.avgSeconds)}/đơn`)}
         ${kpi('chart', '7 ngày qua', fmtNum(s.week), `trung bình ${fmtNum(Math.round(s.week / 7))} đơn/ngày`)}
@@ -88,7 +89,9 @@ export function render(page, {topRight, go}) {
   // tự làm mới số liệu khi quay lại ứng dụng / mỗi phút
   const onRefresh = e => { if (e.detail?.force) e.detail.wait(load(true)); else if (!document.querySelector('.overlay')) load(true); };
   window.addEventListener('qd:refresh', onRefresh);
-  return () => window.removeEventListener('qd:refresh', onRefresh);
+  const onPend = () => { const b = $('#pendBox', page); if (b) b.innerHTML = pendCard(); };
+  pendEvents.addEventListener('change', onPend);
+  return () => { window.removeEventListener('qd:refresh', onRefresh); pendEvents.removeEventListener('change', onPend); };
 }
 
 const kpi = (ic, label, val, sub) => `<div class="card kpi"><div class="label small muted">${icon(ic, 's')}${label}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;

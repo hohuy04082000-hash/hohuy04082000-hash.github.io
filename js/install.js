@@ -95,7 +95,7 @@ export function installButton({cls = 'btn', label = 'Cài app lên màn hình ch
 /** Thẻ nhắc cài nằm đầu trang, không che nội dung (ẩn 3 ngày nếu bấm Để sau) */
 export function installBar() {
   const slot = document.getElementById('instSlot');
-  if (!slot || slot.querySelector('.inst-bar')) return;
+  if (!slot || slot.querySelector('.inst-bar:not(.ask-push)')) return;
   const snooze = +localStorage.getItem('qd_inst_later') || 0;
   if (Date.now() - snooze < 3 * 864e5) return;
   const bar = document.createElement('div');

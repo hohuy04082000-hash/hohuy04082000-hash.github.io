@@ -1,9 +1,10 @@
 // Một camera quay: nguồn camera -> vẽ khung hình + chữ -> đọc mã -> ghi video từng đơn
 import {license} from './license.js';
-import {settings, recentCodes, doneCodes, deviceName, session, camLabel} from './store.js';
+import {settings, recentCodes, doneCodes, deviceName, session, camLabel, bookTag} from './store.js';
 import {call} from './api.js';
 import {decode} from './scanner.js';
 import {uploader, shopTag} from './uploader.js';
+import {LiveUp} from './live.js';
 import {parts, queue} from './db.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
 import {play, whenText, soundInterrupted} from './sound.js';
@@ -158,7 +159,7 @@ export async function recoverParts() {
         const kept = await uploader.add({id, blob: new Blob(use.map(x => x.data), {type: last.type}), mime: last.type.split(';')[0],
           meta: {...m, end, reason: 'recovered', note: [m.note, 'Khôi phục sau khi ứng dụng bị tắt lúc đang quay'].filter(Boolean).join('. ')}});
         if (kept === false) return; // bộ nhớ đầy: giữ nguyên các đoạn, lần sau ghép lại
-        if (kept) { out.push(m.code); doneCodes.add([m.code, ...m.aliases.split(' ').filter(Boolean)].map(c => dupKey(m.type, c)), m.start); }
+        if (kept) { out.push(m.code); if (!m.shop || m.shop === shopTag()) doneCodes.add([m.code, ...m.aliases.split(' ').filter(Boolean)].map(c => dupKey(m.type, c)), m.start); }
       }
       await parts.del(seg);
     };
@@ -428,7 +429,7 @@ export class Station extends EventTarget {
     seg.done = new Promise(r => { seg.resolve = r; });
     seg.id = `${seg.start}-${Math.random().toString(36).slice(2, 8)}`;
     navigator.locks?.request('qd-rec-' + seg.id, () => new Promise(r => { seg.unlock = r; if (seg.over) r(); })).catch(() => {}); // tab khác biết đoạn này đang quay
-    rec.ondataavailable = e => { if (e.data && e.data.size) { seg.chunks.push(e.data); this.keepPart(seg, e.data); } };
+    rec.ondataavailable = e => { if (e.data && e.data.size) { seg.chunks.push(e.data); this.keepPart(seg, e.data); if (!seg.saved) this.liveUp(seg); } };
     rec.onerror = e => { this.emit('warn', 'Lỗi ghi hình: ' + (e.error?.message || '')); play('error', {say: 'Lỗi ghi hình'}); };
     rec.onstop = () => {
       // máy tự ngắt ghi hình giữa đơn (cuộc gọi đến): giữ đoạn đã quay, quay tiếp ngay khi camera chạy lại
@@ -456,6 +457,15 @@ export class Station extends EventTarget {
     const v = {seg: seg.id, i: seg.chunks.length - 1, t: Date.now(), data, type: seg.rec.mimeType || data.type || 'video/mp4', meta: this.segMeta(seg)};
     seg.wr = (seg.wr || Promise.resolve()).then(() => parts.put(v)).catch(() => { seg.noParts = true; });
   }
+  /** Vừa quay vừa tải lên */
+  liveUp(seg) {
+    try {
+      if (!LiveUp.on) return;
+      const type = seg.rec.mimeType || seg.chunks[0].type || 'video/mp4';
+      seg.live ||= new LiveUp(seg, `${seg.start}_${safeName(seg.o.code)}`, this.segMeta(seg), type.split(';')[0]);
+      seg.live.poke();
+    } catch { /* tải sau khi quay xong */ }
+  }
   async dropParts(seg) {
     seg.over = true;
     try { await seg.wr; await parts.del(seg.id); } catch { /* bỏ qua */ }
@@ -471,6 +481,7 @@ export class Station extends EventTarget {
     if (seg.saved) return; // chỉ lưu đúng một lần
     seg.saved = true;
     const {o, rec, chunks} = seg;
+    seg.live?.end();
     try {
       const type = rec.mimeType || chunks[0]?.type || 'video/mp4';
       const blob = new Blob(chunks, {type});
@@ -576,8 +587,10 @@ export class Station extends EventTarget {
   /** Máy khác của cửa hàng đã quay / chụp mã này chưa? */
   async dupRemote(code, kind, before) {
     if (!settings.get('dupWarn') || !navigator.onLine) return 0;
+    const tag = bookTag();
     try {
       const d = await call('list', session.get()?.cloud ? {dup: code, dupKind: kind} : {q: code, type: kind, limit: 10}, {timeout: 20000});
+      if (tag !== bookTag()) return 0; // đã đổi sang tài khoản khác trong lúc chờ
       const hit = (d.items || []).find(it => (it.type || 'dong') === kind && it.start < before &&
         (it.code === code || String(it.aliases || '').split(/\s+/).includes(code)));
       if (!hit) return 0;
@@ -603,6 +616,7 @@ export class Station extends EventTarget {
     if (seg) {
       seg.saved = true;
       try { if (seg.rec.state !== 'inactive') seg.rec.stop(); } catch { /* bỏ qua */ }
+      seg.live?.drop();
       this.dropParts(seg);
       seg.resolve();
     }

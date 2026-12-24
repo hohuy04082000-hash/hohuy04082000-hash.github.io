@@ -11,6 +11,9 @@ import {license, loadAppConfig, serverUrlOf} from './license.js';
 import {keepAwake} from './awake.js';
 import {installBar} from './install.js';
 import {canPay, openPay} from './pay.js';
+import {initChat} from './chat.js';
+import {pendStart, pendBar, pendLogout, events as pendEvents} from './pending.js';
+import {contactButton} from './contact.js';
 import {canManageDevices, openDevices} from './devices.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
@@ -54,7 +57,7 @@ function shell() {
       </div>
     </aside>
     <div class="main">
-      <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div><button class="btn icon" id="refresh" title="Làm mới" aria-label="Làm mới">${icon('refresh')}</button></header>
+      <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div><span id="lienHe"></span><button class="btn icon" id="refresh" title="Làm mới" aria-label="Làm mới">${icon('refresh')}</button></header>
       <div id="licBar"></div><div id="instSlot"></div>
       <main class="content" id="page"></main>
     </div>
@@ -141,6 +144,8 @@ function renderLicense() {
   }
   if (location.hostname.endsWith('github.io')) msgs.push(['warn', `Ứng dụng đã có địa chỉ mới: <a href="https://quaydonhang.com/" target="_blank" rel="noopener"><b>quaydonhang.com</b></a>. ${uploader.count ? `Đợi tải lên hết <b>${uploader.count} video</b> trên máy này, rồi mở` : 'Mở'} địa chỉ mới, đăng nhập lại và cài lên màn hình chính. Đơn hàng, video giữ nguyên.`]);
   if (uploader.foreign) msgs.push(['warn', `Máy này còn <b>${uploader.foreign} video</b> của cửa hàng <b>${esc(uploader.foreignNames.join(', '))}</b> chưa tải lên. Video được giữ trên máy: đăng nhập lại cửa hàng đó để tải lên.`]);
+  contactButton($('#lienHe'));
+  if (pendBar()) msgs.push(['warn', pendBar()]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
   if (s?.hosted && !s.cloud && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
   if (s && !s.hosted && s.shopId && l?.latestScriptVersion > (s.scriptVersion || 0)) msgs.push(['info', isOwner() ? `Có bản cập nhật mã Google của cửa hàng (bản ${l.latestScriptVersion}). <a href="#/cai-dat?tab=cuahang">Cập nhật ngay</a>, chỉ cần đăng nhập Google.` : 'Có bản cập nhật mã Google của cửa hàng. Báo quản lý cửa hàng vào Cài đặt → Cửa hàng bấm Cập nhật.']);
@@ -190,6 +195,7 @@ function renderStatus() {
   if (dn) dn.textContent = settings.get('deviceName');
 }
 uploader.addEventListener('change', renderStatus);
+pendEvents.addEventListener('change', renderLicense);
 let foreignSeen = 0;
 uploader.addEventListener('change', () => { if ((uploader.foreign || 0) !== foreignSeen) { foreignSeen = uploader.foreign || 0; renderLicense(); } });
 window.addEventListener('online', renderStatus);
@@ -222,9 +228,9 @@ const homeRoute = () => canRecord() ? '#/quay' : '#/tong-quan';
 export function onLoggedIn(fresh = false) {
   root.innerHTML = '';
   rig.reload(); // camera theo tài khoản vừa đăng nhập
-  uploader.kick();
   refreshShop().then(() => {
-    license.check(); pullPrefs();
+    // máy chủ ghi nhận máy này cho cửa hàng vừa đăng nhập xong rồi mới tải video chờ (tải trước sẽ bị từ chối)
+    license.check().finally(() => { uploader.kick(); pendStart(); }); pullPrefs();
     // vừa đăng nhập: tài khoản không quay đơn (quản lý có chi nhánh) -> vào Tổng quan
     if (fresh && !canRecord() && /^#\/quay/.test(location.hash)) location.hash = homeRoute();
   });
@@ -298,8 +304,10 @@ setInterval(() => { lastWake = 0; wake(); }, 60e3);
 export async function logout(msg) {
   await rig.stopAll();
   await sync.flush();
+  await pendLogout();
   session.clear();
   if (cleanup) { try { cleanup(); } catch { /* bỏ qua */ } cleanup = null; }
+  document.body.className = document.body.className.replace(/\broute-\S+/g, '').trim();
   root.innerHTML = '';
   authPage.render(root, {onDone: () => onLoggedIn(true), message: msg});
 }
@@ -414,6 +422,7 @@ async function boot() {
   applyTheme();
   try { navigator.storage?.persist?.(); } catch { /* bỏ qua */ }
   await loadAppConfig();
+  initChat();
   watchUpdates();
   const p = new URLSearchParams(location.search);
   const invite = p.get('s');

@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.0.7',
+  version: '5.0.8',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -179,15 +179,28 @@ export function stations() {
 }
 export function saveStations(list) { settings.set('stations', list); }
 
+// Sổ nhớ trên máy (mã đã quay, đã chụp, vừa tải lên) tách riêng từng cửa hàng, từng chi nhánh:
+// nhiều cửa hàng đăng nhập chung một máy thì đơn của nơi này không bị báo trùng ở nơi khác
+export const bookTag = () => {
+  const s = session.get() || {};
+  return String(s.shopId || s.url || '') + '|' + (s.role === 'staff' || s.role === 'manager' ? s.account?.branch || '' : '');
+};
+export const book = {
+  get(k, d) { return read(k + '@' + bookTag(), d); },
+  set(k, v) { write(k + '@' + bookTag(), v); },
+};
+// sổ cũ (tới 5.0.7) ghi lẫn mọi cửa hàng, không biết mã nào của ai: bỏ. Đơn trùng thật vẫn được máy chủ báo
+['done_codes', 'recent_codes', 'recent_done', 'handover'].forEach(k => localStorage.removeItem(K + k));
+
 // đơn tải lên gần đây trên thiết bị này (để xem khi mất mạng)
 export const recent = {
-  list() { return read('recent_done', []); },
-  add(it) { const l = this.list(); l.unshift(it); write('recent_done', l.slice(0, 50)); },
+  list() { return book.get('recent_done', []); },
+  add(it) { const l = this.list(); l.unshift(it); book.set('recent_done', l.slice(0, 50)); },
 };
 
 // mã đã quay trên thiết bị này trong 60 ngày (để báo đơn trùng ngay, không cần mạng)
 export const doneCodes = {
-  get() { return read('done_codes', {}); },
+  get() { return book.get('done_codes', {}); },
   add(codes, t = Date.now()) {
     const m = this.get();
     codes.forEach(c => { m[c] = t; });
@@ -196,14 +209,14 @@ export const doneCodes = {
     for (const k of keys) if (m[k] < cut) delete m[k];
     const left = Object.keys(m);
     if (left.length > 8000) left.sort((a, b) => m[a] - m[b]).slice(0, left.length - 8000).forEach(k => delete m[k]);
-    write('done_codes', m);
+    book.set('done_codes', m);
   },
   /** ghi nhớ mã mà máy khác đã quay (giữ nguyên thời điểm quay) */
-  note(k, t) { const m = this.get(); if (!m[k]) { m[k] = t; write('done_codes', m); } },
+  note(k, t) { const m = this.get(); if (!m[k]) { m[k] = t; book.set('done_codes', m); } },
 };
 
 // mã của các đơn vừa xong (để không tạo đơn mới khi tem cũ còn trên bàn)
 export const recentCodes = {
-  get() { return read('recent_codes', {}); },
-  save(v) { write('recent_codes', v); },
+  get() { return book.get('recent_codes', {}); },
+  save(v) { book.set('recent_codes', v); },
 };

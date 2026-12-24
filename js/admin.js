@@ -283,13 +283,14 @@ const ROUTES = {
   'cau-hinh': {title: 'Cấu hình chung', icon: 'sliders', render: pConfig},
   'thanh-toan': {title: 'Thanh toán', icon: 'qr', render: pPay, cloud: true},
   'kho': {title: 'Kho lưu trữ', icon: 'drive', render: pStores, cloud: true},
+  'tro-ly': {title: 'Trợ lý & khách', icon: 'chat', render: pBot, cloud: true},
   'nhat-ky': {title: 'Nhật ký', icon: 'file', render: pLogs},
   'tai-khoan': {title: 'Tài khoản', icon: 'user', render: pAccount},
 };
 
 function shell() {
   const nav = Object.entries(ROUTES).filter(([, r]) => !r.cloud || CLOUD).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span></a>`).join('');
-  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'kho' && k !== 'goi' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
+  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'tro-ly' && k !== 'kho' && k !== 'goi' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
   root.innerHTML = `<div class="app">
     <aside class="side">
       <div class="brand">${LOGO}<div><div class="brand-name">Quản trị</div><div class="brand-sub">Nhà cung cấp · ${esc(APP.short)}</div></div></div>
@@ -346,7 +347,7 @@ async function pOverview(page, top) {
       page.innerHTML = `
         ${o.cloudError ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">Không kết nối được máy chủ đám mây: ${esc(o.cloudError)}</div></div>` : ''}
         ${storeAlerts(o.stores)}
-        <div class="row mb adm-quick">${[['goi', 'package', 'Gói & giá'], CLOUD && ['thanh-toan', 'qr', 'Thanh toán'], CLOUD && ['kho', 'drive', 'Kho lưu trữ'], ['nhat-ky', 'file', 'Nhật ký']].filter(Boolean).map(([h, i, t]) => `<a class="btn sm" href="#/${h}">${icon(i, 's')}${t}</a>`).join('')}</div>
+        <div class="row mb adm-quick">${[['goi', 'package', 'Gói & giá'], CLOUD && ['thanh-toan', 'qr', 'Thanh toán'], CLOUD && ['kho', 'drive', 'Kho lưu trữ'], CLOUD && ['tro-ly', 'chat', 'Khách cần gọi'], ['nhat-ky', 'file', 'Nhật ký']].filter(Boolean).map(([h, i, t]) => `<a class="btn sm" href="#/${h}">${icon(i, 's')}${t}</a>`).join('')}</div>
         ${o.pending ? `<div class="alert mb">${icon('clock')}<div class="grow"><b>${o.pending} cửa hàng đang chờ duyệt.</b> <a href="#/cua-hang?st=pending">Xem và kích hoạt</a></div></div>` : ''}
         ${o.outdatedScript ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">${o.outdatedScript} cửa hàng đang dùng mã Google cũ. Ứng dụng của họ sẽ hiện hướng dẫn cập nhật.</div></div>` : ''}
         <div class="grid grid-4 mb">
@@ -766,12 +767,13 @@ async function pConfig(page, top) {
         <div class="field"><label>Mức độ</label><select class="input" id="annLevel">${[['info', 'Thông tin (xanh)'], ['warn', 'Lưu ý (vàng)'], ['bad', 'Quan trọng (đỏ)']].map(([k, t]) => `<option value="${k}" ${an.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         <div class="hint">Thông báo riêng của từng cửa hàng (nếu có) sẽ hiện thay cho thông báo chung.</div>
       </div>`)}
-      ${card('Thông tin nhà cung cấp', `<p class="small muted">Hiện ở mục Hỗ trợ và màn hình khóa trong ứng dụng của khách.</p><div class="form">
+      ${card('Thông tin liên hệ', `<p class="small muted">Tất cả cửa hàng đều thấy: nút điện thoại ở đầu mọi trang, mục Hỗ trợ và màn hình khóa. Ô nào để trống thì không hiện.</p><div class="form">
         <div class="field"><label>Tên / thương hiệu</label><input class="input" id="vName" value="${esc(v.name)}"></div>
         <div class="grid grid-2"><div class="field"><label>Số điện thoại</label><input class="input" id="vPhone" value="${esc(v.phone)}" inputmode="tel"></div>
           <div class="field"><label>Zalo (số điện thoại)</label><input class="input" id="vZalo" value="${esc(v.zalo)}" inputmode="tel"></div></div>
         <div class="grid grid-2"><div class="field"><label>Email</label><input class="input" id="vEmail" value="${esc(v.email)}" type="email"></div>
           <div class="field"><label>Website</label><input class="input" id="vWeb" value="${esc(v.web)}" placeholder="https://"></div></div>
+        <div class="field"><label>Lời nhắn thêm</label><textarea class="input" id="vNote" maxlength="300" placeholder="Ví dụ: Hỗ trợ từ 8h đến 22h mỗi ngày">${esc(v.note || '')}</textarea></div>
       </div>`)}
       ${card('Cấu hình ép buộc cho mọi cửa hàng', `<p class="small muted">Ghi đè cài đặt trên thiết bị của khách. Cấu hình riêng của từng cửa hàng được ưu tiên hơn.</p><div id="gcfg">${configEditor(c.config)}</div>`)}
     </div></div>
@@ -785,7 +787,7 @@ async function pConfig(page, top) {
       expiredMode: $('#expiredMode').value, offlineGraceDays: +$('#offlineGraceDays').value,
       minVersion: $('#minVersion').value.trim(), latestScriptVersion: +$('#latestScriptVersion').value || 1,
       announcement: {text: $('#annText').value.trim(), level: $('#annLevel').value},
-      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim()},
+      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim(), note: $('#vNote').value.trim()},
       config: readConfigEditor($('#gcfg')),
     };
     if (config.minVersion && !/^\d+(\.\d+){0,2}$/.test(config.minVersion)) return toast('Phiên bản tối thiểu dạng 2.1.0', 'bad');
@@ -999,6 +1001,40 @@ async function pLogs(page, top) {
         ${logs.map(l => `<tr style="cursor:default"><td class="small muted" style="white-space:nowrap">${fmtDateTime(l.time)}</td><td><b>${esc(l.action)}</b></td><td>${esc(l.shop)}</td><td class="small muted">${esc(l.detail)}</td></tr>`).join('')}
         </tbody></table></div>` : `<div class="card empty">${icon('file', 'xl')}<h3>Chưa có nhật ký</h3></div>`;
     } catch (e) { page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
+    finally { setBusy(btn, false); }
+  }
+  await load();
+}
+
+// ================================================================ trợ lý trả lời khách
+async function pBot(page, top) {
+  refreshBtn(top, btn => load(btn));
+  page.innerHTML = '<div class="card"><div class="card-body"><div class="skel" style="height:160px"></div></div></div>';
+  const ve = d => {
+    const cho = d.leads.filter(l => !l.xong).length;
+    page.innerHTML = `<div style="max-width:860px">
+      ${card(`Khách cần gọi lại${cho ? ` <span class="pill bad">${cho}</span>` : ''}`, d.leads.length ? `<div class="list">${d.leads.map(l => `<div class="list-item" style="align-items:flex-start;${l.xong ? 'opacity:.55' : ''}">
+          <div class="grow"><b>${esc(l.name || 'Khách')}</b>${l.shop ? ` · ${esc(l.shop)}` : ''} <span class="xs faint">${fmtDateTime(l.t)}</span>
+            ${l.note ? `<div class="small">${esc(l.note)}</div>` : ''}
+            ${l.hoi?.length ? `<details class="small muted"><summary>Xem đoạn chat</summary><div style="white-space:pre-wrap">${esc(l.hoi.join('\n'))}</div></details>` : ''}
+            <div class="row mt-s"><a class="btn sm pri" href="tel:${esc(l.phone.replace(/[^\d+]/g, ''))}">${icon('phone', 's')}${esc(l.phone)}</a>
+              <button class="btn sm" data-xong="${esc(l.id)}">${icon('check', 's')}${l.xong ? 'Chưa xong' : 'Đã gọi'}</button></div></div></div>`).join('')}</div>`
+        : '<p class="small muted">Chưa có khách nào để lại số.</p>')}
+      ${card('Trợ lý tự trả lời', `<label class="switch"><div><div style="font-weight:600">Bật trợ lý</div><div class="hint">Hiện nút Hỏi trợ lý ở trang đăng nhập và trong app.</div></div><input type="checkbox" id="bOn" ${d.on ? 'checked' : ''}></label>
+        <p class="small muted mt-s">${d.ai ? `Hôm nay đã dùng <b>${d.dung}%</b> lượt AI miễn phí. Hết lượt thì trợ lý dùng câu trả lời soạn sẵn, không phát sinh tiền. Tính lại lúc 7 giờ sáng.` : 'AI chưa bật trên máy chủ, trợ lý đang dùng câu trả lời soạn sẵn.'}</p>
+        <div class="field mt"><label>Dạy thêm cho trợ lý</label><textarea class="input" id="bThem" rows="5" maxlength="4000" style="height:auto;padding:10px 14px" placeholder="VD: Giờ hỗ trợ 8h–21h. Khách ở Cần Thơ có người đến cài tận nơi.">${esc(d.them)}</textarea>
+          <div class="hint">Viết như dặn nhân viên. Giá gói và ngày dùng thử trợ lý tự lấy, không cần ghi. Khách có thể đọc được nội dung này, đừng ghi điều bí mật.</div></div>
+        <button class="btn pri" id="bLuu">Lưu</button>`)}
+      ${card('Câu trợ lý phải chuyển cho người', d.hoi.length ? `<div class="list">${d.hoi.map(h => `<div class="list-item"><div class="grow small"><b>${esc(h.q)}</b><div class="xs faint">${fmtDateTime(h.t)}</div></div></div>`).join('')}</div>` : '<p class="small muted">Chưa có. Câu khó hoặc khiếu nại sẽ hiện ở đây để bạn xem và dạy thêm.</p>')}</div>`;
+    const lam = async (body, btn, xong) => { try { const r = await cloudApi('botAdmin', body); if (xong) toast(xong); if (page.isConnected) ve(r); } catch (e) { toast(e.message, 'bad'); if (btn?.isConnected && btn.type === 'checkbox') btn.checked = !btn.checked; } };
+    $('#bOn', page).onchange = e => lam({set: {on: e.target.checked}}, e.target, 'Đã lưu');
+    $('#bLuu', page).onclick = e => { setBusy(e.currentTarget, true); lam({set: {them: $('#bThem', page).value}}, null, 'Đã lưu').finally(() => { const b = $('#bLuu', page); if (b) setBusy(b, false); }); };
+    $$('[data-xong]', page).forEach(b => b.onclick = () => lam({xong: b.dataset.xong}));
+  };
+  async function load(btn) {
+    setBusy(btn, true);
+    try { const d = await cloudApi('botAdmin'); if (page.isConnected) ve(d); }
+    catch (e) { page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
     finally { setBusy(btn, false); }
   }
   await load();

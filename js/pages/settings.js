@@ -10,7 +10,10 @@ import {license, serverUrlOf} from '../license.js';
 import {canPay, openPay} from '../pay.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
-import {logout, applyTheme, vendorButtons} from '../main.js';
+import {logout, applyTheme} from '../main.js';
+import {pushCard} from '../pending.js';
+import {hasContact, contactRows} from '../contact.js';
+import {openChat} from '../chat.js';
 import {CARRIERS, customRules, carrierPill, detectCarrier} from '../carrier.js';
 import {play, SOUND_LIST, hasVoice} from '../sound.js';
 import {awakeMode} from '../awake.js';
@@ -981,8 +984,9 @@ function installGuide() {
 // ---------------------------------------------------------------- hỗ trợ
 function gioithieu(el) {
   const v = license.vendor;
-  const contact = vendorButtons(v);
-  el.innerHTML = card('Hướng dẫn nhanh', `<ol class="steps">
+  const contact = hasContact(v) ? contactRows(v) : '';
+  el.innerHTML = '<div id="nhacBox"></div>' + (contact ? card('Liên hệ hỗ trợ', `<p class="small muted">${esc(v.name || '')}</p>${contact}`) : '') + (document.body.classList.contains('has-chat') ? card('Hỏi trợ lý', `<p class="small muted">Hỏi cách dùng, giá gói, lỗi thường gặp. Trả lời ngay, cả ban đêm.</p><button class="btn pri" id="askBot">${icon('chat')}Hỏi trợ lý</button>`) : '') +
+    card('Hướng dẫn nhanh', `<ol class="steps">
       <li><div><b>Đặt camera</b> nhìn từ trên xuống mặt bàn, cách khoảng 50–80 cm, đủ sáng.</div></li>
       <li><div>Vào <b>Quay đơn</b>, bấm <b>Bật camera</b>.</div></li>
       <li><div>Đưa <b>tem vận đơn</b> vào khung 1–2 giây. Nghe tiếng bíp là bắt đầu quay.</div></li>
@@ -996,10 +1000,10 @@ function gioithieu(el) {
       <li>Đơn có khiếu nại: mở đơn → <b>Gắn cờ khiếu nại</b> → <b>Chia sẻ</b> link video cho sàn.</li>
       <li>Xuất danh sách đơn ra Excel ở trang <b>Đơn hàng</b> → <b>Xuất Excel</b>.</li></ul>`) +
     card('Kiểm tra hệ thống', `<div id="diag" class="list"></div><button class="btn mt" id="runDiag">${icon('refresh')}Kiểm tra lại</button>`) +
-    (contact ? card('Liên hệ hỗ trợ', `<p class="small muted">${esc(v.name || '')}</p><div class="row">${contact}</div>`) : '') +
     card('Quyền riêng tư & dữ liệu', `<p class="small muted">${session.get()?.cloud ? 'Video và ảnh được lưu trong <b>kho Google Drive của nhà cung cấp</b>, danh sách đơn lưu trên máy chủ của nhà cung cấp.' : 'Video được lưu trong <b>Google Drive của cửa hàng</b>.'} Link video ở chế độ "ai có link đều xem được" để nhân viên và sàn xem được khi cần. Chỉ người có tài khoản của cửa hàng mới xem được danh sách đơn.</p>
       <div class="row ${isStaff() ? 'hide' : ''}"><button class="btn danger" id="wipe">${icon('trash')}Xóa dữ liệu ứng dụng trên thiết bị này</button></div>`) +
     `<p class="center xs faint">${esc(APP.name)} · phiên bản ${APP.version}</p>`;
+  pushCard($('#nhacBox', el));
   const runDiag = async () => {
     const out = $('#diag', el);
     const rows = [];
@@ -1018,6 +1022,7 @@ function gioithieu(el) {
     rows.push(row(uploader.count ? null : true, 'Video chờ tải lên', uploader.count ? `${uploader.count} video${uploader.error ? ' · ' + esc(uploader.error) : ''}` : 'Không có'));
     out.innerHTML = rows.join('');
   };
+  $('#askBot', el)?.addEventListener('click', openChat);
   $('#runDiag', el).onclick = runDiag;
   runDiag();
   $('#wipe', el).onclick = async () => {

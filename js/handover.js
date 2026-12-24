@@ -1,5 +1,5 @@
 // Chụp ảnh bàn giao cho đơn vị vận chuyển: thấy mã vận đơn, chờ một nhịp cho người dùng canh gói hàng rồi tự chụp
-import {settings, session, deviceName} from './store.js';
+import {settings, session, deviceName, book} from './store.js';
 import {fmtClock} from './util.js';
 import {detectCarrier} from './carrier.js';
 
@@ -35,21 +35,21 @@ export async function snap(src, w, h, info) {
   return {blob, thumb};
 }
 
-/** Mã đã chụp bàn giao trên máy này (12 giờ gần nhất) */
-const HK = 'qd_handover';
+/** Mã cửa hàng này đã chụp bàn giao trên máy này (12 giờ gần nhất) */
+const HK = 'handover';
 export const handed = {
-  get() { try { return JSON.parse(localStorage.getItem(HK) || '{}'); } catch { return {}; } },
+  get() { return book.get(HK, {}); },
   add(codes, at) {
     const m = this.get(), now = Date.now();
     codes.forEach((c, i) => { m[(i ? '~' : '') + c] = at; }); // mã phụ ghi kèm dấu ~ (không đếm thành đơn riêng)
     for (const k in m) if (now - m[k] > 12 * 3600e3) delete m[k];
-    localStorage.setItem(HK, JSON.stringify(m));
+    book.set(HK, m);
   },
   /** bỏ ghi nhớ một đơn (kèm các mã phụ của nó) để chụp lại */
   drop(code) {
     const m = this.get(), at = this.when(code);
     for (const k in m) if (m[k] === at) delete m[k];
-    localStorage.setItem(HK, JSON.stringify(m));
+    book.set(HK, m);
   },
   when(code) { const m = this.get(); return m[code] || m['~' + code] || 0; },
   /** số đơn đã chụp hôm nay trên máy này */

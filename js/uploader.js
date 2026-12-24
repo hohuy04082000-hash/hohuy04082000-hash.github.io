@@ -8,6 +8,13 @@ import {pad, safeName, sleep} from './util.js';
 const CHUNK = 4 * 1024 * 1024; // bội số của 256KB (yêu cầu của Google Drive)
 
 /** Video thuộc cửa hàng nào (đăng xuất rồi đăng nhập cửa hàng khác trên cùng máy: không tải nhầm sang) */
+/** Tên file trên Drive */
+const EXT = m => m.includes('jpeg') ? 'jpg' : m.includes('webm') ? 'webm' : 'mp4';
+export function fileName(meta, mime) {
+  const d = new Date(meta.start);
+  return `${meta.type === 'giao' ? 'BanGiao_' : ''}${safeName(meta.code)}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${safeName(meta.station || 'ban')}.${EXT(mime)}`;
+}
+export const upKey = id => 'qd_up_' + id;
 export const shopTag = () => { const s = session.get() || {}; return String(s.shopId || s.url || ''); };
 const mine = i => !i.meta.shop || i.meta.shop === shopTag();
 
@@ -38,6 +45,7 @@ class Uploader extends EventTarget {
     this.wake = null;
     this.mem = new Map(); // bộ nhớ máy đầy: video giữ tạm trong app, ưu tiên tải thẳng lên
     this.fails = {};      // số lần lỗi của từng video: video lỗi xếp ra sau, không chặn video khác
+    this.live = new Map(); // video đang tải dở từ lúc còn quay: chờ gửi xong đoạn cuối rồi mới tải tiếp phần còn lại
     this.put = null;      // đang gửi một đoạn: {ctl, at}
   }
   emit() { this.dispatchEvent(new Event('change')); }
@@ -157,11 +165,10 @@ class Uploader extends EventTarget {
 
   async one(it) {
     if (doneUp.has(it.id)) { await this.remove(it.id); return; }
+    await this.live.get(it.id);
     let {blob, meta, mime} = it;
-    const ext = mime.includes('jpeg') ? 'jpg' : mime.includes('webm') ? 'webm' : 'mp4';
-    const d = new Date(meta.start);
-    const name = `${meta.type === 'giao' ? 'BanGiao_' : ''}${safeName(meta.code)}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${safeName(meta.station || 'ban')}.${ext}`;
-    const key = 'qd_up_' + it.id;
+    const name = fileName(meta, mime);
+    const key = upKey(it.id);
     let prog = JSON.parse(localStorage.getItem(key) || 'null');
     const {ukey, shop, shopName, ...m0} = meta;
     meta = m0;
@@ -192,7 +199,12 @@ class Uploader extends EventTarget {
     setPct(0);
     if (prog?.session) {
       if (prog.sent) { const x = await this.already(api, meta, prog.sent); if (x) return this.finish(it, key, x); }
-      const r = await commit('status', {...base, session: prog.session});
+      let r;
+      try { r = await commit('status', {...base, session: prog.session}); } catch (e) {
+        if (!prog.live || e.network || e.unsure || e.auth) throw e;
+        r = {expired: true}; // phiên tải lúc đang quay không dùng tiếp được: tải lại từ đầu
+      }
+      if (prog.live && r.next > blob.size) r = {expired: true}; // máy tắt đột ngột, đoạn cứu được ngắn hơn đoạn đã gửi
       if (r.done) return this.finish(it, key, r);
       if (r.expired) { // phiên cũ hết hạn: chắc chắn đơn chưa có trên máy chủ rồi mới tải lại từ đầu
         const x = await this.already(api, meta, 0);
@@ -262,7 +274,7 @@ class Uploader extends EventTarget {
     if (this.mem.size) await this.settle();
     localStorage.removeItem(key);
     const m = it.meta;
-    recent.add({id: r.id, link: r.link, code: m.code, aliases: m.aliases, start: m.start, end: m.end, type: m.type,
+    if (!m.shop || m.shop === shopTag()) recent.add({id: r.id, link: r.link, code: m.code, aliases: m.aliases, start: m.start, end: m.end, type: m.type,
       station: m.station, device: m.device, staff: m.staff || '', seconds: Math.round((m.end - m.start) / 1000), mb: +(it.blob.size / 1048576).toFixed(1)});
     if (m.note) call('update', {id: r.id, note: m.note}).catch(() => {});
     this.dispatchEvent(new CustomEvent('uploaded', {detail: r}));
