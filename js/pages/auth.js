@@ -13,11 +13,11 @@ export function render(root, {onDone, invite, message} = {}) {
     <section class="auth-hero">
       <div class="brand" style="padding:0">${LOGO}<div><div class="brand-name">Quay & Quản lý đơn</div><div class="brand-sub" style="color:#bfdbfe">${esc(APP.name)}</div></div></div>
       <h1>Quay video đóng hàng theo mã vận đơn. Tìm lại trong vài giây.</h1>
-      <p>Quét tem là quay, quét đơn mới là tự cắt và lưu lên Google Drive của cửa hàng. Dùng điện thoại, webcam hay camera IP đều được.</p>
+      <p>Quét tem là quay, quét đơn mới là tự cắt và lưu lên đám mây. Dùng điện thoại, webcam hay camera IP đều được.</p>
       <ul class="feat">
         <li>${icon('scan')}<div><b>Tự nhận mã vận đơn</b><br><span style="opacity:.85">Mọi đơn vị vận chuyển, mã vạch và QR, cả máy quét cầm tay</span></div></li>
         <li>${icon('camera')}<div><b>Mọi loại camera</b><br><span style="opacity:.85">Điện thoại, webcam USB, camera IP (Imou, Dahua, Hikvision, Ezviz, Tapo…)</span></div></li>
-        <li>${icon('drive')}<div><b>Lưu trên Google Drive của cửa hàng</b><br><span style="opacity:.85">Video là của cửa hàng, nằm trong Drive của cửa hàng</span></div></li>
+        <li>${icon('drive')}<div><b>Tự lưu lên đám mây</b><br><span style="opacity:.85">Không tốn bộ nhớ điện thoại, xem lại trên mọi máy</span></div></li>
         <li>${icon('shield')}<div><b>Bằng chứng khi khiếu nại</b><br><span style="opacity:.85">In mã đơn, người đóng, giờ lên video. Gửi link cho sàn chỉ một chạm</span></div></li>
       </ul>
     </section>
@@ -33,7 +33,7 @@ export function startSession(url, key, d, remember) {
   session.set({url, key, shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, keepDays: d.keepDays,
     shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0,
     role: d.role || 'owner', account: d.account || null, hosted: !!d.hosted, cloud: !!d.cloud, drive: d.drive || null, owner: d.owner || null,
-    features: d.features || {}, branches: d.branches || []});
+    features: d.features || {}, branches: d.branches || [], old: d.old || null});
   accounts.save({url, hosted: !!d.hosted, cloud: !!d.cloud, shopId: d.shopId || '', shopName: d.shopName, role: d.role || 'owner',
     name: d.account?.name || '', station: d.account?.station || '', branch: d.account?.branch || '', key: remember ? key : ''});
 }

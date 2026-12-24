@@ -107,22 +107,24 @@ class Rig extends EventTarget {
 
   // máy quét mã cầm tay (USB / Bluetooth) hoạt động như bàn phím: gõ rất nhanh rồi Enter
   listenKeyboard() {
-    let buf = '', last = 0, fast = 0;
+    let buf = '', last = 0, fast = 0, cut = 0;
     document.addEventListener('keydown', e => {
       if (!settings.get('keyboardScanner')) return;
       let t = e.target;
       if (t?.matches?.('select[data-type]') && e.key.length === 1) { t.blur(); e.preventDefault(); t = null; } // vừa chọn loại đơn xong quét ngay
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       if (typing) return;
-      const now = performance.now();
-      if (now - last > 120) { buf = ''; fast = 0; }
+      // giờ bấm phím thật, không phải giờ xử lý: máy khựng giữa lúc máy quét đang bắn thì mã không bị cụt đầu
+      const now = e.timeStamp || performance.now();
+      if (now - last > 120) { cut = buf.length > 2 && now - last < 800 ? 1 : 0; buf = ''; fast = 0; }
       last = now;
       if (e.key === 'Enter') {
         const code = buf.trim();
         buf = '';
         if (code.length >= settings.get('minLen') && fast >= code.length - 2) {
           e.preventDefault();
-          this.onKeyboardCode(code);
+          if (cut) { play('error', {say: 'Mã bị ngắt, quét lại'}); toast('Mã quét bị ngắt giữa chừng, hãy quét lại', 'warn', 4000); }
+          else this.onKeyboardCode(code);
         }
         return;
       }

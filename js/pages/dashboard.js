@@ -23,19 +23,23 @@ export function render(page, {topRight, go}) {
   days = +$('#days').value;
   $('#days').onchange = e => { days = +e.target.value; load(true); };
 
-  async function load(force, btn) {
+  async function load(force, btn, quiet) {
     const who = session.get()?.key || '';
     if (cache && cache.who !== who) cache = null;
     if (!force && cache && Date.now() - cache.at < 60000 && cache.days === days) return draw(cache);
     if (!cache) page.innerHTML = skeleton();
     setBusy(btn, true);
     try {
+      // tự làm mới mỗi phút: chưa có đơn nào mới hay bị sửa thì thôi
+      const day = new Date().getDate(), old = quiet && cache && cache.days === days && cache.day === day ? cache : null;
+      const first = await call('list', {limit: 8, rev: old?.rev || ''}, {timeout: 60000});
+      if (first.same && old) { old.at = Date.now(); return; }
       const [stats, recent, storage] = await Promise.all([
         call('stats', {days}, {timeout: 60000}),
-        call('list', {limit: 8}, {timeout: 60000}),
+        first,
         call('settings', {}, {timeout: 60000}).catch(() => ({})),
       ]);
-      cache = {at: Date.now(), days, who, stats, recent: recent.items, storage};
+      cache = {at: Date.now(), day, rev: recent.rev || '', days, who, stats, recent: recent.items, storage};
       if (page.isConnected) draw(cache);
     } catch (e) {
       if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('wifi-off', 'xl')}<h3>Không tải được số liệu</h3><p>${esc(e.message)}</p><button class="btn pri" id="retry">${icon('refresh')}Thử lại</button></div>`;
@@ -87,7 +91,7 @@ export function render(page, {topRight, go}) {
   }
   load(false);
   // tự làm mới số liệu khi quay lại ứng dụng / mỗi phút
-  const onRefresh = e => { if (e.detail?.force) e.detail.wait(load(true)); else if (!document.querySelector('.overlay')) load(true); };
+  const onRefresh = e => { if (e.detail?.force) e.detail.wait(load(true)); else if (!document.querySelector('.overlay')) load(true, null, true); };
   window.addEventListener('qd:refresh', onRefresh);
   const onPend = () => { const b = $('#pendBox', page); if (b) b.innerHTML = pendCard(); };
   pendEvents.addEventListener('change', onPend);

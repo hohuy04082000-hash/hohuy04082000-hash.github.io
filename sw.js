@@ -1,17 +1,26 @@
 // Bộ nhớ đệm để ứng dụng dùng được khi mất mạng.
-// 4.0: mã ứng dụng lấy MỚI từ mạng trước (luôn là bản mới nhất), mất mạng mới dùng bản đã lưu.
-// Mỗi lần phát hành bản mới: tăng VERSION -> ứng dụng tự cài bản mới (không cần bấm Cập nhật).
-const VERSION = 'qd-5.0.9';
+// 5.1: mỗi bản nằm trọn trong bộ nhớ đệm của nó. Bản mới tải sẵn ngầm, chỉ đổi sang khi js/update.js cho phép (trang được làm mới, video đã tải hết).
+// Mỗi lần phát hành: tăng VERSION, rồi chạy node tools/ma-kiem.js để ghi lại mã kiểm của từng tệp.
+const VERSION = 'qd-5.1.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/util.js', 'js/ui.js', 'js/store.js', 'js/api.js', 'js/db.js', 'js/uploader.js',
   'js/scanner.js', 'js/scan-worker.js', 'js/station.js', 'js/rig.js', 'js/license.js', 'js/carrier.js', 'js/sound.js', 'js/admin.js', 'admin.html', 'ket-noi.html', 'js/connect.js',
-  'js/install.js', 'js/pay.js', 'js/chat.js', 'js/devices.js', 'js/handover.js', 'js/live.js', 'js/pending.js', 'js/contact.js', 'js/awake.js', 'js/pages/auth.js', 'js/pages/record.js', 'js/pages/orders.js', 'js/pages/scan.js', 'js/pages/dashboard.js', 'js/pages/settings.js', 'js/sync.js', 'js/labels.js',
+  'js/install.js', 'js/pay.js', 'js/chat.js', 'js/devices.js', 'js/handover.js', 'js/live.js', 'js/pending.js', 'js/contact.js', 'js/update.js', 'js/move.js', 'js/awake.js', 'js/pages/auth.js', 'js/pages/record.js', 'js/pages/orders.js', 'js/pages/scan.js', 'js/pages/dashboard.js', 'js/pages/settings.js', 'js/sync.js', 'js/labels.js',
   'lib/zxing-reader.js', 'lib/zxing_reader.wasm', 'lib/qrcode.js',
   'img/icon-192.png', 'img/icon-512.png', 'img/apple-touch-icon.png',
 ];
+// mã kiểm từng tệp: máy chủ trung gian còn giữ tệp cũ thì không cài, lần sau thử lại (không để lẫn hai bản)
+const SUMS = {"./":"befd03407dac","index.html":"befd03407dac","manifest.webmanifest":"1bfc9b086f93","css/app.css":"821ec2e6aaec","js/main.js":"8a6a522a4569","js/util.js":"0024f899a954","js/ui.js":"24f127e1fb7f","js/store.js":"8e6bbca7ed98","js/api.js":"828c9f7af1a5","js/db.js":"1f8e56e11ea6","js/uploader.js":"f38573a43c1a","js/scanner.js":"e2f0aa759755","js/scan-worker.js":"1b39bbd8dea2","js/station.js":"9beedacd9648","js/rig.js":"6ba6f1957123","js/license.js":"370f8a5dd2ba","js/carrier.js":"14313d9f8d2d","js/sound.js":"b12a98891898","js/admin.js":"e4168220d54d","admin.html":"18fe4ef8bd5e","ket-noi.html":"020beb341de4","js/connect.js":"64ecd22e1a06","js/install.js":"339dcda9cd28","js/pay.js":"a4a8744b413a","js/chat.js":"b879e2962c0e","js/devices.js":"b80c31ec455e","js/handover.js":"0e1b4dc2fab1","js/live.js":"354961687cf7","js/pending.js":"23fafc1563aa","js/contact.js":"a6fcd8d3b652","js/update.js":"d64f3a2563ad","js/move.js":"8baedda6cb66","js/awake.js":"1bd849418bad","js/pages/auth.js":"67fc4d0ccdb8","js/pages/record.js":"93af0ea60ae7","js/pages/orders.js":"61822f701fcc","js/pages/scan.js":"da612713a02e","js/pages/dashboard.js":"2df5df2ea184","js/pages/settings.js":"412dd77c52b3","js/sync.js":"4489192fd8e1","js/labels.js":"33a74569fe69","lib/zxing-reader.js":"456a27a109cf","lib/zxing_reader.wasm":"98354cd653ca","lib/qrcode.js":"18ae399f8118","img/icon-192.png":"7c151c238abe","img/icon-512.png":"750d4c0bcb48","img/apple-touch-icon.png":"1d0867b029b1"};
+const sum = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].slice(0, 6).map(x => x.toString(16).padStart(2, '0')).join('');
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))));
+  e.waitUntil(caches.open(VERSION).then(c => Promise.all(FILES.map(async f => {
+    const r = await fetch(f, {cache: 'reload'});
+    if (!r.ok) throw new Error(f + ' ' + r.status);
+    const b = await r.arrayBuffer();
+    if (SUMS[f] && SUMS[f] !== await sum(b)) throw new Error('chưa đúng bản: ' + f);
+    await c.put(f, new Response(b, {headers: {'content-type': r.headers.get('content-type') || 'application/octet-stream'}}));
+  }))));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
@@ -27,40 +36,31 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(l => {
-    const c = l.find(x => x.url.startsWith(self.registration.scope) && !x.url.includes('admin.html'));
+    const adm = url.includes('admin.html'), c = l.find(x => x.url.startsWith(self.registration.scope) && x.url.includes('admin.html') === adm);
     if (!c) return self.clients.openWindow(url);
     c.postMessage({go: url}); // không tải lại trang: có thể đang quay đơn
     return c.focus();
   }));
 });
 self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
-// thư viện, ảnh: ít đổi -> lấy từ bộ nhớ đệm cho nhanh
-const STATIC = /\/(lib|img)\//;
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('.zip')) return;
   if (/\/(config\.json|[^/]+\.gs\.txt)$/.test(url.pathname)) return; // luôn lấy bản mới từ mạng
+  if (/\/(sw\.js|[^/]+\.enc)$/.test(url.pathname)) return;
   const save = r => {
-    if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
+    if (r.ok && r.type === 'basic' && !url.search) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
     return r;
   };
-  if (STATIC.test(url.pathname)) {
-    e.respondWith(caches.match(e.request, {ignoreSearch: true}).then(hit => hit || fetch(e.request).then(save)));
-    return;
-  }
-  // mạng trước (chờ tối đa 4 giây), lỗi / mất mạng thì dùng bản đã lưu
-  e.respondWith(new Promise(resolve => {
-    let done = false;
-    const fallback = () => caches.match(e.request, {ignoreSearch: true}).then(hit => hit || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined));
-    const timer = setTimeout(() => fallback().then(hit => { if (!done && hit) { done = true; resolve(hit); } }), 4000);
-    fetch(e.request, {cache: 'no-cache'}).then(r => {
-      clearTimeout(timer);
-      if (done) { save(r); return; }
-      done = true;
-      resolve(r.ok ? save(r) : fallback().then(hit => hit || r));
-    }).catch(() => {
-      clearTimeout(timer);
-      if (!done) { done = true; resolve(fallback().then(hit => hit || Response.error())); }
-    });
-  }));
+  // tệp của bản đang dùng: lấy trong bộ nhớ đệm; thiếu (bộ nhớ bị dọn) thì lấy từ mạng, trang lạ thì mở trang chính
+  e.respondWith((async () => {
+    const c = await caches.open(VERSION);
+    const hit = await c.match(e.request, {ignoreSearch: true});
+    if (hit) return hit;
+    try { return save(await fetch(e.request)); } catch (x) {
+      const m = e.request.mode === 'navigate' && await c.match('index.html');
+      if (m) return m;
+      throw x;
+    }
+  })());
 });

@@ -215,7 +215,8 @@ export function render(page, {topRight, go}) {
       recording: '<span class="pill rec"><span class="dot pulse"></span>Đang quay</span>',
       error: '<span class="pill bad">Lỗi</span>',
     }[st.state];
-    el.querySelector('[data-pill]').innerHTML = pill;
+    const dead = st.dead;
+    el.querySelector('[data-pill]').innerHTML = dead ? '<span class="pill bad">Mất camera</span>' : pill;
     const who = st.order ? st.order.staff : st.cfg.staff;
     // ô camera hiện tên người đóng (không còn "bàn"); chỉ quản lý đổi được tên
     const nEl = el.querySelector('.tile-name');
@@ -223,8 +224,8 @@ export function render(page, {topRight, go}) {
     nEl.title = 'Người đóng hàng (chỉ quản lý đổi được, trong Cài đặt → Camera)';
     el.querySelector('[data-staff]').className = 'hide';
     const ph = el.querySelector('[data-ph]');
-    ph.classList.toggle('hide', on);
-    st.canvas.style.visibility = on ? 'visible' : 'hidden';
+    ph.classList.toggle('hide', on && !dead);
+    st.canvas.style.visibility = on && !dead ? 'visible' : 'hidden';
     el.querySelector('[data-layer]').classList.toggle('hide', !on);
     el.querySelector('[data-aim]').classList.toggle('hide', photo);
     el.querySelector('[data-safe]').classList.toggle('hide', !photo);
@@ -236,6 +237,7 @@ export function render(page, {topRight, go}) {
           : `${icon(photo ? 'truck' : 'video', 'xl')}<div>${photo ? 'Chế độ chụp ảnh bàn giao · camera đang tắt' : 'Camera đang tắt'}</div><button class="btn pri lg" data-retry>${icon('power')}Bật camera</button>`;
       ph.querySelector('[data-retry]')?.addEventListener('click', async () => { await rig.startOne(st); update(); });
     }
+    else if (dead) ph.innerHTML = `${icon('alert', 'xl')}<div style="max-width:420px"><b>Mất hình camera, chưa quay được đơn mới</b><br>${esc(st.lostWhy || 'Đang thử mở lại camera…')}</div>`;
     const o = st.order;
     el.querySelector('[data-end]').disabled = !o;
     el.querySelector('[data-end]').classList.toggle('hide', photo);

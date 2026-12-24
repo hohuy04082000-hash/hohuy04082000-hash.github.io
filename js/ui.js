@@ -147,7 +147,7 @@ export function promptBox(title, {label = '', value = '', placeholder = '', ok =
   return new Promise(res => {
     let v = null;
     const d = dialog({
-      title,
+      title: esc(title),
       body: `<div class="field">${label ? `<label>${esc(label)}</label>` : ''}
         <input class="input" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" autofocus autocomplete="off">
         ${hint ? `<div class="hint">${hint}</div>` : ''}</div>`,

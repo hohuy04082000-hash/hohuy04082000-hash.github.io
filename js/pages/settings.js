@@ -548,7 +548,7 @@ function nhan(el) {
   const draw = () => {
     const l = flagLabels();
     el.innerHTML = card('Nhãn gắn cờ đơn hàng', `
-      <p class="small muted">Tạo bao nhiêu nhãn cũng được (khiếu nại, thiếu hàng, hàng lỗi, đổi trả…). Mỗi đơn gắn được <b>nhiều nhãn</b> cùng lúc. Đơn có cờ hoặc được đánh dấu ★ <b>không bị tự xóa</b>. Nhãn dùng chung cho cả cửa hàng.</p>
+      <p class="small muted">Tạo bao nhiêu nhãn cũng được (khiếu nại, thiếu hàng, hàng lỗi, đổi trả…). Mỗi đơn gắn được <b>nhiều nhãn</b> cùng lúc. Đơn <b>gắn cờ không bị tự xóa</b>; đơn chỉ đánh dấu ★ vẫn bị xóa khi đến hạn. Nhãn dùng chung cho cả cửa hàng.</p>
       <div class="list">${l.map((x, i) => `
         <div class="list-item"><button class="mark-dot" data-color="${i}" style="--m:${esc(x.color || colorFor(x.name))}" title="Đổi màu"></button>
           <div class="grow"><span class="flag-chip" style="--c:${esc(x.color || colorFor(x.name))}">${icon('flag', 's')}${esc(x.name)}</span></div>

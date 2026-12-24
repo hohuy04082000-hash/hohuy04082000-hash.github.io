@@ -2,7 +2,7 @@
 import {play} from './sound.js';
 import {call} from './api.js';
 import {queue} from './db.js';
-import {session, recent, deviceId} from './store.js';
+import {session, recent, deviceId, moved} from './store.js';
 import {pad, safeName, sleep} from './util.js';
 
 const CHUNK = 4 * 1024 * 1024; // bội số của 256KB (yêu cầu của Google Drive)
@@ -46,6 +46,7 @@ class Uploader extends EventTarget {
     this.mem = new Map(); // bộ nhớ máy đầy: video giữ tạm trong app, ưu tiên tải thẳng lên
     this.fails = {};      // số lần lỗi của từng video: video lỗi xếp ra sau, không chặn video khác
     this.live = new Map(); // video đang tải dở từ lúc còn quay: chờ gửi xong đoạn cuối rồi mới tải tiếp phần còn lại
+    this.hold = null;
     this.put = null;      // đang gửi một đoạn: {ctl, at}
   }
   emit() { this.dispatchEvent(new Event('change')); }
@@ -55,6 +56,14 @@ class Uploader extends EventTarget {
     let every = [];
     try { every = await queue.all(); } catch (e) { if (!this.mem.size) throw e; }
     every = [...every.filter(i => !this.mem.has(i.id)), ...this.mem.values()];
+    // video quay lúc cửa hàng còn ở loại cũ: đưa sang cửa hàng mới, phiên tải dở ở kho cũ thì bỏ
+    for (const i of every) {
+      const to = i.meta.shop && moved.to(i.meta.shop);
+      if (!to || i.id === this.current?.id) continue;
+      i.meta = {...i.meta, shop: to, moved: 1};
+      localStorage.removeItem(upKey(i.id));
+      if (!this.mem.has(i.id)) await queue.put(i).catch(() => {});
+    }
     const all = every.filter(mine);
     const other = every.filter(i => !mine(i));
     this.foreign = other.length;
@@ -124,6 +133,7 @@ class Uploader extends EventTarget {
         const nf = i => this.fails[i.id] || 0;
         all.sort((a, b) => nf(a) - nf(b) || a.meta.start - b.meta.start);
         const it = all[0];
+        if (this.hold) { await this.hold; continue; } // đang chuyển cửa hàng sang loại mới: chờ xong rồi tải sang đó
         try {
           await this.one(it);
           delete this.fails[it.id];
@@ -170,7 +180,7 @@ class Uploader extends EventTarget {
     const name = fileName(meta, mime);
     const key = upKey(it.id);
     let prog = JSON.parse(localStorage.getItem(key) || 'null');
-    const {ukey, shop, shopName, ...m0} = meta;
+    const {ukey, shop, shopName, moved: mv, ...m0} = meta;
     meta = m0;
     const base = {mimeType: mime, total: blob.size, meta};
     // tải bằng tài khoản của người đã quay (ghi đúng tên nhân viên); tài khoản đó đổi mật khẩu thì dùng tài khoản đang đăng nhập
@@ -213,6 +223,8 @@ class Uploader extends EventTarget {
       } else offset = r.next;
     }
     if (!prog?.session) {
+      // vừa đổi cửa hàng: có thể đơn đã lên máy chủ cũ và được chép sang rồi
+      if (mv) { const x = await this.already(api, meta, 0); if (x) return this.finish(it, key, x); }
       const r = await api('init', {...base, name, size: blob.size, origin: location.origin, deviceId: deviceId()});
       prog = {session: r.session, direct: !!r.direct && !directOff()};
       localStorage.setItem(key, JSON.stringify(prog));

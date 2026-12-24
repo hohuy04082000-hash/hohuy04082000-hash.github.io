@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.0.9',
+  version: '5.1.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -51,6 +51,32 @@ export const accounts = {
   byName(name) {
     const n = String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
     return this.list().find(x => String(x.shopName || '').trim().replace(/\s+/g, ' ').toLowerCase() === n);
+  },
+};
+
+// ---------------------------------------------------------------- cửa hàng loại cũ đã chuyển sang loại mới
+export const moved = {
+  /** nhãn cửa hàng mới của một video quay lúc còn ở loại cũ */
+  to(tag) { return read('moved', {})[tag] || ''; },
+  /** đổi mọi thứ máy này nhớ về cửa hàng cũ sang mã cửa hàng mới */
+  apply(old, id, s, url, name) {
+    const m = read('moved', {}); m[old] = id; write('moved', m);
+    // sổ đơn trùng, đơn vừa quay
+    Object.keys(localStorage).forEach(k => {
+      const i = k.indexOf('@' + old + '|');
+      if (i < 0 || !k.startsWith(K)) return;
+      const to = k.slice(0, i) + '@' + id + k.slice(i + 1 + old.length);
+      if (localStorage.getItem(to) == null) localStorage.setItem(to, localStorage.getItem(k));
+      localStorage.removeItem(k);
+    });
+    const y = read('sync', {});
+    if (String(y.acc || '').startsWith(old + '|')) write('sync', {...y, acc: id + y.acc.slice(old.length)});
+    const p = read('pend_sent', []);
+    if (p.includes(old)) write('pend_sent', [...p.filter(x => x !== old && x !== id), id]);
+    // tài khoản đã lưu trên máy
+    const l = read('accounts', []), same = a => s.hosted ? a.hosted && a.shopId === s.shopId : a.url === s.url;
+    const seen = new Set();
+    write('accounts', l.map(a => same(a) ? {...a, url, hosted: true, cloud: true, shopId: id, shopName: name, id: 'h:' + id + '|' + a.id.split('|').slice(1).join('|')} : a).filter(a => !seen.has(a.id) && seen.add(a.id)));
   },
 };
 

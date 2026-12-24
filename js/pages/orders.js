@@ -49,6 +49,7 @@ export function render(page, {topRight}) {
   const branches = isOwner() ? (session.get()?.branches || []) : [];
   let all = null; // khi lọc theo đơn vị vận chuyển: toàn bộ kết quả đã lọc ở máy
   let items = [], got = 0, total = 0, loading = false, lastItems = null;
+  let rev = {}; // dấu bản danh sách đang hiện: tự làm mới mỗi phút chỉ tải lại khi có thay đổi
 
   topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
   page.innerHTML = `
@@ -160,8 +161,11 @@ export function render(page, {topRight}) {
         return;
       }
       all = null;
-      const d = await call('list', {...query(), offset: got, limit: PAGE}, {timeout: 45000});
+      const qk = JSON.stringify(query()) + new Date().getDate();
+      const d = await call('list', {...query(), offset: got, limit: PAGE, ...(reset ? {rev: quiet && rev.k === qk ? rev.v : ''} : {})}, {timeout: 45000});
       if (my !== load.seq) return;
+      if (d.same) { items = uniq(lastItems); got = lastItems.length; return; } // không có đơn nào mới hay bị sửa
+      if (reset) rev = {k: qk, v: d.rev || ''};
       if (quiet && reset && JSON.stringify(d.items) === JSON.stringify(lastItems)) { items = uniq(d.items); got = d.items.length; total = d.total; return; }
       if (reset) lastItems = d.items;
       items = uniq(items.concat(d.items)); got += d.items.length;
@@ -379,12 +383,13 @@ export function openDetail(it, onChange) {
     const cur = flagsOf(it);
     const names = [...new Set([...flagLabels().map(l => l.name), ...cur])];
     flagBox.innerHTML = names.map(n => `<button type="button" class="flag-chip pick ${cur.includes(n) ? 'on' : ''}" data-fl="${esc(n)}" style="--c:${labelColor(n)}">${icon('flag', 's')}${esc(n)}</button>`).join('');
-    $$('[data-fl]', flagBox).forEach(x => x.onclick = () => setFlags(cur.includes(x.dataset.fl) ? cur.filter(v => v !== x.dataset.fl) : [...cur, x.dataset.fl]));
+    $$('[data-fl]', flagBox).forEach(x => x.onclick = () => setFlag(x.dataset.fl, !cur.includes(x.dataset.fl)));
   };
-  async function setFlags(next) {
+  // chỉ gửi đúng nhãn vừa bấm: người khác gắn cờ cùng lúc trên máy khác không bị mất
+  async function setFlag(n, on) {
     flagBox.style.opacity = .5;
     try {
-      const r = await call('update', {id: it.id, flags: next});
+      const r = await call('update', {id: it.id, ...(session.get()?.cloud ? {[on ? 'addFlag' : 'delFlag']: n} : {flags: on ? [...flagsOf(it), n] : flagsOf(it).filter(v => v !== n)})});
       Object.assign(it, r.item);
       onChange?.(r.item);
     } catch (ex) { toast(ex.message, 'bad'); } finally { flagBox.style.opacity = 1; drawFlags(); }
@@ -396,7 +401,7 @@ export function openDetail(it, onChange) {
       const n = addFlagLabel(inp.value);
       if (!n) return;
       inp.value = '';
-      if (!flagsOf(it).includes(n)) setFlags([...flagsOf(it), n]);
+      if (!flagsOf(it).includes(n)) setFlag(n, true);
     };
     $('[data-addflag]', b).onclick = add;
     $('[data-newflag]', b).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
@@ -428,12 +433,16 @@ export function openDetail(it, onChange) {
     } catch (ex) { setBusy(btn, false); toast(ex.message, 'bad'); }
   };
   $('[data-assign]', b)?.addEventListener('click', () => d.close());
+  // chỉ gửi ô đã sửa: mở sẵn đơn rồi bấm Lưu không xóa ghi chú người khác vừa ghi
+  const was = {note: $('[data-note]', b)?.value, type: $('[data-type]', b)?.value};
   $('[data-save]', b).onclick = async e => {
-    const btn = e.currentTarget;
+    const btn = e.currentTarget, now = {note: $('[data-note]', b).value, type: $('[data-type]', b).value}, ch = {};
+    for (const k of ['note', 'type']) if (now[k] !== was[k]) ch[k] = now[k];
+    if (!Object.keys(ch).length) return toast('Chưa có gì thay đổi');
     setBusy(btn, true);
     try {
-      const r = await call('update', {id: it.id, note: $('[data-note]', b).value, type: $('[data-type]', b).value});
-      Object.assign(it, r.item);
+      const r = await call('update', {id: it.id, ...ch});
+      Object.assign(it, r.item); Object.assign(was, now);
       toast('Đã lưu');
       onChange?.(r.item);
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }

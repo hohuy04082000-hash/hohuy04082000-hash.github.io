@@ -3,6 +3,7 @@ import {$, $$, esc, fmtNum, fmtDate, fmtDateTime, relDay, copyText, debounce} fr
 import {icon, toast, dialog, confirmBox, promptBox, setBusy} from './ui.js';
 import {call, sha256, passKey} from './api.js';
 import {APP} from './store.js';
+import {watchUpdates} from './update.js';
 
 const root = document.getElementById('app');
 const LOGO = `<img class="brand-logo" src="img/icon-192.png" alt="">`;
@@ -58,12 +59,21 @@ const CLOUD_IDS = new Set();
 const SHOP_ACTIONS = {shopGet: 1, shopUpdate: 1, shopExtend: 1, shopDelete: 1, deviceRemove: 1, shopOwnerPassword: 1, shopBranches: 1, shopBranchSave: 1, shopBranchDelete: 1};
 const cloudApi = (action, body = {}) => api(action, body, {url: CLOUD});
 const sumKeys = ['total', 'trial', 'active', 'expired', 'locked', 'pending', 'online24h', 'devices', 'ordersMonth', 'newThisMonth', 'outdatedScript'];
+/** Con số tổng quan của các cửa hàng loại cũ còn lại */
+function countShops(l) {
+  const now = Date.now(), m0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime(), n = f => l.filter(f).length, sum = k => l.reduce((a, s) => a + (s[k] || 0), 0);
+  return {total: l.length, ...Object.fromEntries(['trial', 'active', 'expired', 'locked', 'pending'].map(k => [k, n(s => s.effStatus === k)])), online24h: n(s => now - s.seen < 864e5), devices: sum('devices'), ordersMonth: sum('month'),
+    newThisMonth: n(s => s.created >= m0), outdatedScript: 0, expiring: l.filter(s => !['expired', 'locked'].includes(s.effStatus) && s.daysLeft != null && s.daysLeft <= 7), newest: l};
+}
 async function api(action, body = {}, opt = {}) {
   const a = adm.get();
   if (CLOUD && !opt.url) {
     if (SHOP_ACTIONS[action] && CLOUD_IDS.has(body.shopId)) return api(action, body, {...opt, url: CLOUD});
     if (action === 'shops' || action === 'overview') {
-      const [g, c] = await Promise.all([api(action, body, {...opt, url: a.url}), api(action, body, {...opt, url: CLOUD}).catch(e => ({cloudError: e.message}))]);
+      const [g0, c] = await Promise.all([api('shops', body, {...opt, url: a.url}), api(action, body, {...opt, url: CLOUD}).catch(e => ({cloudError: e.message}))]);
+      // cửa hàng loại cũ: báo cho máy chủ mới biết gói và hạn dùng để lúc chuyển giữ nguyên; đã chuyển rồi thì ẩn dòng cũ
+      const mv = c.cloudError ? {} : (await api('oldReg', {shops: g0.shops}, {...opt, url: CLOUD}).catch(() => ({}))).moved || {};
+      const left = g0.shops.filter(x => !mv[x.id]), g = action === 'shops' ? {...g0, shops: left} : countShops(left);
       if (c.cloudError) return {...g, cloudError: c.cloudError};
       if (action === 'shops') {
         c.shops.forEach(x => CLOUD_IDS.add(x.id));
@@ -278,6 +288,7 @@ function passwordStep(box, url, initialized, msg = '') {
 // ================================================================ khung
 const ROUTES = {
   'tong-quan': {title: 'Tổng quan', icon: 'chart', render: pOverview},
+  'bao-cao': {title: 'Báo cáo', icon: 'bell', render: pReport, cloud: true},
   'cua-hang': {title: 'Cửa hàng', icon: 'store', render: pShops},
   'goi': {title: 'Gói & tính năng', icon: 'package', render: pPlans},
   'cau-hinh': {title: 'Cấu hình chung', icon: 'sliders', render: pConfig},
@@ -290,7 +301,7 @@ const ROUTES = {
 
 function shell() {
   const nav = Object.entries(ROUTES).filter(([, r]) => !r.cloud || CLOUD).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span></a>`).join('');
-  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'tro-ly' && k !== 'kho' && k !== 'goi' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
+  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'bao-cao' && k !== 'tro-ly' && k !== 'kho' && k !== 'goi' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
   root.innerHTML = `<div class="app">
     <aside class="side">
       <div class="brand">${LOGO}<div><div class="brand-name">Quản trị</div><div class="brand-sub">Nhà cung cấp · ${esc(APP.short)}</div></div></div>
@@ -346,8 +357,8 @@ async function pOverview(page, top) {
       const kpi = (ic, label, val, sub, href) => `<a class="card kpi" ${href ? `href="${href}"` : ''} style="text-decoration:none;color:inherit"><div class="label small muted">${icon(ic, 's')}${label}</div><div class="val">${val}</div><div class="sub">${sub}</div></a>`;
       page.innerHTML = `
         ${o.cloudError ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">Không kết nối được máy chủ đám mây: ${esc(o.cloudError)}</div></div>` : ''}
-        ${storeAlerts(o.stores)}
-        <div class="row mb adm-quick">${[['goi', 'package', 'Gói & giá'], CLOUD && ['thanh-toan', 'qr', 'Thanh toán'], CLOUD && ['kho', 'drive', 'Kho lưu trữ'], CLOUD && ['tro-ly', 'chat', 'Khách cần gọi'], ['nhat-ky', 'file', 'Nhật ký']].filter(Boolean).map(([h, i, t]) => `<a class="btn sm" href="#/${h}">${icon(i, 's')}${t}</a>`).join('')}</div>
+        ${CLOUD ? '<div id="repBox"></div>' : storeAlerts(o.stores)}
+        <div class="row mb adm-quick">${[CLOUD && ['bao-cao', 'bell', 'Báo cáo hàng ngày'], ['goi', 'package', 'Gói & giá'], CLOUD && ['thanh-toan', 'qr', 'Thanh toán'], CLOUD && ['kho', 'drive', 'Kho lưu trữ'], CLOUD && ['tro-ly', 'chat', 'Khách cần gọi'], ['nhat-ky', 'file', 'Nhật ký']].filter(Boolean).map(([h, i, t]) => `<a class="btn sm" href="#/${h}">${icon(i, 's')}${t}</a>`).join('')}</div>
         ${o.pending ? `<div class="alert mb">${icon('clock')}<div class="grow"><b>${o.pending} cửa hàng đang chờ duyệt.</b> <a href="#/cua-hang?st=pending">Xem và kích hoạt</a></div></div>` : ''}
         ${o.outdatedScript ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">${o.outdatedScript} cửa hàng đang dùng mã Google cũ. Ứng dụng của họ sẽ hiện hướng dẫn cập nhật.</div></div>` : ''}
         <div class="grid grid-4 mb">
@@ -361,6 +372,7 @@ async function pOverview(page, top) {
           ${card('Mới đăng ký', o.newest.length ? miniList(o.newest, s => `${pill(s.effStatus)}<div class="xs faint mt-s">${relDay(s.created)}</div>`) : '<p class="small muted">Chưa có cửa hàng nào. Khi khách cài đặt ứng dụng, cửa hàng sẽ tự xuất hiện ở đây.</p>')}
         </div>`;
       $$('[data-shop]', page).forEach(el => el.onclick = () => openShop(el.dataset.shop, () => load()));
+      repCard($('#repBox', page));
     } catch (e) { if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
     finally { setBusy(btn, false); }
   }
@@ -379,7 +391,7 @@ async function pShops(page, top) {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   let st = params.get('st') || '', q = '', shops = [];
   refreshBtn(top, btn => load(btn));
-  const FILTERS = [['', 'Tất cả'], ['trial', 'Dùng thử'], ['active', 'Đang dùng'], ['expired', 'Hết hạn'], ['locked', 'Bị khóa'], ['pending', 'Chờ duyệt'], ...(CLOUD ? [['cloud', '☁ Tự đăng ký']] : [])];
+  const FILTERS = [['', 'Tất cả'], ['trial', 'Dùng thử'], ['active', 'Đang dùng'], ['expired', 'Hết hạn'], ['locked', 'Bị khóa'], ['pending', 'Chờ duyệt'], ...(CLOUD ? [['old', 'Loại cũ, chờ chuyển']] : [])];
   page.innerHTML = `
     <div class="toolbar"><div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm tên, email, mã cửa hàng, ghi chú…" autocomplete="off"></div>
       <button class="btn pri" id="newShop">${icon('plus')}Tạo cửa hàng</button></div>
@@ -392,7 +404,7 @@ async function pShops(page, top) {
 
   function draw() {
     $$('#ft [data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === st));
-    const stOk = (s, k) => !k || (k === 'cloud' ? s.kind === 'cloud' : s.effStatus === k);
+    const stOk = (s, k) => !k || (k === 'old' ? s.kind !== 'cloud' : s.effStatus === k);
     FILTERS.forEach(([k]) => { const el = $(`[data-n="${k}"]`); if (el) el.textContent = shops.filter(s => stOk(s, k)).length; });
     const list = shops.filter(s => stOk(s, st) &&
       (!q || [s.name, s.email, s.id, s.note, s.contact, s.phone, s.owner?.name].join(' ').toLowerCase().includes(q)));
@@ -402,7 +414,7 @@ async function pShops(page, top) {
     res.innerHTML = `<div class="card adm-table shop-table"><table class="table"><thead><tr>
       <th>Cửa hàng</th><th>Gói</th><th>Trạng thái</th><th>Hạn dùng</th><th class="num">Thiết bị</th><th class="num">Đơn tháng</th><th>Hoạt động</th></tr></thead><tbody>
       ${list.map(s => `<tr data-shop="${esc(s.id)}">
-        <td><div class="row nowrap" style="gap:10px"><div class="avatar">${esc(initialsOf(s.name))}</div><div style="min-width:0"><b>${esc(s.name || 'Chưa đặt tên')}</b> ${s.kind === 'cloud' ? '<span class="pill" title="Tự đăng ký, video lưu kho của bạn">☁ Đám mây</span>' : driveBadge(s)}<div class="xs faint">${esc(s.email || (s.kind === 'cloud' ? [s.owner?.name, s.phone].filter(Boolean).join(' · ') : '') || s.id.slice(0, 8))}</div></div></div></td>
+        <td><div class="row nowrap" style="gap:10px"><div class="avatar">${esc(initialsOf(s.name))}</div><div style="min-width:0"><b>${esc(s.name || 'Chưa đặt tên')}</b> ${s.kind === 'cloud' || !CLOUD ? '' : '<span class="pill warn">Loại cũ</span>'}<div class="xs faint">${esc(s.email || (s.kind === 'cloud' ? [s.owner?.name, s.phone].filter(Boolean).join(' · ') : '') || s.id.slice(0, 8))}</div></div></div></td>
         <td>${esc(s.planName || s.plan)}</td><td>${pill(s.effStatus)}</td>
         <td><div class="small">${s.expires ? fmtDate(s.expires) : '—'}</div><div class="xs ${s.daysLeft != null && s.daysLeft <= 7 ? '' : 'faint'}" style="${s.daysLeft != null && s.daysLeft <= 7 ? 'color:var(--bad)' : ''}">${daysTxt(s.daysLeft)}</div></td>
         <td class="num">${s.devices}</td><td class="num">${fmtNum(s.month)}</td><td class="small muted">${seenTxt(s.seen)}</td></tr>`).join('')}
@@ -435,7 +447,9 @@ async function openShop(id, onChange) {
     const s = data.shop, L = s.license, devs = data.devices;
     const plan = CFG.plans[s.plan] || {features: {}};
     d.el.querySelector('.dialog-head h2').innerHTML = `${esc(s.name || 'Chưa đặt tên')} ${pill(L.status)}`;
-    d.body.innerHTML = `<div class="grid grid-2 adm-detail">
+    d.body.innerHTML = `${CLOUD && s.kind !== 'cloud' ? `<div class="alert warn mb">${icon('info')}<div class="grow small"><b>Cửa hàng loại cũ.</b> Khi chủ cửa hàng mở app bản mới, đơn hàng, chi nhánh, nhân viên tự chuyển sang loại mới, tên và mật khẩu giữ nguyên. Video cũ được chép dần sang kho của bạn.
+        <div class="mt-s"><button class="btn sm" id="okMove">Cho phép chuyển</button> <span class="muted">chỉ cần bấm nếu cửa hàng đã mở app mà chưa chuyển</span></div></div></div>` : ''}
+    <div class="grid grid-2 adm-detail">
       <div>
         ${card('Bản quyền', `
           <div class="form">
@@ -512,6 +526,10 @@ async function openShop(id, onChange) {
       catch (e) { toast(e.message, 'bad', 5000); setBusy(btn, false); }
     };
     const upd = (btn, patch, ok = 'Đã lưu') => run(btn, () => api('shopUpdate', {shopId: id, patch}), ok);
+    $('#okMove', b)?.addEventListener('click', async e => {
+      const btn = e.currentTarget; setBusy(btn, true);
+      try { await cloudApi('oldReg', {shops: [s], allow: s.id}); toast('Đã cho phép. Bảo chủ cửa hàng mở lại app'); } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
+    });
     $('#noExp', b).onclick = () => { $('#expires', b).value = ''; };
     $('#saveLic', b).onclick = e => {
       const v = $('#expires', b).value;
@@ -542,6 +560,7 @@ async function openShop(id, onChange) {
         ...(em != null ? {email: em, ownerName: $('#ownerName', b).value.trim(), ownerPhone: $('#ownerPhone', b).value.trim()} : {})};
       setBusy(btn, true);
       try {
+        if (s.kind !== 'cloud' && patch.name.toLowerCase() !== s.name.toLowerCase()) { const f = await cloudApi('nameFree', {name: patch.name}); if (f.free === false) throw new Error('Đã có cửa hàng tên "' + patch.name + '". Hãy chọn tên khác.'); }
         const r = await api('shopUpdate', {shopId: id, patch});
         data = r; toast('Đã lưu thông tin'); draw(); changed();
         if (r.connect) showConnect(r.shop.name, r.shop.email, r.connect);
@@ -616,8 +635,7 @@ function createShop(onDone) {
   const d = dialog({
     title: 'Tạo cửa hàng mới',
     body: `<form class="form" id="cs" autocomplete="off">
-      <div class="field"><label>Tên cửa hàng</label><input class="input" name="name" required maxlength="80" placeholder="vd: Shop Mẹ Bắp"><div class="hint">Đây là <b>tài khoản đăng nhập</b> của cửa hàng. Không trùng với cửa hàng khác.</div></div>
-      <div class="field"><label>Email Google Drive lưu video</label><input class="input" name="email" type="email" required autocapitalize="off" placeholder="vd: cuahang@gmail.com"><div class="hint">Video của cửa hàng lưu vào Drive của email này. Chủ email cần kết nối 1 lần.</div></div>
+      <div class="field"><label>Tên cửa hàng</label><input class="input" name="name" required minlength="2" maxlength="80" placeholder="vd: Shop Mẹ Bắp"><div class="hint">Đây là <b>tài khoản đăng nhập</b> của cửa hàng. Không trùng với cửa hàng khác.</div></div>
       <div class="grid grid-2">
         <div class="field"><label>Mật khẩu quản lý</label><input class="input" name="pw" type="text" required minlength="6" autocomplete="off" autocapitalize="off"></div>
         <div class="field"><label>Gói</label><select class="input" name="plan">${plans.map(([k, p]) => `<option value="${esc(k)}" ${k === CFG.defaultPlan ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
@@ -628,22 +646,32 @@ function createShop(onDone) {
         <div class="field"><label>SĐT quản lý</label><input class="input" name="ownerPhone" type="tel" maxlength="30"></div>
       </div>
       <div class="field"><label>Liên hệ khách (SĐT, Zalo…)</label><input class="input" name="contact" maxlength="200"></div>
+      <div class="hint">Video của cửa hàng lưu vào kho của bạn. Khách không cần email, đăng nhập là dùng được ngay.</div>
     </form>`,
     actions: [{label: 'Hủy'}, {label: 'Tạo cửa hàng', kind: 'pri', onClick: async () => {
       const f = $('#cs', d.body);
       if (!f.reportValidity()) return false;
       if (f.pw.value.length < 6) { toast('Mật khẩu tối thiểu 6 ký tự', 'bad'); return false; }
       try {
-        const r = await api('shopCreate', {name: f.name.value.trim(), email: f.email.value.trim(), ownerKey: await passKey(f.pw.value),
+        await cloudApi('shopCreate', {name: f.name.value.trim(), ownerKey: await passKey(f.pw.value),
           plan: f.plan.value, days: +f.days.value || 0, contact: f.contact.value.trim() || f.ownerPhone.value.trim(),
           ownerName: f.ownerName.value.trim(), ownerPhone: f.ownerPhone.value.trim()});
         toast('Đã tạo cửa hàng');
         onDone?.();
-        setTimeout(() => showConnect(f.name.value.trim(), f.email.value.trim(), r.connect, f.pw.value), 50);
+        setTimeout(() => showAccount(f.name.value.trim(), f.pw.value), 50);
       } catch (ex) { toast(ex.message, 'bad', 5000); return false; }
     }}],
   });
   if (!CFG) ensureConfig().then(() => { d.close(); createShop(onDone); }).catch(() => {});
+}
+function showAccount(name, pw) {
+  const msg = `Tài khoản ứng dụng Quay & Quản lý đơn\n- Mở ứng dụng: ${appBase()}\n- Tên cửa hàng: ${name}\n- Mật khẩu quản lý: ${pw}`;
+  dialog({
+    title: 'Gửi cho cửa hàng',
+    body: `<p class="small muted" style="margin-top:0">Gửi nội dung dưới đây cho khách qua Zalo/Messenger. Khách đăng nhập là dùng được ngay.</p>
+      <textarea class="input mono" rows="5" readonly style="font-size:13px">${esc(msg)}</textarea>`,
+    actions: [{label: 'Đóng'}, {label: 'Sao chép', kind: 'pri', onClick: async () => { await copyText(msg); toast('Đã sao chép'); if (navigator.share) navigator.share({text: msg}).catch(() => {}); return false; }}],
+  });
 }
 
 function showConnect(name, email, c, pw) {
@@ -835,6 +863,55 @@ function storeAlerts(stores) {
   return msgs.map(([k, m]) => `<div class="alert ${k} mb">${icon('alert')}<div class="grow small">${m}</div></div>`).join('');
 }
 
+// ================================================================ báo cáo hàng ngày
+const RK = {bad: ['bad', 'alert', 'Cần xử lý ngay'], warn: ['warn', 'alert', 'Cần để ý'], ok: ['ok', 'check', 'Đang ổn']};
+const repList = l => `<div class="list">${l.map(x => `<${x.go ? `a href="#/${esc(x.go)}"` : 'div'} class="list-item" style="text-decoration:none;color:inherit"><span class="pill ${RK[x.m]?.[0] || ''}">${icon(RK[x.m]?.[1] || 'info', 's')}</span>
+  <div class="grow" style="min-width:0"><b>${esc(x.t)}</b>${x.d ? `<div class="small muted">${esc(x.d)}</div>` : ''}</div></${x.go ? 'a' : 'div'}>`).join('')}</div>`;
+async function repCard(box) {
+  if (!box || !CLOUD) return;
+  try {
+    const {now: r} = await cloudApi('report'), l = r.items.filter(x => x.m !== 'ok');
+    if (!box.isConnected) return;
+    box.innerHTML = card(`Báo cáo hôm nay ${r.bad ? `<span class="pill bad">${r.bad} việc gấp</span>` : r.warn ? `<span class="pill warn">${r.warn} việc cần để ý</span>` : '<span class="pill ok">Mọi thứ đang ổn</span>'}`,
+      l.length ? repList(l.slice(0, 5)) + (l.length > 5 ? `<p class="small muted mt-s">và ${l.length - 5} việc khác</p>` : '') : '<p class="small muted">Không có gì sắp hết hạn, sắp hết mức miễn phí hay quá tải.</p>', '<a class="btn sm" href="#/bao-cao">Xem hết</a>');
+  } catch (e) { box.innerHTML = `<div class="alert warn mb">${icon('alert')}<div class="small">Chưa lấy được báo cáo: ${esc(e.message)}</div></div>`; }
+}
+const admDev = () => { let v = localStorage.getItem('qd_adm_dev'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('qd_adm_dev', v); } return v; };
+async function pReport(page, top) {
+  refreshBtn(top, btn => load(btn));
+  page.innerHTML = skeleton(6);
+  async function pushSet(on) {
+    if (!on) { await cloudApi('reportSub', {deviceId: admDev(), off: 1}); localStorage.removeItem('qd_adm_push'); return; }
+    if (!('PushManager' in window) || !('Notification' in window)) throw new Error(/iPhone|iPad/.test(navigator.userAgent) ? 'Trên iPhone: mở trang quản trị bằng Safari, bấm Chia sẻ → Thêm vào MH chính, rồi mở từ đó và bật lại' : 'Trình duyệt này không nhận được thông báo');
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Bạn chưa cho phép thông báo');
+    const reg = await navigator.serviceWorker.ready, {key} = await cloudApi('reportKey');
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))});
+    await cloudApi('reportSub', {deviceId: admDev(), sub: sub.toJSON()});
+    localStorage.setItem('qd_adm_push', '1');
+  }
+  const draw = d => {
+    const r = d.now, g = k => r.items.filter(x => x.m === k);
+    page.innerHTML = `<div style="max-width:860px">
+      ${['bad', 'warn', 'ok'].map(k => g(k).length ? card(`${RK[k][2]} <span class="pill ${RK[k][0]}">${g(k).length}</span>`, repList(g(k))) : '').join('')}
+      ${card('Nhận báo cáo mỗi sáng', `<label class="switch"><div><div style="font-weight:600">Gửi thông báo tới máy này</div><div class="hint">7 giờ sáng mỗi ngày. Trong ngày có việc gấp mới thì báo thêm.</div></div><input type="checkbox" id="rPush" ${localStorage.getItem('qd_adm_push') ? 'checked' : ''}></label>`)}
+      ${card('Khoản tự nhắc đến hạn', `<p class="small muted">Ghi các khoản bạn phải trả (Google One, tên miền, SePay…) để được nhắc trước 30 ngày.</p>
+        <div class="list">${d.dues.map((x, i) => `<div class="list-item"><div class="grow"><b>${esc(x.name)}</b><div class="small muted">${fmtDate(x.date)}</div></div><button class="btn sm ghost" data-due="${i}" aria-label="Xóa">${icon('trash', 's')}</button></div>`).join('')}</div>
+        <div class="row nowrap mt-s"><input class="input grow" id="dName" maxlength="80" placeholder="VD: Google One 5 TB"><input class="input" id="dDate" type="date" style="max-width:160px"><button class="btn" id="dAdd">Thêm</button></div>`)}
+      ${card('Các ngày trước', d.days.length ? d.days.map(x => `<details class="mb"><summary style="cursor:pointer"><b>${fmtDate(x.t)}</b> ${x.bad ? `<span class="pill bad">${x.bad} gấp</span>` : ''} ${x.warn ? `<span class="pill warn">${x.warn} để ý</span>` : ''} ${!x.bad && !x.warn ? '<span class="pill ok">ổn</span>' : ''}</summary>${x.items.length ? repList(x.items) : '<p class="small muted">Không có việc gì.</p>'}</details>`).join('') : '<p class="small muted">Báo cáo được lưu lúc 7 giờ sáng mỗi ngày, xem lại được 30 ngày.</p>')}</div>`;
+    const dues = l => cloudApi('report', {dues: l}).then(v => { if (page.isConnected) draw(v); }).catch(e => toast(e.message, 'bad'));
+    $$('[data-due]', page).forEach(b => b.onclick = async () => { if (await confirmBox(`Bỏ nhắc <b>${esc(d.dues[+b.dataset.due].name)}</b>?`, {ok: 'Bỏ'})) dues(d.dues.filter((_, i) => i !== +b.dataset.due)); });
+    $('#dAdd', page).onclick = () => { const n = $('#dName', page).value.trim(), v = $('#dDate', page).value; if (!n || !v) return toast('Nhập tên khoản và ngày đến hạn', 'bad'); dues([...d.dues, {name: n, date: new Date(v + 'T12:00:00').getTime()}]); };
+    $('#rPush', page).onchange = async e => { const c = e.target, on = c.checked; c.disabled = true; try { await pushSet(on); toast(on ? 'Đã bật, máy này vừa nhận một tin thử' : 'Đã tắt'); } catch (x) { c.checked = !on; toast(x.message, 'bad', 7000); } c.disabled = false; };
+  };
+  async function load(btn) {
+    setBusy(btn, true);
+    try { const d = await cloudApi('report'); if (page.isConnected) draw(d); }
+    catch (e) { page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
+    finally { setBusy(btn, false); }
+  }
+  await load();
+}
+
 async function pStores(page, top) {
   refreshBtn(top, btn => load(btn));
   page.innerHTML = skeleton(3);
@@ -980,7 +1057,16 @@ async function pPay(page, top) {
           hint: 'Xem mã ở danh sách <b>Mã thanh toán của khách</b> (hỏi khách tên cửa hàng). Cửa hàng được gia hạn ngay.'});
         if (!code) return;
         setBusy(b, true);
-        try { const r = await cloudApi('payConfirm', {code, tx: b.dataset.assign}); toast('Đã gia hạn đến ' + fmtDate(r.until)); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(b, false); }
+        const gan = force => cloudApi('payConfirm', {code, tx: b.dataset.assign, force});
+        try {
+          let r;
+          try { r = await gan(); } catch (ex) {
+            if (!/^Tiền chưa đủ/.test(ex.message)) throw ex;
+            if (!await confirmBox(`${esc(ex.message)}.<br>Vẫn gia hạn đủ thời gian cho cửa hàng này?`, {danger: true, ok: 'Vẫn gia hạn'})) return setBusy(b, false);
+            r = await gan(1);
+          }
+          toast('Đã gia hạn đến ' + fmtDate(r.until)); await load();
+        } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(b, false); }
       });
       $$('[data-ign]', page).forEach(b => b.onclick = async () => { try { await cloudApi('txIgnore', {id: b.dataset.ign}); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); } });
     } catch (e) { if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
@@ -1054,24 +1140,12 @@ async function pAccount(page, top) {
     ${card('Ứng dụng của khách', `<p class="small muted">Link ứng dụng cho khách:</p>
       <div class="row nowrap"><input class="input mono" readonly value="${esc(appUrl)}"><button class="btn" id="copyApp">${icon('copy')}Sao chép</button></div>
       <p class="small muted mt">Ứng dụng của khách tự cập nhật. Khi bạn cập nhật máy chủ có mã cửa hàng mới, cửa hàng tự lưu trữ thấy nút <b>Cập nhật</b>: chủ cửa hàng bấm, đăng nhập Google là xong, không phải sao chép mã.</p>`)}
-    ${card('Cửa hàng tự lưu trữ (Google của khách)', `<p class="small muted">Mã của ứng dụng được cài vào <b>tài khoản Google của khách</b>: video và dữ liệu đơn hàng nằm trong Google Drive của khách. Tạo link rồi gửi cho khách: khách mở link, đăng nhập Google, đặt tên và mật khẩu cửa hàng. Link dùng 1 lần, hạn 24 giờ.</p>
-      <div class="row mt"><button class="btn pri" id="instLink">${icon('link')}Tạo link cài cho khách</button></div><div id="instOut" class="mt-s"></div>`)}
     ${card('Bảo mật', `<div class="list">
       <div class="list-item"><div class="ico-box">${icon('lock')}</div><div class="grow"><b>Đổi mật khẩu quản trị</b><div class="small muted">Các trình duyệt khác đang đăng nhập sẽ phải đăng nhập lại</div></div><button class="btn" id="chPw">Đổi</button></div>
       <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất</b><div class="small muted">Trên trình duyệt này</div></div><button class="btn danger" id="out">Đăng xuất</button></div></div>`)}
     <p class="center xs faint">Bảng quản trị · ứng dụng phiên bản ${esc(APP.version)}</p></div>`;
   $('#copySrv').onclick = e => copyServerCode(e.currentTarget);
   $('#copyApp').onclick = () => copyText(appUrl).then(() => toast('Đã sao chép link'));
-  $('#instLink').onclick = async e => {
-    const b = e.currentTarget; setBusy(b, true);
-    try {
-      const r = await api('scriptLink');
-      const link = appBase() + 'ket-noi.html?c=' + encodeURIComponent(r.connect);
-      $('#instOut').innerHTML = `<div class="row nowrap"><input class="input mono" readonly value="${esc(link)}"><button class="btn" id="copyInst">${icon('copy')}Sao chép</button></div>`;
-      $('#copyInst').onclick = () => copyText(link).then(() => toast('Đã sao chép link cài'));
-    } catch (ex) { toast(/không hợp lệ/.test(ex.message) ? 'Máy chủ chưa hỗ trợ. Cập nhật máy chủ lên bản ' + NEED_SRV + '.' : ex.message, 'bad', 6000); }
-    setBusy(b, false);
-  };
   $('#out').onclick = async () => { if (await confirmBox('Đăng xuất khỏi bảng quản trị?', {ok: 'Đăng xuất'})) { adm.patch({key: ''}); location.replace('./'); } };
   $('#chPw').onclick = () => {
     const d = dialog({
@@ -1082,7 +1156,8 @@ async function pAccount(page, top) {
         const p1 = $('#p1', d.body).value;
         if (p1.length < 8) { toast('Tối thiểu 8 ký tự', 'bad'); return false; }
         if (p1 !== $('#p2', d.body).value) { toast('Hai mật khẩu không giống nhau', 'bad'); return false; }
-        try { const newKey = await adminKey(p1); await api('adminPassword', {newKey}); adm.patch({key: newKey}); toast('Đã đổi mật khẩu'); }
+        try { const newKey = await adminKey(p1); await api('adminPassword', {newKey}); adm.patch({key: newKey});
+          const het = await cloudApi('adminOut').then(() => 1, () => 0); toast(het ? 'Đã đổi mật khẩu, các máy khác phải đăng nhập lại' : 'Đã đổi mật khẩu. Máy khác có thể còn vào được thêm tối đa 30 phút.', het ? 'ok' : 'warn', 6000); }
         catch (e) { toast(e.message, 'bad'); return false; }
       }}],
     });
@@ -1090,6 +1165,8 @@ async function pAccount(page, top) {
 }
 
 // ================================================================ khởi động
+navigator.serviceWorker?.addEventListener('message', e => { const h = e.data?.go && new URL(e.data.go).hash; if (h) location.hash = h; });
+watchUpdates(() => !document.hidden && !!document.querySelector('.overlay'));
 async function boot() {
   try { const j = await (await fetch('config.json', {cache: 'no-store'})).json(); defaultUrl = j.licenseServer || ''; CLOUD = j.cloudServer || ''; } catch { defaultUrl = ''; }
   const a = adm.get();

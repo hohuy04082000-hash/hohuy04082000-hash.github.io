@@ -1,5 +1,5 @@
 // Khung ứng dụng: đăng nhập, menu, chuyển trang, cập nhật phiên bản
-import {$, $$, esc, initials, isMobile} from './util.js';
+import {$, $$, esc, initials, isMobile, fmtNum} from './util.js';
 import {icon, toast, setBusy} from './ui.js';
 import {APP, session, settings, isStaff, isManager, isOwner, accounts, canRecord} from './store.js';
 import * as sync from './sync.js';
@@ -14,6 +14,8 @@ import {canPay, openPay} from './pay.js';
 import {initChat} from './chat.js';
 import {pendStart, pendBar, pendLogout, events as pendEvents} from './pending.js';
 import {contactButton} from './contact.js';
+import {watchUpdates} from './update.js';
+import {moveCheck, pullOld} from './move.js';
 import {canManageDevices, openDevices} from './devices.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
@@ -30,6 +32,7 @@ const ROUTES = {
   'cai-dat': {title: 'Cài đặt', icon: 'settings', mod: settingsPage},
 };
 
+const QUIET = 60e3;
 let cleanup = null, refreshTimer = null;
 const root = document.getElementById('app');
 
@@ -115,11 +118,7 @@ function renderLicense() {
       </div>
       <div class="center mt"><button class="btn ghost sm" data-out>${icon('logout', 's')}Đăng xuất</button></div></div></div>`;
     lock.querySelector('[data-retry]')?.addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; await refreshShop(); await license.check(); b.disabled = false; if (license.blocked) toast('Vẫn chưa dùng được', 'warn'); });
-    lock.querySelector('[data-upd]')?.addEventListener('click', async () => {
-      const reg = await navigator.serviceWorker?.getRegistration();
-      await reg?.update().catch(() => {});
-      if (reg?.waiting) reg.waiting.postMessage('skip'); else location.reload();
-    });
+    lock.querySelector('[data-upd]')?.addEventListener('click', e => { setBusy(e.currentTarget, true); watchUpdates.now ? watchUpdates.now(true) : location.reload(); });
     lock.querySelector('[data-out]').onclick = () => logout();
     lock.querySelector('[data-pay]')?.addEventListener('click', () => openPay());
     lock.querySelector('[data-devs]')?.addEventListener('click', () => openDevices());
@@ -145,6 +144,7 @@ function renderLicense() {
   if (location.hostname.endsWith('github.io')) msgs.push(['warn', `Ứng dụng đã có địa chỉ mới: <a href="https://quaydonhang.com/" target="_blank" rel="noopener"><b>quaydonhang.com</b></a>. ${uploader.count ? `Đợi tải lên hết <b>${uploader.count} video</b> trên máy này, rồi mở` : 'Mở'} địa chỉ mới, đăng nhập lại và cài lên màn hình chính. Đơn hàng, video giữ nguyên.`]);
   if (uploader.foreign) msgs.push(['warn', `Máy này còn <b>${uploader.foreign} video</b> của cửa hàng <b>${esc(uploader.foreignNames.join(', '))}</b> chưa tải lên. Video được giữ trên máy: đăng nhập lại cửa hàng đó để tải lên.`]);
   contactButton($('#lienHe'));
+  if (pullMsg) msgs.push(['info', pullMsg]);
   if (pendBar()) msgs.push(['warn', pendBar()]);
   if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
   if (s?.hosted && !s.cloud && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
@@ -272,12 +272,12 @@ async function refreshPage(btn) {
     await Promise.all([refreshShop(), pullPrefs(), license.check()]);
     if (!session.get()?.key) return;
     uploader.kick();
-    navigator.serviceWorker?.getRegistration?.().then(r => r?.update()).catch(() => {});
     if (key === 'quay') { if (!rig.recordingCount) { rig.reload(); await Promise.all(rig.list.filter(s => s.state === 'error').map(s => rig.startOne(s))); } }
     else if (key === 'cai-dat') await route();
     else window.dispatchEvent(new CustomEvent('qd:refresh', {detail: {force: true, wait: p => jobs.push(p)}}));
     await Promise.all(jobs);
     toast('Đã làm mới');
+    watchUpdates.now?.(); // có bản mới và máy đã tải hết video: đổi bản ngay
   } catch (e) { toast(e.message, 'bad'); }
   finally { if (btn.isConnected) setBusy(btn, false); }
 }
@@ -322,14 +322,32 @@ async function pushKeepDays() {
 }
 license.addEventListener('change', pushKeepDays);
 
+/** Cửa hàng loại cũ: chuyển sang loại mới rồi chép đơn sang (máy của chủ cửa hàng làm) */
+let pullMsg = '';
+async function toNew() {
+  const s = session.get();
+  if (s?.cloud) {
+    if (!s.old || !isOwner()) return;
+    const n = await pullOld(r => { pullMsg = r ? `Đang chuyển đơn cũ sang: <b>${fmtNum(r.off)}/${fmtNum(r.total)}</b>. Vẫn dùng app bình thường.` : ''; renderLicense(); });
+    if (n) window.dispatchEvent(new Event('qd:refresh'));
+    return;
+  }
+  const d = await moveCheck(authPage.startSession);
+  if (d === 'later') { setTimeout(toNew, 30e3); return; }
+  if (!d) return;
+  toast('Cửa hàng đã được nâng cấp. Tên và mật khẩu đăng nhập giữ nguyên' + (d.shopName !== s.shopName ? `, tên đăng nhập mới là ${d.shopName}` : ''), 'ok', 7000);
+  onLoggedIn();
+}
+
 async function refreshShop() {
   try {
     const before = JSON.stringify([session.get()?.role, session.get()?.account, canRecord()]);
     const d = await call('login', {}, {timeout: 30000});
     session.patch({shopName: d.shopName, folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, keepDays: d.keepDays,
       shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null,
-      hosted: !!d.hosted, cloud: !!d.cloud, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || []});
+      hosted: !!d.hosted, cloud: !!d.cloud, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || [], old: d.old || null});
     renderLicense();
+    toNew();
     if (JSON.stringify([session.get().role, session.get().account, canRecord()]) !== before) {
       // quản lý vừa đổi tên của tài khoản này
       rig.reload();
@@ -377,53 +395,16 @@ document.addEventListener('input', e => { if (e.target.setCustomValidity && e.ta
 // mở trang tìm đơn khi máy quét cầm tay quét ngoài trang Quay
 rig.addEventListener('search-code', e => { location.hash = '#/don-hang?q=' + encodeURIComponent(e.detail); });
 
-// ---------------------------------------------------------------- cập nhật phiên bản
-// Bản mới tự cài: không cần bấm Cập nhật hay tải lại trang. Chỉ chờ khi đang quay đơn / đang nhập liệu.
-function watchUpdates() {
-  if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('sw.js').then(reg => {
-    let waiting = null, tries = 0;
-    const idle = () => !rig.recordingCount && !uploader.current && (document.hidden || (!document.querySelector('.overlay') &&
-      !(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))));
-    const apply = () => {
-      if (!waiting) return;
-      if (idle() || tries > 90) { waiting.postMessage('skip'); waiting = null; return; }
-      tries++;
-      setTimeout(apply, 10e3);
-    };
-    const got = w => {
-      waiting = w;
-      if (!document.querySelector('.banner') && rig.recordingCount) {
-        const b = document.createElement('div');
-        b.className = 'banner';
-        b.innerHTML = `${icon('refresh')}<span class="grow">Có phiên bản mới · tự cập nhật khi xong đơn đang quay</span>`;
-        document.body.appendChild(b);
-        setTimeout(() => b.remove(), 8000);
-      }
-      apply();
-    };
-    if (reg.waiting && navigator.serviceWorker.controller) got(reg.waiting);
-    reg.addEventListener('updatefound', () => {
-      const w = reg.installing;
-      w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) got(w); });
-    });
-    const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
-    setInterval(check, 5 * 60000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
-  }).catch(() => {});
-  // tải lại khi bản mới đã cài xong (không tải lại ở lần cài đầu tiên)
-  const hadController = !!navigator.serviceWorker.controller;
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
-}
-
 // ---------------------------------------------------------------- khởi động
 async function boot() {
   applyTheme();
   try { navigator.storage?.persist?.(); } catch { /* bỏ qua */ }
   await loadAppConfig();
   initChat();
-  watchUpdates();
+  // camera đang mở mà vừa quay xong chưa tới 1 phút: có thể sắp quét đơn kế tiếp, chưa đổi bản
+  let work = Date.now();
+  rig.addEventListener('change', () => { if (rig.recordingCount) work = Date.now(); });
+  watchUpdates(() => rig.recordingCount || (rig.running && Date.now() - work < QUIET) || uploader.current || (!document.hidden && (document.querySelector('.overlay') || (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value))));
   const p = new URLSearchParams(location.search);
   const invite = p.get('s');
   if (invite) history.replaceState(null, '', location.pathname + location.hash);

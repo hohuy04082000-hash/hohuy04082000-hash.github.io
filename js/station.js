@@ -240,10 +240,21 @@ export class Station extends EventTarget {
     this.setState('off');
   }
 
+  /** Camera đã mở nhưng bị rút dây, bị app khác hoặc cuộc gọi giữ: không có hình để quay */
+  get dead() { return !!this.src?.lost && (this.state === 'ready' || this.state === 'recording'); }
+  needCam() {
+    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
+    if (this.dead) { play('error', {say: 'Mất camera, chưa quay được'}); throw new Error('Mất hình camera nên chưa nhận đơn. Kiểm tra dây cắm hoặc tắt ứng dụng đang dùng camera, rồi quét lại.'); }
+  }
+
   // gọi đều đặn theo fps
   tick(now) {
     const src = this.src;
     if (!src || (this.state !== 'ready' && this.state !== 'recording')) return;
+    if (this.order && now - this.order.start > settings.get('maxMin') * 60000) this.closeOrder('timeout');
+    if (this.dead !== !!this.wasDead) { this.wasDead = this.dead; this.deadAt = now; this.deadN = 0; this.emit('state'); }
+    // mất camera khi đang mở app: kêu lại mỗi 15 giây (tối đa 6 lần) để người đóng hàng biết mà dừng
+    if (this.dead && !document.hidden && this.deadN < 6 && now - (this.deadAt || 0) > 15000) { this.deadAt = now; this.deadN++; play('error', {say: 'Mất camera'}); }
     const sw = src.width, sh = src.height;
     if (!sw) return;
     // thu nhỏ khung hình lưu theo độ phân giải đã chọn (cạnh ngắn = 360/480/720/1080)
@@ -258,7 +269,6 @@ export class Station extends EventTarget {
     if (o && settings.get('overlay')) this.drawOverlay(o, now, c.width, c.height);
     if (o) {
       if (this.needRec && now > this.needRec && src.ok && !document.hidden) { try { this.startRec(o); } catch { this.needRec = now + 2000; } }
-      if (now - o.start > settings.get('maxMin') * 60000) this.closeOrder('timeout');
     }
   }
 
@@ -365,7 +375,7 @@ export class Station extends EventTarget {
   /** Quay lại một đơn đã quay (đóng nhầm, đóng lại) */
   async redo(code) {
     this.offer = null;
-    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
+    this.needCam();
     await this.switchTo(code, [], 'redo', this.dupLocal([code], this.type) || recentCodes.get()[code] || 0);
   }
 
@@ -374,7 +384,7 @@ export class Station extends EventTarget {
     code = String(code || '').trim();
     if (!code) return;
     if (this.order && this.order.codes.has(code)) return;
-    if (this.state !== 'ready' && this.state !== 'recording') throw new Error('Camera này chưa bật');
+    this.needCam();
     if (this.mode === 'photo') return this.capture(code, [], 'manual');
     // tem có 2 mã / máy quét bắn 2 lần ngay sau khi mở đơn: để switchTo gộp vào đơn đang quay
     const at = this.order && Date.now() - this.order.start < 1500 ? 0 : this.dupLocal([code], this.type);
@@ -520,9 +530,11 @@ export class Station extends EventTarget {
       this.lostWarned = false;
       if (this.torchOn) src.torch(true);
       this.emit('state');
-    } catch {
+    } catch (e) {
       old.lost = true; // còn đang gọi: ticker sẽ thử lại
-      if (!this.lostWarned && !document.hidden) { this.lostWarned = true; this.emit('warn', 'Camera đang bị cuộc gọi hoặc ứng dụng khác giữ. Sẽ tự chạy lại khi rảnh.'); }
+      this.lostWhy = /NotFound|Overconstrained/.test(e?.name) ? 'Không thấy camera. Kiểm tra dây cắm, cắm lại là tự chạy tiếp.' : 'Camera đang bị cuộc gọi hoặc ứng dụng khác giữ. Sẽ tự chạy lại khi rảnh.';
+      if (!this.lostWarned && !document.hidden) { this.lostWarned = true; this.emit('warn', this.lostWhy); }
+      this.emit('state');
     } finally { this.reopening = false; }
   }
   /** Gọi đều mỗi 2 giây: phát hiện camera / micro chết sau cuộc gọi và tự khôi phục */

@@ -45,7 +45,7 @@ export async function openPay() {
           <b>${x.months} tháng</b>${x.off ? `<span class="xs">-${x.off}%</span>` : ''}</button>`).join('')}</div></div>
       <div class="card" style="padding:14px 16px;margin-top:6px"><div class="row between"><span class="muted">Tổng tiền</span><b style="font-size:22px">${money(pr.amount)}</b></div></div>
       ${conv(p)}
-      ${pending ? `<p class="xs muted mt-s">Bạn có mã ${esc(pending.code)} đang chờ chuyển khoản (${money(pending.amount)}). <a href="#" data-old>Mở lại mã này</a></p>` : ''}
+      ${pending ? `<p class="xs muted mt-s">Bạn có mã ${esc(pending.code)} ${pending.status === 'short' ? `còn thiếu ${money(pending.amount - pending.got)}` : `đang chờ chuyển khoản (${money(pending.amount)})`}. <a href="#" data-old>Mở lại mã này</a></p>` : ''}
       <button class="btn pri lg mt" id="pGo" style="width:100%">${icon('qr')}Thanh toán ${money(pr.amount)}</button>`;
     B.querySelectorAll('[name=pl]').forEach(r => r.onchange = () => { sel.plan = r.value; pick(); });
     B.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { sel.months = Number(b.dataset.m); pick(); });
@@ -68,8 +68,9 @@ export async function openPay() {
         <div class="small muted mt-s">Mở app ngân hàng → <b>Quét QR</b>. Số tiền và nội dung đã điền sẵn.</div>
         ${/Android|iPhone|iPad|iPod/.test(navigator.userAgent) ? `<div class="xs muted mt-s">Chuyển khoản bằng chính điện thoại này? Bấm <b>Lưu ảnh QR</b>, rồi trong app ngân hàng chọn Quét QR → <b>chọn ảnh</b> vừa lưu.</div>` : ''}
         ${img ? `<a class="btn sm mt-s" id="pSave" href="${img}" download="thanh-toan-${esc(p.code)}.png">${icon('download', 's')}Lưu ảnh QR</a>` : ''}</div>
-      <div class="list mt">${row('Số tiền', money(p.amount), '', String(p.amount))}${row('Nội dung chuyển khoản', p.note, 'mono')}${row('Số tài khoản · ' + p.bank, p.acc, 'mono')}
+      <div class="list mt">${row(p.need < p.amount ? 'Số tiền còn thiếu' : 'Số tiền', money(p.need ?? p.amount), '', String(p.need ?? p.amount))}${row('Nội dung chuyển khoản', p.note, 'mono')}${row('Số tài khoản · ' + p.bank, p.acc, 'mono')}
         <div class="list-item"><div class="grow small"><div class="muted xs">Chủ tài khoản</div><b>${esc(p.accName)}</b></div></div></div>
+      ${p.need < p.amount ? `<div class="alert info mt">${icon('info')}<div class="small">Đã nhận <b>${money(p.got)}</b> trên tổng ${money(p.amount)}. Chuyển nốt <b>${money(p.need)}</b> là được gia hạn.</div></div>` : ''}
       <div class="alert warn mt">${icon('alert')}<div class="small">Chuyển <b>đúng số tiền</b> và giữ nguyên nội dung <b class="mono">${esc(p.note)}</b> để hệ thống nhận ra đơn của bạn.</div></div>
       <div class="alert info mt" id="pSt">${icon('clock')}<div class="grow small"><b>Đang chờ tiền về…</b><div class="muted">${p.auto ? 'Tiền về là ứng dụng <b>tự gia hạn</b> ngay, thường trong 1 phút. Có thể đóng cửa sổ này.' : 'Nhà cung cấp sẽ xác nhận và gia hạn cho bạn sau khi nhận được tiền.'}</div>
         <div class="xs muted mt-s">${esc(p.planName)} · ${p.months} tháng · mã ${esc(p.code)}</div></div></div>`;
