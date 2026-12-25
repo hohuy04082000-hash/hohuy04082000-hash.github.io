@@ -119,9 +119,19 @@ class License extends EventTarget {
     if (!l) return DEFAULT_FEATURES[k];
     return l.features?.[k] ?? DEFAULT_FEATURES[k];
   }
+  /** Thông báo của nhà cung cấp. Thông báo chung có giờ tắt (vendor.ann, máy chủ chuyển nguyên về app) thì hết giờ là ẩn */
+  get message() {
+    const l = this.lic, left = this.messageLeft;
+    return l?.message && (left == null || left > 0) ? l.message : '';
+  }
+  /** Còn bao nhiêu mili giây thì tự tắt; null = không hẹn giờ */
+  get messageLeft() {
+    const l = this.lic, a = l?.vendor?.ann;
+    return a?.until && a.text === l.message ? a.until - Date.now() : null;
+  }
   get vendor() {
     const v = this.lic?.vendor;
-    return v && Object.values(v).some(Boolean) ? v : APP.vendor;
+    return v && Object.entries(v).some(([k, x]) => k !== 'ann' && x) ? v : APP.vendor;
   }
   get daysLeft() {
     const l = this.lic;

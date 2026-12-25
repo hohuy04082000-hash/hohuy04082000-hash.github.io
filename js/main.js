@@ -88,7 +88,11 @@ export function vendorButtons(v = license.vendor) {
     v.web && `<a class="btn" href="${esc(v.web)}" target="_blank" rel="noopener">${icon('external')}Website</a>`].filter(Boolean).join('');
 }
 
+let annTimer = null;
 function renderLicense() {
+  // thông báo có hẹn giờ: đúng giờ thì tự ẩn, không cần tải lại trang
+  clearTimeout(annTimer);
+  if (license.messageLeft > 0) annTimer = setTimeout(renderLicense, Math.min(license.messageLeft + 500, 864e5));
   const st = license.state, l = license.lic, s = session.get();
   // màn hình khóa
   let lock = document.getElementById('licLock');
@@ -107,7 +111,7 @@ function renderLicense() {
     if (!lock) { lock = document.createElement('div'); lock.id = 'licLock'; lock.className = 'overlay'; lock.style.zIndex = 150; document.body.appendChild(lock); }
     lock.innerHTML = `<div class="dialog mid"><div class="dialog-body" style="padding:28px">
       <div class="empty" style="padding:8px 0 16px">${icon(T[0], 'xl')}<h2 class="mt-s">${T[1]}</h2><p class="mt-s">${T[2]}</p>
-      ${l?.message ? `<div class="alert warn" style="text-align:left">${icon('info')}<div>${esc(l.message)}</div></div>` : ''}</div>
+      ${license.message ? `<div class="alert warn" style="text-align:left">${icon('info')}<div>${esc(license.message)}</div></div>` : ''}</div>
 
       <div class="row" style="justify-content:center">
         ${st === 'expired' && canPay() && !isStaff() ? `<button class="btn pri lg" data-pay>${icon('qr')}Gia hạn ngay</button>` : ''}
@@ -146,7 +150,7 @@ function renderLicense() {
   contactButton($('#lienHe'));
   if (pullMsg) msgs.push(['info', pullMsg]);
   if (pendBar()) msgs.push(['warn', pendBar()]);
-  if (l?.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(l.message)]);
+  if (license.message && !license.blocked) msgs.push([l.level === 'warn' ? 'warn' : l.level === 'bad' ? 'bad' : 'info', esc(license.message)]);
   if (s?.hosted && !s.cloud && s.drive && !s.drive.connected) msgs.push(['warn', isStaff() ? 'Cửa hàng <b>chưa kết nối Google Drive</b>. Video quay xong được giữ trên máy và tự tải lên khi quản lý kết nối xong.' : 'Cửa hàng <b>chưa kết nối Google Drive</b> nên chưa tải video lên được. <a href="#/cai-dat?tab=cuahang">Kết nối ngay</a> (đăng nhập Google ' + esc(s.drive.wanted || '') + ' một lần).']);
   if (s && !s.hosted && s.shopId && l?.latestScriptVersion > (s.scriptVersion || 0)) msgs.push(['info', isOwner() ? `Có bản cập nhật mã Google của cửa hàng (bản ${l.latestScriptVersion}). <a href="#/cai-dat?tab=cuahang">Cập nhật ngay</a>, chỉ cần đăng nhập Google.` : 'Có bản cập nhật mã Google của cửa hàng. Báo quản lý cửa hàng vào Cài đặt → Cửa hàng bấm Cập nhật.']);
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');

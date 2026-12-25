@@ -9,6 +9,13 @@ import {pendCard, events as pendEvents} from '../pending.js';
 import {session, isOwner} from '../store.js';
 import {labelColor, marksOn} from '../labels.js';
 
+/** 8 đơn quay mới nhất. Ảnh bàn giao không phải đơn quay (có mục riêng ở trang Đơn hàng): lẫn vào thì lấy riêng từng loại đơn */
+async function newest(first) {
+  if (!first.items.some(it => it.type === 'giao')) return first.items;
+  const l = await Promise.all(Object.keys(TYPES).map(type => call('list', {type, limit: 8}, {timeout: 60000})));
+  return l.flatMap(d => d.items).sort((a, b) => b.start - a.start).slice(0, 8);
+}
+
 let cache = null; // {at, stats, recent, storage}
 
 export function render(page, {topRight, go}) {
@@ -36,10 +43,10 @@ export function render(page, {topRight, go}) {
       if (first.same && old) { old.at = Date.now(); return; }
       const [stats, recent, storage] = await Promise.all([
         call('stats', {days}, {timeout: 60000}),
-        first,
+        newest(first),
         call('settings', {}, {timeout: 60000}).catch(() => ({})),
       ]);
-      cache = {at: Date.now(), day, rev: recent.rev || '', days, who, stats, recent: recent.items, storage};
+      cache = {at: Date.now(), day, rev: first.rev || '', days, who, stats, recent, storage};
       if (page.isConnected) draw(cache);
     } catch (e) {
       if (page.isConnected) page.innerHTML = `<div class="card empty">${icon('wifi-off', 'xl')}<h3>Không tải được số liệu</h3><p>${esc(e.message)}</p><button class="btn pri" id="retry">${icon('refresh')}Thử lại</button></div>`;

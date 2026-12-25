@@ -69,6 +69,9 @@ export async function push() {
   }
 }
 
+/** tài khoản chưa từng chọn giao diện sáng / tối: giữ lựa chọn đang có trên máy này */
+const keepTheme = (next, local) => { if (!('theme' in next) && 'theme' in local) next.theme = local.theme; };
+
 /** gộp bàn của máy này vào cấu hình tài khoản (lần đồng bộ đầu tiên, không mất bàn đã cài) */
 function mergeStations(server, local) {
   const sv = Array.isArray(server) ? server : [];
@@ -96,6 +99,7 @@ export async function pull() {
       const next = {...d.prefs};
       if (first && !isStaff()) next.stations = mergeStations(d.prefs.stations, local.stations);
       SHARED_KEYS.forEach(k => { if (k in local) next[k] = local[k]; });
+      keepTheme(next, local);
       settings.replace(next);
       changed = true;
       writeMeta({acc: key, t: d.t, dirty: first && JSON.stringify(next.stations) !== JSON.stringify(d.prefs.stations), sharedT: 0});
@@ -108,6 +112,7 @@ export async function pull() {
     const next = {...d.prefs};
     const local = settings.raw();
     SHARED_KEYS.forEach(k => { if (k in local) next[k] = local[k]; });
+    keepTheme(next, local);
     if (JSON.stringify(ownPrefs()) !== JSON.stringify(d.prefs)) { settings.replace(next); changed = true; }
     writeMeta({...m, t: d.t});
   }

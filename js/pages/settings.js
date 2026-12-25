@@ -959,7 +959,7 @@ function chiase(el) {
         </div></div>`)) +
     card('Thiết bị này', `<div class="form">
       <div class="field"><label>Tên thiết bị</label><div class="row nowrap"><input class="input" id="dn" value="${esc(deviceName())}" maxlength="40"><button class="btn" id="saveDn">Lưu</button></div><div class="hint">Ghi kèm mỗi video để biết video quay từ máy nào</div></div>
-      ${sel('theme', 'Giao diện', [['auto', 'Tự động theo máy'], ['light', 'Sáng'], ['dark', 'Tối']])}
+      ${sel('theme', 'Giao diện', [['light', 'Sáng'], ['dark', 'Tối'], ['auto', 'Tự động theo máy']])}
       </div>`) +
     card('Cài ứng dụng lên màn hình chính', installGuide());
   if ($('#qr', el)) try {

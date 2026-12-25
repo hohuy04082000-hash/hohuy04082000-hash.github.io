@@ -759,6 +759,35 @@ async function pPlans(page, top) {
 }
 
 // ================================================================ cấu hình chung
+const ANN_FOR = [[0, 'Không tự tắt'], [1, '1 giờ'], [3, '3 giờ'], [6, '6 giờ'], [12, '12 giờ'], [24, '1 ngày'], [72, '3 ngày'], [168, '7 ngày'], [720, '30 ngày']];
+/** Thông báo tới mọi cửa hàng. Giờ tắt để trong vendor.ann: cả hai máy chủ chuyển nguyên mục vendor về app nên không phải cập nhật máy chủ */
+function annCard() {
+  const draw = () => {
+    const an = CFG.announcement || {}, a = CFG.vendor?.ann, until = a?.text === an.text ? a?.until : 0, live = !!an.text && !(until && until <= Date.now());
+    $('#annState').innerHTML = !an.text ? '<div class="small muted">Chưa có thông báo nào đang hiện.</div>'
+      : `<div class="alert ${live ? 'ok' : 'info'}">${icon(live ? 'check' : 'info')}<div class="small">${!live ? 'Đã tự tắt lúc <b>' + fmtDateTime(until) + '</b>.' : until ? 'Đang hiện, tự tắt lúc <b>' + fmtDateTime(until) + '</b>.' : 'Đang hiện, không hẹn giờ tắt.'}</div></div>`;
+    $('#annOff').classList.toggle('hide', !live);
+  };
+  const send = async (btn, text, hours, done) => {
+    setBusy(btn, true);
+    const announcement = {text, level: $('#annLevel').value};
+    const {ann, ...vendor} = CFG.vendor || {};
+    if (text && hours) vendor.ann = {text, until: Date.now() + hours * 36e5};
+    try {
+      CFG = (await api('configSet', {config: {announcement, vendor}})).config;
+      if (CLOUD) await cloudApi('configSync', {config: {announcement, vendor}});
+      toast(done);
+    } catch (ex) { toast('Chưa gửi xong: ' + ex.message, 'bad', 6000); } finally { setBusy(btn, false); }
+    if ($('#annState')) draw();
+  };
+  $('#annSend').onclick = e => {
+    const btn = e.currentTarget, text = $('#annText').value.trim();
+    if (!text) return toast('Nhập nội dung thông báo trước', 'bad');
+    send(btn, text, +$('#annFor').value, 'Đã gửi thông báo');
+  };
+  $('#annOff').onclick = async e => { const btn = e.currentTarget; await send(btn, '', 0, 'Đã tắt thông báo'); if ($('#annText') && !CFG.announcement?.text) $('#annText').value = ''; };
+  draw();
+}
 async function pConfig(page, top) {
   refreshBtn(top, async () => { CFG = null; await pConfig(page, top); });
   page.innerHTML = skeleton(4);
@@ -793,7 +822,10 @@ async function pConfig(page, top) {
       ${card('Thông báo tới mọi cửa hàng', `<div class="form">
         <div class="field"><textarea class="input" id="annText" maxlength="500" placeholder="Ví dụ: Tối nay 23h bảo trì 15 phút. Liên hệ Zalo để được hỗ trợ.">${esc(an.text || '')}</textarea></div>
         <div class="field"><label>Mức độ</label><select class="input" id="annLevel">${[['info', 'Thông tin (xanh)'], ['warn', 'Lưu ý (vàng)'], ['bad', 'Quan trọng (đỏ)']].map(([k, t]) => `<option value="${k}" ${an.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        <div class="hint">Thông báo riêng của từng cửa hàng (nếu có) sẽ hiện thay cho thông báo chung.</div>
+        <div class="field"><label>Tự tắt sau</label><select class="input" id="annFor">${ANN_FOR.map(([h, t]) => `<option value="${h}" ${h === 24 ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div id="annState"></div>
+        <div class="row"><button class="btn pri" id="annSend">${icon('send')}Gửi thông báo</button><button class="btn" id="annOff">Tắt ngay</button></div>
+        <div class="hint">Cửa hàng thấy trong tối đa 30 phút, hoặc ngay khi mở lại ứng dụng. Thông báo riêng của từng cửa hàng (nếu có) sẽ hiện thay cho thông báo chung.</div>
       </div>`)}
       ${card('Thông tin liên hệ', `<p class="small muted">Tất cả cửa hàng đều thấy: nút điện thoại ở đầu mọi trang, mục Hỗ trợ và màn hình khóa. Ô nào để trống thì không hiện.</p><div class="form">
         <div class="field"><label>Tên / thương hiệu</label><input class="input" id="vName" value="${esc(v.name)}"></div>
@@ -808,19 +840,20 @@ async function pConfig(page, top) {
     <div class="save-bar"><span class="small muted grow">Thay đổi đến ứng dụng của khách trong tối đa 30 phút (hoặc khi họ mở lại ứng dụng).</span><button class="btn pri lg" id="save">${icon('check')}Lưu cấu hình</button></div>`;
   oauthCard($('#oauthBox'));
   cloudCard($('#cloudBox'));
+  annCard();
   $('#save').onclick = async e => {
     const btn = e.currentTarget;
     const config = {
       trialDays: +$('#trialDays').value || 0, defaultPlan: $('#defaultPlan').value, autoApprove: $('#autoApprove').checked,
       expiredMode: $('#expiredMode').value, offlineGraceDays: +$('#offlineGraceDays').value,
       minVersion: $('#minVersion').value.trim(), latestScriptVersion: +$('#latestScriptVersion').value || 1,
-      announcement: {text: $('#annText').value.trim(), level: $('#annLevel').value},
-      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim(), note: $('#vNote').value.trim()},
+      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim(), note: $('#vNote').value.trim(), ...(CFG.vendor?.ann ? {ann: CFG.vendor.ann} : {})},
       config: readConfigEditor($('#gcfg')),
     };
     if (config.minVersion && !/^\d+(\.\d+){0,2}$/.test(config.minVersion)) return toast('Phiên bản tối thiểu dạng 2.1.0', 'bad');
+    const unsent = $('#annText').value.trim() !== (CFG.announcement?.text || '').trim();
     setBusy(btn, true);
-    try { CFG = (await api('configSet', {config})).config; toast('Đã lưu cấu hình'); }
+    try { CFG = (await api('configSet', {config})).config; toast(unsent ? 'Đã lưu cấu hình. Thông báo chưa gửi, bấm Gửi thông báo' : 'Đã lưu cấu hình', unsent ? 'warn' : 'ok', unsent ? 5000 : 2600); }
     catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
   };
 }

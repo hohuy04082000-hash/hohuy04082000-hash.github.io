@@ -5,7 +5,7 @@
 <script>/* mở bằng http:// thì camera và đăng nhập không chạy: tự chuyển sang https:// */if(location.protocol==='http:'&&!/^(localhost|127\.|10\.|192\.168\.|\[::1\])/.test(location.hostname))location.replace('https:'+location.href.slice(5))</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ứng dụng quay và quản lý đơn</title>
-<meta name="description" content="Quay video đóng hàng theo mã vận đơn, tự lưu lên Google Drive, tìm lại trong vài giây.">
+<meta name="description" content="Ứng dụng quay video đóng hàng cho shop bán online, dùng ngay trên điện thoại hoặc máy tính. Đưa tem vào camera là tự quay, gõ 4 số cuối mã vận đơn là ra video. Có báo đơn trùng, chụp ảnh bàn giao, quay hàng hoàn, kiểm hàng, quản lý nhân viên và chi nhánh. Đăng ký dùng thử miễn phí.">
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,7 +15,7 @@
 <link rel="icon" href="img/icon-192.png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="stylesheet" href="css/app.css">
-<script>try{var t=JSON.parse(localStorage.getItem('qd_settings')||'{}').theme||'auto';document.documentElement.dataset.theme=(t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches))?'dark':'light'}catch(e){}</script>
+<script>try{var t=JSON.parse(localStorage.getItem('qd_settings')||'{}').theme||'light';document.documentElement.dataset.theme=(t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches))?'dark':'light'}catch(e){}</script>
 </head>
 <body>
 <div id="app"><div style="min-height:100vh;display:grid;place-items:center"><span class="spin" style="color:#2563eb;width:28px;height:28px"></span></div></div>
