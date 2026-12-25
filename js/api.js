@@ -47,6 +47,14 @@ export async function call(action, body = {}, {timeout = 60000, url, key} = {}) 
   return d;
 }
 
+/** Tải tệp ảnh / video của đơn qua máy chủ (chỉ cửa hàng loại mới). Trả về Response, lỗi thì ném ApiError */
+export async function callFile(id, signal) {
+  const s = session.get() || {};
+  const r = await fetch(s.url, {method: 'POST', cache: 'no-store', signal, headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({action: 'file', key: s.key, shop: s.shopId, id})});
+  if (!r.ok || !/^(video|image)\//.test(r.headers.get('content-type') || '')) throw new ApiError((await r.json().catch(() => ({}))).error || 'Chưa tải được');
+  return r;
+}
+
 export async function sha256(str) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');

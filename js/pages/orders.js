@@ -1,7 +1,7 @@
 // Trang Đơn hàng: tìm kiếm, lọc, xem video, gắn cờ, ghi chú, chia sẻ, xuất Excel
-import {$, $$, esc, fmtDate, fmtTime, fmtDur, fmtMB, fmtBytes, fmtDateTime, relDay, startOfDay, TYPES, typeLabel, copyText, download, debounce, pad} from '../util.js';
+import {$, $$, esc, fmtDate, fmtTime, fmtDur, fmtMB, fmtBytes, fmtDateTime, relDay, startOfDay, TYPES, typeLabel, copyText, download, debounce, pad, isIOS} from '../util.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
-import {call} from '../api.js';
+import {call, callFile} from '../api.js';
 import {uploader} from '../uploader.js';
 import {recent, session, isStaff, isOwner, canManage} from '../store.js';
 import {flagLabels, flagsOf, flagChips, markBtn, markOf, MARKS, multiFlags, marksOn, labelColor, addFlagLabel} from '../labels.js';
@@ -318,20 +318,74 @@ function cards(items) {
     ${it.type !== 'dong' ? typePill(it.type) : ''}${markBtn(it, `data-mark="${i}"`)}</div>`).join('')}</div>`;
 }
 
+// ------------------------------------------------ tải ảnh / video về máy
+// đơn chép từ cửa hàng loại cũ: mã đơn giữ nguyên, tệp đang dùng nằm trong link
+const fileId = it => encodeURIComponent((/\/file\/d\/([\w-]+)/.exec(it.link || '') || [])[1] || it.id);
+const canSaveFile = f => { try { return !!navigator.canShare?.({files: [f]}); } catch { return false; } };
+/** App tự tải tệp rồi mới lưu: iPhone mở bảng chia sẻ (Lưu video / Lưu hình ảnh), máy khác lưu vào thư mục Tải về.
+ *  Không mở link Google Drive nữa vì app cài trên màn hình chính iPhone mở link đó không lưu được gì. */
+async function fetchFile(it, signal, onPct) {
+  const r = await callFile(it.id, signal), mime = r.headers.get('content-type').split(';')[0];
+  const total = Number(r.headers.get('content-length')) || 0, parts = [], rd = r.body.getReader();
+  let got = 0;
+  for (;;) {
+    const {done, value} = await rd.read();
+    if (done) break;
+    parts.push(value); got += value.length;
+    onPct(Math.min(99, Math.round(got / (total || (Number(it.mb) || 1) * 1048576) * 100)));
+  }
+  if (!got || got < total) throw new Error('Tải chưa đủ');
+  const ext = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/webm': 'webm', 'video/quicktime': 'mov'}[mime] || (isPhoto(it) ? 'jpg' : 'mp4');
+  const t = new Date(it.start), name = `${String(it.code || 'don').replace(/[^\w-]+/g, '-').slice(0, 60)}_${pad(t.getDate())}-${pad(t.getMonth() + 1)}-${t.getFullYear()}_${pad(t.getHours())}h${pad(t.getMinutes())}.${ext}`;
+  return new File(parts, name, {type: mime});
+}
+function bindSave(a, it, signal) {
+  const label = (ic, t) => { a.innerHTML = icon(ic) + t; };
+  let file = null, busy = false, viaDrive = !session.get()?.cloud;
+  const save = async () => {
+    if (!isIOS()) { download(file.name, file); toast('Đã lưu vào thư mục Tải về'); return; }
+    if (!canSaveFile(file)) { viaDrive = true; label('download', 'Tải về'); toast('Máy này chưa lưu thẳng được. Bấm lần nữa để tải qua Google Drive', 'bad'); return; }
+    try { await navigator.share({files: [file]}); } catch (e) {
+      // tải lâu quá thì iPhone đòi bấm thêm một lần mới cho mở bảng lưu
+      if (e.name !== 'AbortError') toast(`Tải xong. Bấm "Lưu vào máy" rồi chọn ${isPhoto(it) ? 'Lưu hình ảnh' : 'Lưu video'}`);
+    }
+  };
+  a.addEventListener('click', async e => {
+    if (viaDrive) return; // để link Google Drive chạy như thường
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    try {
+      if (!file) {
+        label('download', 'Đang tải…');
+        file = await fetchFile(it, signal, p => label('download', `Đang tải ${p}%`));
+        label('download', isIOS() ? 'Lưu vào máy' : 'Tải về');
+      }
+      await save();
+    } catch (x) {
+      if (signal.aborted) return;
+      label('download', 'Tải về');
+      if (navigator.onLine === false) toast('Đang mất mạng, có mạng rồi bấm tải lại', 'bad');
+      else { viaDrive = true; toast('Chưa tải được. Bấm lần nữa để tải qua Google Drive', 'bad'); }
+    } finally { busy = false; }
+  });
+}
+
 // ------------------------------------------------ chi tiết đơn
 export function openDetail(it, onChange) {
-  const dl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(it.id)}`;
+  const dl = `https://drive.google.com/uc?export=download&id=${fileId(it)}`;
   const photo = isPhoto(it), what = photo ? 'ảnh bàn giao' : 'video';
+  const stop = new AbortController(); // đóng khung thì thôi tải
   const d = dialog({
-    title: `<span class="mono">${esc(it.code)}</span>`, size: 'wide',
+    title: `<span class="mono">${esc(it.code)}</span>`, size: 'wide', onClose: () => stop.abort(),
     body: `<div class="detail">
       <div>
-        <div class="player"><iframe src="https://drive.google.com/file/d/${encodeURIComponent(it.id)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
+        <div class="player"><iframe src="https://drive.google.com/file/d/${fileId(it)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
         <p class="xs faint mt-s">${photo ? 'Ảnh bàn giao cho đơn vị vận chuyển, có đóng dấu mã đơn và giờ chụp.' : 'Video vừa tải lên có thể cần vài phút để Google Drive xử lý trước khi phát được.'}</p>
         <div class="row mt-s">
           ${license.feature('share') ? `<button class="btn" data-share>${icon('share')}Chia sẻ</button>
           <button class="btn" data-copy>${icon('link')}Sao chép link</button>` : ''}
-          <a class="btn" href="${dl}" target="_blank" rel="noopener">${icon('download')}Tải về</a>
+          <a class="btn" data-dl href="${dl}" target="_blank" rel="noopener">${icon('download')}Tải về</a>
           <a class="btn" href="${esc(it.link)}" target="_blank" rel="noopener">${icon('external')}Mở Drive</a>
         </div>
       </div>
@@ -361,6 +415,7 @@ export function openDetail(it, onChange) {
       </div></div>`,
   });
   const b = d.body;
+  bindSave($('[data-dl]', b), it, stop.signal);
   // video đóng hàng <-> ảnh bàn giao của cùng mã đơn
   call('list', {q: it.code, limit: 20}).then(r => {
     const rel = (r.items || []).filter(x => x.id !== it.id && (x.code === it.code || String(x.aliases || '').split(/\s+/).includes(it.code)));
