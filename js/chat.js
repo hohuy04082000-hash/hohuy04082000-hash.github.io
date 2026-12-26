@@ -7,7 +7,7 @@ import {cloudUrlOf, license} from './license.js';
 
 const KEY = 'qd_chat';
 const CHAO = 'Dạ em chào anh/chị! Em là trợ lý của app Quay & Quản lý đơn. Anh/chị cần em giúp gì ạ?';
-let info = null, panel = null, fab = null, busy = false;
+let info = null, panel = null, fab = null, busy = false, moRong = false, henMo = 0;
 let msgs = [];
 try { msgs = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch { msgs = []; }
 const luu = () => { try { sessionStorage.setItem(KEY, JSON.stringify(msgs.slice(-40))); } catch { /* bỏ qua */ } };
@@ -28,6 +28,21 @@ export async function initChat() {
   document.body.classList.add('has-chat');
 }
 
+/** Hết lượt AI hoặc có lượt mới thì máy chủ báo, app khóa / mở ô nhập theo */
+async function capNhatLuot() {
+  try { const r = await goi('chatInfo', {}); 
+    if (!r.on) return;
+    const doi = !!info.het !== !!r.het;
+    info = r;
+    if (!panel || busy) return;
+    if (doi) ve(); else if (r.het) khoaO(true); // không đổi thì đừng vẽ lại, khách có thể đang gõ số điện thoại
+  } catch { /* mất mạng: giữ trạng thái cũ */ }
+}
+function luc(t) {
+  const d = new Date(t), p = d.getMinutes();
+  return `${d.getHours()} giờ${p ? ' ' + p : ''} ${d.toDateString() === new Date().toDateString() ? 'hôm nay' : 'ngày mai'}`;
+}
+
 const bong = m => `<div class="chat-m ${m.role === 'bot' ? 'bot' : 'me'}">${esc(m.text)}</div>`;
 
 export function openChat() {
@@ -42,6 +57,7 @@ export function openChat() {
       <button class="chat-x" type="button" data-new aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">${icon('refresh', 's')}</button>
       <button class="chat-x" type="button" data-x aria-label="Đóng">${icon('x')}</button></div>
     <div class="chat-body" aria-live="polite"></div>
+    <div class="chat-khoa" hidden></div>
     <form class="chat-foot"><textarea rows="1" maxlength="800" placeholder="Nhập câu hỏi…" aria-label="Câu hỏi" enterkeyhint="send"></textarea>
       <button class="btn pri icon" type="submit" aria-label="Gửi">${icon('send')}</button></form>`;
   document.body.appendChild(panel);
@@ -53,25 +69,42 @@ export function openChat() {
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); gui(ta.value); } });
   panel.querySelector('form').onsubmit = e => { e.preventDefault(); gui(ta.value); };
   ve();
-  if (matchMedia('(pointer: fine)').matches) ta.focus();
+  capNhatLuot();
+  if (!info.het && matchMedia('(pointer: fine)').matches) ta.focus();
 }
-function close() { panel?.remove(); panel = null; document.body.classList.remove('chat-open'); fab?.focus({preventScroll: true}); }
+function close() { clearTimeout(henMo); panel?.remove(); panel = null; document.body.classList.remove('chat-open'); fab?.focus({preventScroll: true}); }
 window.addEventListener('hashchange', () => { if (panel && /^#\/quay/.test(location.hash)) close(); });
 
 function ve() {
   if (!panel) return;
   const b = panel.querySelector('.chat-body');
   const cuoi = msgs[msgs.length - 1];
+  const het = !!info.het, nut = g => `<button type="button" data-g="${esc(g.id)}">${esc(g.q)}</button>`;
   b.innerHTML = bong({role: 'bot', text: CHAO}) + msgs.map(bong).join('') +
     (busy ? '<div class="chat-m bot chat-dots"><i></i><i></i><i></i></div>' : '') +
     (!busy && cuoi?.nguoi && !cuoi.xong ? mau() : '') +
-    (!busy && !msgs.length ? `<div class="chat-chips">${info.goiY.map(g => `<button type="button" data-g="${esc(g.id)}">${esc(g.q)}</button>`).join('')}</div>` : '') +
-    (!busy && msgs.length && !cuoi?.nguoi ? '<div class="chat-chips"><button type="button" data-g="nguoi">Gặp người hỗ trợ</button></div>' : '');
+    (!busy && (het || !msgs.length) ? `<div class="chat-chips">${[...info.goiY, ...(het && moRong ? info.them || [] : [])].map(nut).join('')}${het && !moRong && info.them?.length ? '<button type="button" data-them>Xem thêm câu hỏi…</button>' : ''}</div>` : '') +
+    (!busy && !het && msgs.length && !cuoi?.nguoi ? '<div class="chat-chips"><button type="button" data-g="nguoi">Gặp người hỗ trợ</button></div>' : '');
   b.querySelectorAll('[data-g]').forEach(x => x.onclick = () => gui(x.textContent, x.dataset.g));
+  const xt = b.querySelector('[data-them]');
+  if (xt) xt.onclick = () => { const y = b.scrollTop; moRong = true; ve(); b.scrollTop = y; };
   const f = b.querySelector('.chat-lead');
   if (f) f.onsubmit = e => { e.preventDefault(); guiSo(f, cuoi); };
   panel.querySelector('.chat-foot [type=submit]').disabled = busy;
+  khoaO(het);
   b.scrollTop = msgs.length ? b.scrollHeight : 0; // mới mở: thấy lời chào trước
+  const hoi = het && !busy && [...b.querySelectorAll('.chat-m.me')].pop();
+  if (hoi) b.scrollTop = hoi.offsetTop - b.offsetTop - 10; // danh sách câu có sẵn nằm dưới, đừng cuộn trôi mất câu trả lời
+}
+function khoaO(het) {
+  const k = panel.querySelector('.chat-khoa'), v = license.vendor || {};
+  panel.querySelector('.chat-foot').hidden = het;
+  k.hidden = !het;
+  clearTimeout(henMo);
+  if (!het) return;
+  k.innerHTML = `<div><b>Trợ lý đã hết lượt trả lời hôm nay.</b> Anh/chị chọn câu có sẵn ở trên nhé. Ô nhập câu hỏi mở lại lúc ${luc(info.moLai)}.</div>
+    ${v.zalo ? `<a class="btn sm" href="https://zalo.me/${esc(v.zalo)}" target="_blank" rel="noopener">${icon('chat', 's')}Nhắn Zalo hỗ trợ</a>` : ''}`;
+  henMo = setTimeout(capNhatLuot, Math.max(60e3, info.moLai - Date.now() + 5e3));
 }
 function mau() {
   const v = license.vendor || {}, s = session.get();
@@ -98,6 +131,7 @@ async function gui(text, id = '') {
     const s = session.get();
     const r = await goi('chat', {id, messages: gonMsgs(), vai: s?.key ? s.role || 'owner' : ''});
     msgs.push({role: 'bot', text: r.reply, nguoi: r.nguoi});
+    if ('het' in r) Object.assign(info, {het: r.het, moLai: r.moLai});
   } catch (e) {
     msgs.pop();
     if (ta && !id && !ta.value) ta.value = text; // giữ lại câu hỏi để gửi lại

@@ -1140,7 +1140,7 @@ async function pBot(page, top) {
               <button class="btn sm" data-xong="${esc(l.id)}">${icon('check', 's')}${l.xong ? 'Chưa xong' : 'Đã gọi'}</button></div></div></div>`).join('')}</div>`
         : '<p class="small muted">Chưa có khách nào để lại số.</p>')}
       ${card('Trợ lý tự trả lời', `<label class="switch"><div><div style="font-weight:600">Bật trợ lý</div><div class="hint">Hiện nút Hỏi trợ lý ở trang đăng nhập và trong app.</div></div><input type="checkbox" id="bOn" ${d.on ? 'checked' : ''}></label>
-        <p class="small muted mt-s">${d.ai ? `Hôm nay đã dùng <b>${d.dung}%</b> lượt AI miễn phí. Hết lượt thì trợ lý dùng câu trả lời soạn sẵn, không phát sinh tiền. Tính lại lúc 7 giờ sáng.` : 'AI chưa bật trên máy chủ, trợ lý đang dùng câu trả lời soạn sẵn.'}</p>
+        <p class="small muted mt-s">${d.ai ? `Hôm nay đã dùng <b>${d.dung}%</b> lượt AI miễn phí. Hết lượt thì ô nhập câu hỏi tự khóa, khách chỉ chọn được câu có sẵn, không phát sinh tiền. 7 giờ sáng tự mở lại.` : 'AI chưa bật trên máy chủ, trợ lý đang dùng câu trả lời soạn sẵn.'}</p>
         <div class="field mt"><label>Dạy thêm cho trợ lý</label><textarea class="input" id="bThem" rows="5" maxlength="4000" style="height:auto;padding:10px 14px" placeholder="VD: Giờ hỗ trợ 8h–21h. Khách ở Cần Thơ có người đến cài tận nơi.">${esc(d.them)}</textarea>
           <div class="hint">Viết như dặn nhân viên. Giá gói và ngày dùng thử trợ lý tự lấy, không cần ghi. Khách có thể đọc được nội dung này, đừng ghi điều bí mật.</div></div>
         <button class="btn pri" id="bLuu">Lưu</button>`)}
