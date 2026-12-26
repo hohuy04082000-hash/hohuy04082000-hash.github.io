@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.1.9',
+  version: '5.2.0',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };

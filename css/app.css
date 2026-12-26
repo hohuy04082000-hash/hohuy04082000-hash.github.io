@@ -694,7 +694,6 @@ body:has(.overlay) .chat-fab, body:not(.chat-open):has(#licLock):has(.overlay) .
 .chat-chips button { min-height: 40px; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--brand); background: var(--panel); color: var(--brand); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .chat-lead { display: grid; gap: 8px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
 .chat-foot { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
-.chat-khoa { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; }
 .chat-foot textarea { flex: 1; resize: none; min-height: 44px; max-height: 110px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; line-height: 22px; outline: none; }
 .chat-foot textarea:focus { border-color: var(--brand); }
 .chat-foot .btn { width: 44px; height: 44px; flex: none; }
@@ -711,7 +710,7 @@ body:has(.overlay) .chat-fab, body:not(.chat-open):has(#licLock):has(.overlay) .
 @media (max-width: 600px) {
   .chat-panel { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
   .chat-head { padding-top: calc(10px + env(safe-area-inset-top)); }
-  .chat-foot, .chat-khoa { padding-bottom: calc(10px + var(--safe-b)); }
+  .chat-foot { padding-bottom: calc(10px + var(--safe-b)); }
   .chat-open { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .chat-dots i { animation: none; opacity: .6; } }

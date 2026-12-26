@@ -38,10 +38,6 @@ async function capNhatLuot() {
     if (doi) ve(); else if (r.het) khoaO(true); // không đổi thì đừng vẽ lại, khách có thể đang gõ số điện thoại
   } catch { /* mất mạng: giữ trạng thái cũ */ }
 }
-function luc(t) {
-  const d = new Date(t), p = d.getMinutes();
-  return `${d.getHours()} giờ${p ? ' ' + p : ''} ${d.toDateString() === new Date().toDateString() ? 'hôm nay' : 'ngày mai'}`;
-}
 
 const bong = m => `<div class="chat-m ${m.role === 'bot' ? 'bot' : 'me'}">${esc(m.text)}</div>`;
 
@@ -57,7 +53,6 @@ export function openChat() {
       <button class="chat-x" type="button" data-new aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">${icon('refresh', 's')}</button>
       <button class="chat-x" type="button" data-x aria-label="Đóng">${icon('x')}</button></div>
     <div class="chat-body" aria-live="polite"></div>
-    <div class="chat-khoa" hidden></div>
     <form class="chat-foot"><textarea rows="1" maxlength="800" placeholder="Nhập câu hỏi…" aria-label="Câu hỏi" enterkeyhint="send"></textarea>
       <button class="btn pri icon" type="submit" aria-label="Gửi">${icon('send')}</button></form>`;
   document.body.appendChild(panel);
@@ -96,15 +91,11 @@ function ve() {
   const hoi = het && !busy && [...b.querySelectorAll('.chat-m.me')].pop();
   if (hoi) b.scrollTop = hoi.offsetTop - b.offsetTop - 10; // danh sách câu có sẵn nằm dưới, đừng cuộn trôi mất câu trả lời
 }
+/** Hết lượt: chỉ ẩn ô nhập, không báo gì (chủ app chọn vậy); tới giờ có lượt mới thì hỏi lại máy chủ */
 function khoaO(het) {
-  const k = panel.querySelector('.chat-khoa'), v = license.vendor || {};
   panel.querySelector('.chat-foot').hidden = het;
-  k.hidden = !het;
   clearTimeout(henMo);
-  if (!het) return;
-  k.innerHTML = `<div><b>Trợ lý đã hết lượt trả lời hôm nay.</b> Anh/chị chọn câu có sẵn ở trên nhé. Ô nhập câu hỏi mở lại lúc ${luc(info.moLai)}.</div>
-    ${v.zalo ? `<a class="btn sm" href="https://zalo.me/${esc(v.zalo)}" target="_blank" rel="noopener">${icon('chat', 's')}Nhắn Zalo hỗ trợ</a>` : ''}`;
-  henMo = setTimeout(capNhatLuot, Math.max(60e3, info.moLai - Date.now() + 5e3));
+  if (het) henMo = setTimeout(capNhatLuot, Math.max(60e3, info.moLai - Date.now() + 5e3));
 }
 function mau() {
   const v = license.vendor || {}, s = session.get();
