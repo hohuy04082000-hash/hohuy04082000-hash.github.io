@@ -82,8 +82,7 @@ function bindSettings(el, after) {
 const STATE_TXT = {trial: ['Dùng thử', 'warn'], active: ['Đang hoạt động', 'ok'], expired: ['Hết hạn', 'bad'], locked: ['Bị khóa', 'bad'], pending: ['Chờ kích hoạt', 'warn'], device: ['Quá số thiết bị', 'bad'], offline: ['Chưa kiểm tra được', 'warn'], script: ['Cần cập nhật mã Google', 'warn'], update: ['Cần cập nhật ứng dụng', 'warn'], unknown: ['Đang kiểm tra…', '']};
 // Thanh mức dùng của gói: xanh khi còn nhiều, đỏ khi gần hết (cùng mốc với dòng báo ở đầu trang)
 const NEAR = 0.8, NEAR_DAYS = 7, DAYS_BAR = 30;
-const num = (n, d = 0) => n.toLocaleString('vi-VN', {maximumFractionDigits: d});
-const gbText = b => b > 0 && b < 1e9 ? `${num(Math.max(b / 1e6, 0.1), b < 1e7 ? 1 : 0)} MB` : `${num(b / 1e9, 1)} GB`;
+const num = n => n.toLocaleString('vi-VN');
 /** fill: phần đã dùng (0 đến 1), null = không có giới hạn nên không vẽ thanh */
 const planBar = (key, ic, label, value, fill, red, note) => `<div class="planbar" data-bar="${key}" data-red="${red ? 1 : 0}">
   <div class="row between nowrap"><span class="small">${icon(ic, 's')} ${label}</span><span class="val">${value}</span></div>
@@ -105,8 +104,8 @@ function dateBar(l) {
 function planBox() {
   const l = license.lic, [txt, k] = STATE_TXT[license.state] || ['—', ''], u = l?.usage;
   return `<div class="row nowrap"><div class="ico-box">${icon('shield')}</div><div class="grow"><b>${esc(l?.planName || 'Gói')}</b> <span class="pill ${k}">${txt}</span></div></div>
-    ${l ? limitBar('gb', 'cloud', 'Dung lượng đã dùng', u ? u.bytes : null, l.features?.maxGB * 1e9, gbText)
-      + limitBar('video', 'video', 'Số video đã ghi', u ? u.n : null, +l.features?.maxOrders, n => num(n))
+    ${l ? limitBar('gb', 'cloud', 'Dung lượng đã dùng', u ? u.bytes : null, l.features?.maxGB * 1e9, fmtBytes)
+      + limitBar('video', 'video', 'Số video đã ghi', u ? u.n : null, +l.features?.maxOrders, num)
       + dateBar(l)
       + (u ? '<div class="hint">Dung lượng và số video tính lại từ đầu vào ngày 1 hằng tháng. Ảnh bàn giao có tính dung lượng, không tính vào số video. Xóa đơn không làm giảm số đã dùng.</div>' : '') : ''}`;
 }

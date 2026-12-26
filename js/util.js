@@ -15,8 +15,13 @@ export const fmtDur = s => {
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 };
-export const fmtMB = mb => mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${(+mb || 0).toFixed(mb < 10 ? 1 : 0)} MB`;
-export const fmtBytes = b => fmtMB(b / 1048576);
+// 1 GB = 1.000 MB, cùng cách tính với giới hạn của gói, để mọi trang ra cùng một số
+export const fmtBytes = b => {
+  b = +b || 0;
+  const [v, u] = b >= 1e9 ? [b / 1e9, 'GB'] : [b / 1e6, 'MB'];
+  return `${v.toLocaleString('vi-VN', {maximumFractionDigits: u === 'GB' || v < 10 ? 1 : 0})} ${u}`;
+};
+export const fmtMB = mb => fmtBytes(mb * 1048576); // mb trong đơn hàng ghi theo 1.048.576 byte
 export const fmtNum = n => (n || 0).toLocaleString('vi-VN');
 export const relDay = ms => {
   const d = new Date(ms), t = new Date();
