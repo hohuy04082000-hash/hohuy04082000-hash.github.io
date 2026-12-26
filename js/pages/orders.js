@@ -13,7 +13,7 @@ import {carrierOf, carrierOptions, carrierPill} from '../carrier.js';
 const PAGE = 50;
 // các mục ở đầu trang: [loại, hình, chữ đứng trước (chỉ máy tính), tên]
 const KINDS = [['dong', 'video', 'Video', 'đóng hàng'], ['hoan', 'undo', 'Video', 'hoàn hàng'], ['kiem', 'check-square', 'Video', 'kiểm hàng'], ['giao', 'image', 'Ảnh', 'bàn giao']];
-let stationNames = null, staffNames = null;
+let stationNames = null, staffNames = null, typeCount = null, statBranch = '';
 
 function rangeOf(r, from, to) {
   const now = new Date();
@@ -46,7 +46,7 @@ const uniq = list => {
 export function render(page, {topRight}) {
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
   const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: KINDS.some(k => k[0] === params.get('type')) ? params.get('type') : 'dong', carrier: params.get('carrier') || '',
-    flag: params.get('flag') || '', mark: params.get('mark') || '', branch: ''};
+    flag: params.get('flag') || '', mark: params.get('mark') || '', branch: isOwner() ? params.get('branch') || '' : ''};
   const branches = isOwner() ? (session.get()?.branches || []) : [];
   let all = null; // khi lọc theo đơn vị vận chuyển: toàn bộ kết quả đã lọc ở máy
   let items = [], got = 0, total = 0, loading = false, lastItems = null;
@@ -55,36 +55,49 @@ export function render(page, {topRight}) {
   topRight.innerHTML = license.feature('export') ? `<button class="btn" id="exportBtn" title="Xuất Excel">${icon('download')}<span class="hide-m">Xuất Excel</span></button>` : '';
   page.innerHTML = `
     <div id="pending"></div>
-    <div class="tabs mb" id="kind">${KINDS.map(([k, ic, pre, name]) => `<button data-kind="${k}">${icon(ic, 's')}<span><span class="hide-m">${pre} </span>${name}</span></button>`).join('')}</div>
-    <div class="toolbar">
-      <div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm mã vận đơn, mã khác, ghi chú…" value="${esc(f.q)}" enterkeyhint="search" autocomplete="off"></div>
-      <button class="btn" id="scanBtn" title="Quét mã bằng camera">${icon('scan')}<span class="hide-m">Quét mã</span></button>
-    </div>
-    <div class="filters mb">
-      <select class="input sm" id="range">
-        <option value="all">Tất cả thời gian</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="7">7 ngày qua</option>
-        <option value="30">30 ngày qua</option><option value="month">Tháng này</option><option value="custom">Chọn ngày…</option></select>
-      <input class="input sm hide" type="date" id="from"><input class="input sm hide" type="date" id="to">
-      <select class="input sm" id="staff"><option value="">Tất cả người đóng</option></select>
-      <select class="input sm" id="carrier"><option value="">Tất cả hãng vận chuyển</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
-      ${branches.length ? `<select class="input sm" id="branch"><option value="">Tất cả chi nhánh</option><option value="-">Cửa hàng chính</option>${branches.map(x => `<option value="${esc(x.branch)}">${esc(x.branch)}</option>`).join('')}</select>` : ''}
-      <select class="input sm" id="flagSel"><option value="">Tất cả cờ</option><option value="*">Có gắn cờ</option>${multiFlags() ? flagLabels().map(l => `<option value="${esc(l.name)}">Cờ: ${esc(l.name)}</option>`).join('') : ''}</select>
-      ${marksOn() ? `<select class="input sm" id="markSel"><option value="">Tất cả đơn</option><option value="any">★ Đã đánh dấu</option>${MARKS.map(m => `<option value="${m.id}">★ ${m.name}</option>`).join('')}</select>` : ''}
-      <span class="grow"></span><span class="small muted" id="count"></span>
+    <div class="kinds" id="kind">${KINDS.map(([k, ic, pre, name]) => `<button data-kind="${k}">${icon(ic)}<b data-n="${k}"></b><span><span class="hide-m">${pre} </span>${name}</span></button>`).join('')}</div>
+    <div class="card fbox">
+      <div class="toolbar">
+        <div class="input-group search">${icon('search')}<input class="input" id="q" placeholder="Tìm mã đơn, ghi chú…" value="${esc(f.q)}" enterkeyhint="search" autocomplete="off"></div>
+        <button class="btn" id="scanBtn" title="Quét mã bằng camera">${icon('scan')}<span class="hide-m">Quét mã</span></button>
+        <button class="btn only-s" id="moreF" aria-expanded="false" title="Bộ lọc">${icon('sliders')}<span>Lọc<b id="nF"></b></span></button>
+      </div>
+      <div class="filters">
+        <label class="fl"><span>Thời gian</span><select class="input sm" id="range">
+          <option value="all">Tất cả thời gian</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="7">7 ngày qua</option>
+          <option value="30">30 ngày qua</option><option value="month">Tháng này</option><option value="custom">Chọn ngày…</option></select></label>
+        <label class="fl hide" data-day><span>Từ ngày</span><input class="input sm" type="date" id="from"></label>
+        <label class="fl hide" data-day><span>Đến ngày</span><input class="input sm" type="date" id="to"></label>
+        <label class="fl"><span>Người đóng</span><select class="input sm" id="staff"><option value="">Tất cả</option></select></label>
+        <label class="fl"><span>Hãng vận chuyển</span><select class="input sm" id="carrier"><option value="">Tất cả</option>${carrierOptions().map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select></label>
+        ${branches.length ? `<label class="fl"><span>Chi nhánh</span><select class="input sm" id="branch"><option value="">Tất cả</option><option value="-">Cửa hàng chính</option>${branches.map(x => `<option value="${esc(x.branch)}">${esc(x.branch)}</option>`).join('')}</select></label>` : ''}
+        <label class="fl"><span>Gắn cờ</span><select class="input sm" id="flagSel"><option value="">Tất cả</option><option value="*">Có gắn cờ</option>${multiFlags() ? flagLabels().map(l => `<option value="${esc(l.name)}">Cờ: ${esc(l.name)}</option>`).join('') : ''}</select></label>
+        ${marksOn() ? `<label class="fl"><span>Đánh dấu</span><select class="input sm" id="markSel"><option value="">Tất cả</option><option value="any">★ Đã đánh dấu</option>${MARKS.map(m => `<option value="${m.id}">★ ${m.name}</option>`).join('')}</select></label>` : ''}
+      </div>
     </div>
     <div id="other"></div>
+    <div class="sec"><h2 id="count"></h2><span class="grow"></span><button class="btn sm hide" id="clearF">${icon('x', 's')}Bỏ lọc</button></div>
     <div id="results"></div>
     <div class="center mt"><button class="btn hide" id="more">Xem thêm</button></div>`;
   const res = $('#results', page);
 
   // ------------------------------------------------ bộ lọc
-  const reload = () => load(true);
+  const nFilter = () => [f.range !== 'all', f.staff, f.carrier, f.branch, f.flag, f.mark].filter(Boolean).length;
+  const drawF = () => { const n = nFilter(); $('#nF', page).textContent = n ? ` (${n})` : ''; $('#moreF', page).classList.toggle('on', n > 0); $('#clearF', page).classList.toggle('hide', !n && !f.q); };
+  const showDays = () => $$('[data-day]', page).forEach(x => x.classList.toggle('hide', f.range !== 'custom'));
+  const reload = () => { drawF(); load(true); };
+  $('#moreF', page).onclick = e => { const on = $('.fbox', page).classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', on); };
+  $('#clearF', page).onclick = () => {
+    Object.assign(f, {q: '', range: 'all', from: '', to: '', staff: '', carrier: '', branch: '', flag: '', mark: ''});
+    $$('.fbox select, .fbox input', page).forEach(x => { x.value = x.id === 'range' ? 'all' : ''; });
+    showDays(); reload(); loadStations();
+  };
+  drawF();
   $('#q', page).addEventListener('input', debounce(() => { f.q = $('#q', page).value.trim(); reload(); }, 450));
   $('#q', page).addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); f.q = e.target.value.trim(); reload(); } });
   $('#range', page).onchange = e => {
     f.range = e.target.value;
-    $('#from', page).classList.toggle('hide', f.range !== 'custom');
-    $('#to', page).classList.toggle('hide', f.range !== 'custom');
+    showDays();
     reload();
   };
   $('#from', page).onchange = e => { f.from = e.target.value; reload(); };
@@ -99,7 +112,7 @@ export function render(page, {topRight}) {
   $('#flagSel', page).value = f.flag;
   $('#flagSel', page).onchange = e => { f.flag = e.target.value; reload(); };
   if ($('#markSel', page)) { $('#markSel', page).value = f.mark; $('#markSel', page).onchange = e => { f.mark = e.target.value; reload(); }; }
-  if ($('#branch', page)) $('#branch', page).onchange = e => { f.branch = e.target.value; reload(); };
+  if ($('#branch', page)) { $('#branch', page).value = f.branch; $('#branch', page).onchange = e => { f.branch = e.target.value; reload(); loadStations(); }; }
   $('#more', page).onclick = () => load(false);
   $('#scanBtn', page).onclick = async () => {
     const code = await scanOnce();
@@ -126,17 +139,24 @@ export function render(page, {topRight}) {
   }
 
   async function loadStations() {
-    if (!stationNames) {
+    // số đơn trên 4 ô và tên người đóng đi theo chi nhánh đang chọn
+    const br = f.branch;
+    if (!stationNames || statBranch !== br) {
       try {
-        const st = await call('stats', {days: 7});
+        const st = await call('stats', {days: 7, ...(br ? {branch: br} : {})});
+        if (br !== f.branch) return;
+        statBranch = br;
         stationNames = st.byStation.map(s => s.name);
+        typeCount = {...st.byType, dong: st.total - (st.byType?.hoan || 0) - (st.byType?.kiem || 0)};
         staffNames = (st.byStaff || []).map(s => s.name).filter(n => n !== '-');
       } catch { stationNames = []; staffNames = []; }
     }
+    if (typeCount) $$('[data-n]', page).forEach(x => { x.textContent = (typeCount[x.dataset.n] || 0).toLocaleString('vi-VN'); });
     const sf = $('#staff', page);
     if (sf) {
-      const names = staffNames || [];
-      sf.innerHTML = '<option value="">Tất cả người đóng</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
+      const names = [...(staffNames || [])];
+      if (f.staff && !names.includes(f.staff)) names.push(f.staff);
+      sf.innerHTML = '<option value="">Tất cả</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
       sf.value = f.staff;
     }
   }
@@ -183,7 +203,7 @@ export function render(page, {topRight}) {
   }
 
   function draw() {
-    $('#count', page).textContent = total ? `${total.toLocaleString('vi-VN')} đơn` : '';
+    $('#count', page).textContent = total ? `${total.toLocaleString('vi-VN')} ${f.type === 'giao' ? 'ảnh' : 'đơn'}` : '';
     if (!items.length) {
       res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có ${f.type === 'giao' ? 'ảnh bàn giao' : 'video ' + typeLabel(f.type).toLowerCase()} nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : f.type === 'giao' ? 'Ảnh bàn giao sẽ hiện ở đây sau khi chụp và tải lên.' : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p></div>`;
       return;
@@ -287,36 +307,36 @@ function skeleton() {
   return `<div class="card">${Array.from({length: 6}, () => `<div style="display:flex;gap:16px;padding:16px 20px;border-bottom:1px solid var(--line-2)"><div class="skel" style="height:16px;width:30%"></div><div class="skel" style="height:16px;width:15%"></div><div class="skel" style="height:16px;width:20%"></div></div>`).join('')}</div>`;
 }
 
-function typePill(t) {
-  if (t === 'giao') return `<span class="pill photo">${icon('truck', 's')}Bàn giao</span>`;
-  const cls = {dong: 'blue', hoan: 'warn', kiem: 'ok'}[t] || 'blue';
-  return `<span class="pill ${cls}">${esc(typeLabel(t))}</span>`;
-}
 const isPhoto = it => it.type === 'giao';
 
+/** Danh sách mới nhất trước: chen tên ngày trước đơn đầu tiên của mỗi ngày */
+const byDays = (items, day, row) => { let last = ''; return items.map((it, i) => { const d = relDay(it.start), h = d === last ? '' : day(d); last = d; return h + row(it, i); }).join(''); };
+const noteLine = it => it.note ? `<div class="xs muted ellipsis">📝 ${esc(it.note)}</div>` : '';
+
+// máy tính: mỗi đơn một ô riêng, các cột vẫn thẳng hàng
 function table(items) {
-  return `<div class="card table-wrap"><table class="table"><thead><tr>
-    <th>Mã đơn</th><th>Hãng vận chuyển</th><th>Thời gian</th><th>Loại</th><th>Người đóng</th><th class="num">Thời lượng</th><th class="num">Dung lượng</th><th></th></tr></thead><tbody>
-    ${items.map((it, i) => `<tr data-i="${i}" class="${it.mark ? 'marked' : ''}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
-      <td><div class="code">${esc(it.code)}</div>${flagChips(it)}${it.aliases ? `<div class="xs faint ellipsis" style="max-width:260px">${esc(it.aliases)}</div>` : ''}${it.note ? `<div class="xs muted ellipsis" style="max-width:260px">📝 ${esc(it.note)}</div>` : ''}</td>
+  const photo = items.some(isPhoto);
+  return `<div class="table-wrap"><table class="table otable"><thead><tr>
+    <th>Mã đơn</th><th>Hãng vận chuyển</th><th>${photo ? 'Giờ chụp' : 'Giờ quay'}</th><th>${photo ? 'Người bàn giao' : 'Người đóng'}</th>${photo ? '' : '<th class="num">Thời lượng</th>'}<th class="num">Dung lượng</th><th></th></tr></thead><tbody>
+    ${byDays(items, d => `<tr class="day"><td colspan="${photo ? 6 : 7}">${d}</td></tr>`, (it, i) => `<tr data-i="${i}" class="${it.mark ? 'marked' : ''}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
+      <td class="ocode"><div class="code">${esc(it.code)}</div>${it.aliases ? `<div class="xs faint ellipsis">${esc(it.aliases)}</div>` : ''}${flagChips(it)}${noteLine(it)}</td>
       <td>${carrierPill(carrierOf(it))}</td>
-      <td><div>${fmtTime(it.start)}</div><div class="xs faint">${relDay(it.start)}</div></td>
-      <td>${typePill(it.type)}</td>
+      <td>${fmtTime(it.start)}</td>
       <td>${esc(it.staff || '—')}${it.branch ? `<div class="xs faint">${esc(it.branch)}</div>` : ''}</td>
-      <td class="num">${isPhoto(it) ? '<span class="faint">Ảnh</span>' : fmtDur(it.seconds)}</td>
+      ${photo ? '' : `<td class="num">${fmtDur(it.seconds)}</td>`}
       <td class="num">${fmtMB(it.mb)}</td>
-      <td class="num"><div class="row nowrap" style="justify-content:flex-end;gap:4px">${markBtn(it, `data-mark="${i}"`)}<span class="btn sm">${icon(isPhoto(it) ? 'image' : 'play', 's')}Xem</span></div></td></tr>`).join('')}
+      <td class="num"><div class="row nowrap" style="justify-content:flex-end;gap:4px">${markBtn(it, `data-mark="${i}"`)}<span class="btn sm">${icon(isPhoto(it) ? 'image' : 'play', 's')}Xem</span></div></td></tr>`)}
     </tbody></table></div>`;
 }
 
 function cards(items) {
-  return `<div class="cards">${items.map((it, i) => `<div class="ocard ${it.mark ? 'card-row marked' : ''}" data-i="${i}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
+  return `<div class="cards">${byDays(items, d => `<div class="day">${d}</div>`, (it, i) => `<div class="ocard ${it.mark ? 'card-row marked' : ''}" data-i="${i}" style="${it.mark ? `--m:${markOf(it.mark).color}` : ''}">
     <div class="thumb ${isPhoto(it) ? 'photo' : ''}">${icon(isPhoto(it) ? 'image' : 'play')}</div>
     <div class="grow"><div class="code ellipsis">${esc(it.code)}</div>
-      <div style="margin:2px 0">${carrierPill(carrierOf(it))}</div>
-      <div class="xs faint">${fmtTime(it.start)} · ${relDay(it.start)}${it.staff ? ' · ' + esc(it.staff) : ''}${isPhoto(it) ? '' : ' · ' + fmtDur(it.seconds)}</div>
-      ${it.note ? `<div class="xs muted ellipsis">📝 ${esc(it.note)}</div>` : ''}${flagChips(it)}</div>
-    ${it.type !== 'dong' ? typePill(it.type) : ''}${markBtn(it, `data-mark="${i}"`)}</div>`).join('')}</div>`;
+      <div class="oline">${carrierPill(carrierOf(it))}<span>${icon('clock', 's')}${fmtTime(it.start)}</span>${isPhoto(it) ? '' : `<span>${icon('video', 's')}${fmtDur(it.seconds)}</span>`}</div>
+      ${it.staff || it.branch ? `<div class="oline"><span class="ellipsis">${icon('user', 's')}${esc([it.staff, it.branch].filter(Boolean).join(' · '))}</span></div>` : ''}
+      ${flagChips(it)}${noteLine(it)}</div>
+    ${markBtn(it, `data-mark="${i}"`)}</div>`)}</div>`;
 }
 
 // ------------------------------------------------ tải ảnh / video về máy
@@ -395,7 +415,7 @@ export function openDetail(it, onChange) {
         </div>
       </div>
       <div class="col">
-        <dl class="kv">
+        <div class="box"><h3>Thông tin đơn</h3><dl class="kv">
           <dt>Hãng vận chuyển</dt><dd>${carrierPill(carrierOf(it))}${carrierOf(it).id === 'khac' && !isStaff() ? ` <a class="small" data-assign href="#/cai-dat?tab=quetma&prefix=${encodeURIComponent(String(it.code).slice(0, 4).toUpperCase())}">Gán đơn vị</a>` : ''}</dd>
           <dt>${photo ? 'Giờ chụp' : 'Thời gian'}</dt><dd>${fmtDateTime(it.start)}</dd>
           ${photo ? '' : `<dt>Thời lượng</dt><dd>${fmtDur(it.seconds)}</dd>`}
@@ -404,17 +424,18 @@ export function openDetail(it, onChange) {
           <dt>Thiết bị</dt><dd>${esc(it.device || '-')}</dd>
           ${it.aliases ? `<dt>Mã khác</dt><dd class="mono">${esc(it.aliases)}</dd>` : ''}
           <dt>Dung lượng</dt><dd>${fmtMB(it.mb)}</dd>
-        </dl>
+        </dl></div>
         <div data-related></div>
-        ${photo ? '<input type="hidden" data-type value="giao">' : `<div class="field mt"><label>Loại đơn</label><select class="input" data-type>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>`}
-        <div class="field"><label>Ghi chú</label><textarea class="input" data-note placeholder="Ví dụ: khách báo thiếu hàng, đã gửi video cho sàn…">${esc(it.note)}</textarea></div>
-        ${multiFlags() ? `<div class="field"><label>Gắn cờ <span class="faint">· đơn gắn cờ không bị tự xóa khi hết hạn lưu</span></label><div class="flags" data-flags></div>
-          <div class="row nowrap mt-s"><input class="input sm grow" data-newflag placeholder="Nhãn mới, ví dụ: Sai màu" maxlength="40"><button class="btn sm" data-addflag type="button">${icon('plus', 's')}Thêm</button></div></div>` : ''}
-        ${marksOn() && canManage() ? `<div class="field"><label>Đánh dấu sao <span class="faint">· vẫn tự xóa khi hết hạn lưu</span></label><div class="row" data-marks style="gap:10px"></div></div>` : ''}
+        <div class="box"><h3>${photo ? 'Ghi chú' : 'Loại đơn và ghi chú'}</h3>
+        ${photo ? '<input type="hidden" data-type value="giao">' : `<select class="input" data-type aria-label="Loại đơn">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select>`}
+        <textarea class="input" data-note aria-label="Ghi chú" placeholder="Ghi chú, ví dụ: khách báo thiếu hàng, đã gửi video cho sàn…">${esc(it.note)}</textarea>
         <div class="row">
           ${multiFlags() ? '' : `<button class="btn ${it.flag ? 'on' : ''}" data-flag>${icon('flag')}${it.flag ? 'Bỏ gắn cờ' : 'Gắn cờ khiếu nại'}</button>`}
           <button class="btn pri" data-save>${icon('check')}Lưu</button>
-        </div>
+        </div></div>
+        ${multiFlags() ? `<div class="box"><h3>Gắn cờ</h3><div class="hint">Đơn gắn cờ không bị tự xóa khi hết hạn lưu</div><div class="flags" data-flags></div>
+          <div class="row nowrap"><input class="input sm grow" data-newflag placeholder="Nhãn mới, ví dụ: Sai màu" maxlength="40"><button class="btn sm" data-addflag type="button">${icon('plus', 's')}Thêm</button></div></div>` : ''}
+        ${marksOn() && canManage() ? `<div class="box"><h3>Đánh dấu sao</h3><div class="hint">Vẫn tự xóa khi hết hạn lưu</div><div class="row" data-marks style="gap:10px"></div></div>` : ''}
         <div class="grow"></div>
         ${canManage() ? `<button class="btn danger mt" data-del>${icon('trash')}Xóa ${what}</button>` : ''}
       </div></div>`,
