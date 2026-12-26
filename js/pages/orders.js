@@ -6,6 +6,7 @@ import {uploader} from '../uploader.js';
 import {recent, session, isStaff, isOwner, canManage} from '../store.js';
 import {flagLabels, flagsOf, flagChips, markBtn, markOf, MARKS, multiFlags, marksOn, labelColor, addFlagLabel} from '../labels.js';
 import {license} from '../license.js';
+import {mountPlayer} from '../player.js';
 import {scanOnce} from './scan.js';
 import {carrierOf, carrierOptions, carrierPill} from '../carrier.js';
 
@@ -324,8 +325,9 @@ const fileId = it => encodeURIComponent((/\/file\/d\/([\w-]+)/.exec(it.link || '
 const canSaveFile = f => { try { return !!navigator.canShare?.({files: [f]}); } catch { return false; } };
 /** App tự tải tệp rồi mới lưu: iPhone mở bảng chia sẻ (Lưu video / Lưu hình ảnh), máy khác lưu vào thư mục Tải về.
  *  Không mở link Google Drive nữa vì app cài trên màn hình chính iPhone mở link đó không lưu được gì. */
-async function fetchFile(it, signal, onPct) {
+async function fetchFile(it, signal, onPct, okType) {
   const r = await callFile(it.id, signal), mime = r.headers.get('content-type').split(';')[0];
+  if (okType && !okType(mime)) { r.body.cancel().catch(() => {}); throw new Error('Máy không phát được loại video này'); }
   const total = Number(r.headers.get('content-length')) || 0, parts = [], rd = r.body.getReader();
   let got = 0;
   for (;;) {
@@ -375,13 +377,16 @@ function bindSave(a, it, signal) {
 export function openDetail(it, onChange) {
   const dl = `https://drive.google.com/uc?export=download&id=${fileId(it)}`;
   const photo = isPhoto(it), what = photo ? 'ảnh bàn giao' : 'video';
+  // video của cửa hàng loại mới: phát bằng trình phát của app; ảnh, cửa hàng loại cũ và khi trục trặc: khung xem của Google Drive
+  const own = !photo && !!session.get()?.cloud;
+  const drive = `<iframe src="https://drive.google.com/file/d/${fileId(it)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe>`;
   const stop = new AbortController(); // đóng khung thì thôi tải
   const d = dialog({
     title: `<span class="mono">${esc(it.code)}</span>`, size: 'wide', onClose: () => stop.abort(),
     body: `<div class="detail">
       <div>
-        <div class="player xem"><iframe src="https://drive.google.com/file/d/${fileId(it)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
-        <p class="xs faint mt-s">${photo ? 'Ảnh bàn giao cho đơn vị vận chuyển, có đóng dấu mã đơn và giờ chụp.' : 'Video vừa tải lên có thể cần vài phút để Google Drive xử lý trước khi phát được.'}</p>
+        <div class="player xem">${own ? '' : drive}</div>
+        <p class="xs faint mt-s" data-vnote ${own ? 'hidden' : ''}>${photo ? 'Ảnh bàn giao cho đơn vị vận chuyển, có đóng dấu mã đơn và giờ chụp.' : 'Video vừa tải lên có thể cần vài phút để Google Drive xử lý trước khi phát được.'}</p>
         <div class="row mt-s">
           ${license.feature('share') ? `<button class="btn" data-share>${icon('share')}Chia sẻ</button>
           <button class="btn" data-copy>${icon('link')}Sao chép link</button>` : ''}
@@ -416,6 +421,8 @@ export function openDetail(it, onChange) {
   });
   const b = d.body;
   bindSave($('[data-dl]', b), it, stop.signal);
+  if (own) mountPlayer($('.player', b), {id: it.id, seconds: Number(it.seconds) || 0, signal: stop.signal, fetchFile: (onPct, okType) => fetchFile(it, stop.signal, onPct, okType),
+    onFail: () => { $('.player', b).innerHTML = drive; $('[data-vnote]', b).hidden = false; }});
   // video đóng hàng <-> ảnh bàn giao của cùng mã đơn
   call('list', {q: it.code, limit: 20}).then(r => {
     const rel = (r.items || []).filter(x => x.id !== it.id && (x.code === it.code || String(x.aliases || '').split(/\s+/).includes(it.code)));

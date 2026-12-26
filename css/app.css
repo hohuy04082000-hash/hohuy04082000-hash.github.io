@@ -308,6 +308,31 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .player iframe, .player video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 /* xem lại trên điện thoại: khung dọc, vì khung ngang thấp quá thì nút của Google Drive đè lên nhau, video dọc bị bé tí */
 @media (max-width: 800px) and (orientation: portrait) { .player.xem { aspect-ratio: 9 / 16; max-height: 60vh; max-height: 60dvh; } }
+/* trình phát của app: một hàng nút nhỏ sát đáy, tự ẩn (.an) khi không chạm */
+.vp { background: #000; color: #fff; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.vp:fullscreen { aspect-ratio: auto; max-height: none; border-radius: 0; }
+.vp video { object-fit: contain; }
+.vp-tap { position: absolute; inset: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.vp button { appearance: none; border: 0; background: none; color: inherit; padding: 0; cursor: pointer; font: inherit; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; }
+.vp-big { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; }
+.vp .vp-big { border-radius: 50%; background: rgba(0, 0, 0, .5); }
+.vp-big .ico { fill: currentColor; }
+.vp-wait { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 8px; font-size: 12px; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.vp-wait::before { content: ''; width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .35); border-top-color: #fff; animation: vp-spin .8s linear infinite; }
+@keyframes vp-spin { to { transform: rotate(360deg); } }
+.vp-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; padding: 14px 4px 0; background: linear-gradient(transparent, rgba(0, 0, 0, .6)); transition: opacity .2s; }
+.vp.an .vp-bar { opacity: 0; pointer-events: none; }
+.vp.an { cursor: none; } .vp.an .vp-tap { cursor: none; }
+.vp-bar button { width: 34px; height: 38px; flex: none; font-size: 12px; font-weight: 650; }
+.vp-bar .ico { width: 17px; height: 17px; }
+.vp-time { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 8px; }
+.vp-seek { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; height: 38px; margin: 0; background: none; cursor: pointer; touch-action: none; --p: 0%; }
+.vp-seek::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: linear-gradient(to right, #fff var(--p), rgba(255, 255, 255, .35) var(--p)); }
+.vp-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border-radius: 50%; background: #fff; }
+.vp-seek::-moz-range-track { height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .35); }
+.vp-seek::-moz-range-progress { height: 3px; border-radius: 3px; background: #fff; }
+.vp-seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+.vp [hidden] { display: none; }
 .detail { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; }
 @media (max-width: 800px) { .detail { grid-template-columns: 1fr; } }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 14px; }
@@ -327,6 +352,10 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .chart .gl { stroke: var(--line-2); }
 .meter { height: 10px; border-radius: 99px; background: var(--line-2); overflow: hidden; }
 .meter > i { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), #0ea5e9); }
+.meter.ok > i { background: var(--ok); } .meter.bad > i { background: var(--bad); }
+.planbar { padding: 12px 0 0; } .planbar .meter { margin: 6px 0 4px; } .planbar .val { white-space: nowrap; } .planbar .red { color: var(--bad); font-weight: 600; }
+[data-planbox] { padding-bottom: 12px; border-bottom: 1px solid var(--line-2); } [data-planbox] .hint { margin-top: 12px; }
+[data-planbox] .ico-box { width: 40px; height: 40px; border-radius: 11px; background: var(--line-2); color: var(--text-2); display: grid; place-items: center; flex: none; }
 
 /* ------------------------------------------------ cài đặt */
 .settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }

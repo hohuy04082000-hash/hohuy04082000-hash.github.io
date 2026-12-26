@@ -80,17 +80,59 @@ function bindSettings(el, after) {
 
 // ---------------------------------------------------------------- bản quyền
 const STATE_TXT = {trial: ['Dùng thử', 'warn'], active: ['Đang hoạt động', 'ok'], expired: ['Hết hạn', 'bad'], locked: ['Bị khóa', 'bad'], pending: ['Chờ kích hoạt', 'warn'], device: ['Quá số thiết bị', 'bad'], offline: ['Chưa kiểm tra được', 'warn'], script: ['Cần cập nhật mã Google', 'warn'], update: ['Cần cập nhật ứng dụng', 'warn'], unknown: ['Đang kiểm tra…', '']};
+// Thanh mức dùng của gói: xanh khi còn nhiều, đỏ khi gần hết (cùng mốc với dòng báo ở đầu trang)
+const NEAR = 0.8, NEAR_DAYS = 7, DAYS_BAR = 30;
+const num = (n, d = 0) => n.toLocaleString('vi-VN', {maximumFractionDigits: d});
+const gbText = b => b > 0 && b < 1e9 ? `${num(Math.max(b / 1e6, 0.1), b < 1e7 ? 1 : 0)} MB` : `${num(b / 1e9, 1)} GB`;
+/** fill: phần đã dùng (0 đến 1), null = không có giới hạn nên không vẽ thanh */
+const planBar = (key, ic, label, value, fill, red, note) => `<div class="planbar" data-bar="${key}" data-red="${red ? 1 : 0}">
+  <div class="row between nowrap"><span class="small">${icon(ic, 's')} ${label}</span><span class="val">${value}</span></div>
+  ${fill == null ? '' : `<div class="meter ${red ? 'bad' : 'ok'}"><i style="width:${(fill > 0 ? Math.min(100, Math.max(2, fill * 100)) : 0).toFixed(1)}%"></i></div>`}
+  <div class="xs ${red ? 'red' : 'muted'}">${note}</div></div>`;
+function limitBar(key, ic, label, used, max, fmt) {
+  if (used == null) return planBar(key, ic, label, '—', null, false, 'Chưa có số liệu');
+  if (!(max > 0)) return planBar(key, ic, label, `<b>${fmt(used)}</b>`, null, false, 'Gói không giới hạn mục này');
+  const fill = used / max, red = fill >= NEAR;
+  return planBar(key, ic, label, `<b>${fmt(used)}</b> / ${fmt(max)}`, fill, red, fill >= 1 ? 'Đã dùng hết. Video mới được giữ trên máy tới khi nâng gói hoặc sang tháng mới' : `${red ? 'Sắp hết, còn' : 'Còn'} ${fmt(max - used)} trong tháng này`);
+}
+function dateBar(l) {
+  const label = 'Ngày đến hạn';
+  if (!l.expires) return planBar('han', 'clock', label, '<b>Không thời hạn</b>', null, false, 'Gói không có ngày hết hạn');
+  const left = l.expires - Date.now(), days = Math.ceil(left / 864e5), over = left <= 0, red = over || days <= NEAR_DAYS;
+  return planBar('han', 'clock', label, `<b>${new Date(l.expires).toLocaleDateString('vi-VN')}</b>`, over ? 1 : Math.max(0.02, 1 - left / (DAYS_BAR * 864e5)), red,
+    over ? 'Đã hết hạn, gia hạn để quay đơn mới' : `${red ? 'Sắp đến hạn, còn' : 'Còn'} ${days} ngày`);
+}
+function planBox() {
+  const l = license.lic, [txt, k] = STATE_TXT[license.state] || ['—', ''], u = l?.usage;
+  return `<div class="row nowrap"><div class="ico-box">${icon('shield')}</div><div class="grow"><b>${esc(l?.planName || 'Gói')}</b> <span class="pill ${k}">${txt}</span></div></div>
+    ${l ? limitBar('gb', 'cloud', 'Dung lượng đã dùng', u ? u.bytes : null, l.features?.maxGB * 1e9, gbText)
+      + limitBar('video', 'video', 'Số video đã ghi', u ? u.n : null, +l.features?.maxOrders, n => num(n))
+      + dateBar(l)
+      + (u ? '<div class="hint">Dung lượng và số video tính lại từ đầu vào ngày 1 hằng tháng. Ảnh bàn giao có tính dung lượng, không tính vào số video. Xóa đơn không làm giảm số đã dùng.</div>' : '') : ''}`;
+}
+/** Đang mở mục Cửa hàng: hỏi lại máy chủ ngay và mỗi phút, quản trị đổi gói là thanh đổi theo */
+let planTimer = null;
+function livePlan(el) {
+  clearInterval(planTimer);
+  const box = $('[data-planbox]', el);
+  if (!box) return;
+  const draw = () => { if (box.isConnected) box.innerHTML = planBox(); else stop(); };
+  const ask = () => { if (!box.isConnected) stop(); else if (!document.hidden) license.check(); };
+  const timer = planTimer = setInterval(ask, 60e3);
+  const stop = () => { clearInterval(timer); license.removeEventListener('change', draw); window.removeEventListener('qd:refresh', ask); };
+  license.addEventListener('change', draw);
+  window.addEventListener('qd:refresh', ask); // mở lại app sau khi chuyển sang app khác
+  ask();
+}
 function licenseCard(s) {
   if (!license.enabled) return '';
-  const l = license.lic, [txt, k] = STATE_TXT[license.state] || ['—', ''];
+  const l = license.lic;
   const f = k2 => license.feature(k2);
   return card('Bản quyền', `
+    <div data-planbox>${planBox()}</div>
     <div class="list">
-      <div class="list-item"><div class="ico-box">${icon('shield')}</div><div class="grow"><b>${esc(l?.planName || 'Gói')}</b> <span class="pill ${k}">${txt}</span>
-        <div class="small muted">${l?.expires ? `Hạn dùng đến ${new Date(l.expires).toLocaleDateString('vi-VN')}${license.daysLeft != null ? ` · còn ${Math.max(0, license.daysLeft)} ngày` : ''}` : 'Không giới hạn thời gian'}</div></div></div>
       <div class="list-item"><div class="ico-box">${icon('grid')}</div><div class="grow small">
         Tối đa <b>${esc(f('maxStations'))}</b> camera mỗi thiết bị · <b>${esc(f('maxDevices'))}</b> thiết bị
-        ${l?.usage ? `<div>Tháng này: <b>${l.usage.n.toLocaleString('vi-VN')}</b>${+f('maxOrders') > 0 ? ` / ${(+f('maxOrders')).toLocaleString('vi-VN')}` : ''} đơn · <b>${(l.usage.bytes / 1e9).toFixed(1)}</b>${+f('maxGB') > 0 ? ` / ${f('maxGB')}` : ''} GB</div>` : ''}
         <div class="muted">${[['ipCamera', 'Camera IP'], ['dashboard', 'Tổng quan'], ['export', 'Xuất Excel'], ['share', 'Chia sẻ link'], ['audio', 'Ghi âm']].map(([x, t]) => `${f(x) ? '✓' : '✗'} ${t}`).join(' · ')}</div></div></div>
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
     </div>
@@ -166,6 +208,7 @@ function cuahang(el) {
         <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất trên thiết bị này</b><div class="small muted">Video chưa tải lên vẫn được giữ trên máy</div></div><button class="btn danger" id="logout">Đăng xuất</button></div>
       </div>`);
   bindLicense(el);
+  livePlan(el);
   shopVideo(el);
   $('#saveName', el).onclick = async e => {
     const btn = e.currentTarget;

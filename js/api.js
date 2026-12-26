@@ -55,6 +55,12 @@ export async function callFile(id, signal) {
   return r;
 }
 
+/** Link xem video của đơn (chỉ cửa hàng loại mới): dùng được 3 giờ, chỉ mở đúng video đó */
+export async function watchUrl(id) {
+  const {ticket} = await call('watch', {id}, {timeout: 12000});
+  return new URL('xem/' + ticket, session.get().url).href;
+}
+
 export async function sha256(str) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
