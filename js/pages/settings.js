@@ -4,7 +4,7 @@ import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '.
 import {install} from '../install.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, passKey} from '../api.js';
-import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, canRecord, stationOn, setStationOn, QUALITY_PRESETS, mbPerMin, accounts} from '../store.js';
+import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, canRecord, stationOn, setStationOn, QUALITY_PRESETS, SHOP_VIDEO, mbPerMin, accounts} from '../store.js';
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
 import {license, serverUrlOf} from '../license.js';
 import {canPay, openPay} from '../pay.js';
@@ -144,6 +144,7 @@ function cuahang(el) {
         <div class="field"><label>Tên cửa hàng</label><div class="row nowrap"><input class="input" id="shopName" value="${esc(s.shopName)}" maxlength="80"><button class="btn" id="saveName">Lưu</button></div>
           <div class="hint">${s.hosted ? 'Đây cũng là <b>tài khoản đăng nhập</b> của cửa hàng: đổi tên thì mọi người (cả nhân viên) đăng nhập bằng tên mới, mật khẩu giữ nguyên.' : 'Hiện trên ứng dụng của mọi thiết bị và in lên video.'}</div></div>
       </div>`) +
+    (s.cloud ? card('Độ phân giải video', '<div data-shopvideo></div>') : '') +
     (s.hosted ? card('Thông tin quản lý', `<div id="ownerBox">${ownerView(s)}</div>
       <div class="row mt"><button class="btn" id="editOwner">${icon('edit', 's')}Sửa thông tin quản lý</button></div>
       <div class="hint mt-s">Đổi thông tin quản lý, email Drive hay mật khẩu quản lý <b>không ảnh hưởng</b> tới tài khoản nhân viên, camera, đơn hàng và các cài đặt khác của cửa hàng.</div>`) : '') +
@@ -165,6 +166,7 @@ function cuahang(el) {
         <div class="list-item"><div class="ico-box">${icon('logout')}</div><div class="grow"><b>Đăng xuất trên thiết bị này</b><div class="small muted">Video chưa tải lên vẫn được giữ trên máy</div></div><button class="btn danger" id="logout">Đăng xuất</button></div>
       </div>`);
   bindLicense(el);
+  shopVideo(el);
   $('#saveName', el).onclick = async e => {
     const btn = e.currentTarget;
     setBusy(btn, true);
@@ -798,7 +800,7 @@ async function editStation(st, done) {
 
 // ---------------------------------------------------------------- ghi hình
 function ghihinh(el) {
-  el.innerHTML = syncNote() + card('Chất lượng video', qualityBox(), `<span class="small muted" id="qEst"></span>`) + card('Thời lượng', `<div class="form">
+  el.innerHTML = syncNote() + (session.get()?.cloud ? card('Độ phân giải video', '<div data-shopvideo></div>') : card('Chất lượng video', qualityBox(), `<span class="small muted" id="qEst"></span>`)) + card('Thời lượng', `<div class="form">
       ${sel('maxMin', 'Tự kết thúc đơn sau', [[5, '5 phút'], [10, '10 phút'], [15, '15 phút'], [20, '20 phút'], [30, '30 phút'], [60, '60 phút']], 'Phòng khi quên kết thúc đơn cuối cùng trong ngày.')}
       </div>`) +
     card('Trên video', `
@@ -808,7 +810,33 @@ function ghihinh(el) {
     card('Chụp ảnh bàn giao', `${sel('photoDelayMs', 'Tự chụp sau khi nhận mã', [[1000, '1 giây'], [1500, '1,5 giây (khuyên dùng)'], [2000, '2 giây'], [3000, '3 giây'], [5000, '5 giây']], 'Khoảng thời gian để bạn canh gói hàng vào khung')}`) +
     card('Mặc định', `${sel('defaultType', 'Loại đơn mặc định cho camera mới', Object.entries(TYPES).map(([k, t]) => [k, t.label]))}`);
   bindSettings(el, k => { if (k === 'fps' && rig.running) rig.ensureLoop(); });
-  bindQuality(el);
+  if (session.get()?.cloud) shopVideo(el); else bindQuality(el);
+}
+
+/** Cửa hàng loại mới: chủ cửa hàng chọn độ phân giải cho mọi máy; quản lý chi nhánh và nhân viên chỉ xem */
+function shopVideo(el) {
+  const box = $('[data-shopvideo]', el);
+  if (!box) return;
+  const cur = String(settings.get('quality')), lock = !!license.lic?.videoLock;
+  if (lock || !isOwner()) {
+    box.innerHTML = `<div class="alert">${icon('lock')}<div class="small">Đang quay ở <b>${esc(cur)}p</b>. ${lock ? 'Mức này do nhà cung cấp đặt.' : 'Chủ cửa hàng đổi được trong Cài đặt → Cửa hàng.'}</div></div>`;
+    return;
+  }
+  box.innerHTML = `<div class="qgrid">${Object.entries(SHOP_VIDEO).map(([v, p]) => `<button type="button" class="qopt ${cur === v ? 'on' : ''}" data-video="${v}">
+      <b>${v}p · ${p.label}</b><span class="xs muted">${p.hint}</span><span class="qmb">~${mbPerMin(p.bitrate).toFixed(0)} MB/phút</span></button>`).join('')}</div>
+    <p class="hint mt-s">Áp dụng cho <b>mọi máy của cửa hàng</b>, máy khác tự nhận trong khoảng 30 phút hoặc khi mở lại app. Máy đang bật camera thì tắt camera rồi bật lại. Video càng nét càng tốn dung lượng của gói.</p>`;
+  $$('[data-video]', box).forEach(b => b.onclick = async () => {
+    const v = b.dataset.video;
+    if (v === String(settings.get('quality'))) return;
+    $$('[data-video]', box).forEach(x => { x.disabled = true; });
+    try {
+      const d = await call('settings', {video: v});
+      if (d.video !== v) throw new Error('Máy chủ chưa hỗ trợ đổi độ phân giải, thử lại sau');
+      await license.check(); // nhận mức mới về máy này ngay
+      toast(`Đã đổi sang ${v}p cho cả cửa hàng`);
+    } catch (ex) { toast(ex.message, 'bad'); }
+    shopVideo(el);
+  });
 }
 
 // ---------------------------------------------------------------- khung chất lượng video

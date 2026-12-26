@@ -242,7 +242,7 @@ export function render(page, {topRight}) {
       if (!it) return;
       const url = URL.createObjectURL(it.blob);
       const img = it.meta.type === 'giao';
-      dialog({title: esc(it.meta.code), size: 'wide', body: `<div class="player">${img ? `<img src="${url}" alt="">` : `<video src="${url}" controls autoplay playsinline></video>`}</div><p class="small muted mt-s">${img ? 'Ảnh bàn giao' : 'Video'} đang nằm trên thiết bị này, chờ tải lên Google Drive.</p>`, onClose: () => URL.revokeObjectURL(url)});
+      dialog({title: esc(it.meta.code), size: 'wide', body: `<div class="player xem">${img ? `<img src="${url}" alt="">` : `<video src="${url}" controls autoplay playsinline></video>`}</div><p class="small muted mt-s">${img ? 'Ảnh bàn giao' : 'Video'} đang nằm trên thiết bị này, chờ tải lên Google Drive.</p>`, onClose: () => URL.revokeObjectURL(url)});
     });
   }
   uploader.addEventListener('change', drawPending);
@@ -380,7 +380,7 @@ export function openDetail(it, onChange) {
     title: `<span class="mono">${esc(it.code)}</span>`, size: 'wide', onClose: () => stop.abort(),
     body: `<div class="detail">
       <div>
-        <div class="player"><iframe src="https://drive.google.com/file/d/${fileId(it)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
+        <div class="player xem"><iframe src="https://drive.google.com/file/d/${fileId(it)}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
         <p class="xs faint mt-s">${photo ? 'Ảnh bàn giao cho đơn vị vận chuyển, có đóng dấu mã đơn và giờ chụp.' : 'Video vừa tải lên có thể cần vài phút để Google Drive xử lý trước khi phát được.'}</p>
         <div class="row mt-s">
           ${license.feature('share') ? `<button class="btn" data-share>${icon('share')}Chia sẻ</button>

@@ -306,6 +306,8 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 
 .player { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0b1020; border-radius: 12px; overflow: hidden; }
 .player iframe, .player video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* xem lại trên điện thoại: khung dọc, vì khung ngang thấp quá thì nút của Google Drive đè lên nhau, video dọc bị bé tí */
+@media (max-width: 800px) and (orientation: portrait) { .player.xem { aspect-ratio: 9 / 16; max-height: 60vh; max-height: 60dvh; } }
 .detail { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; }
 @media (max-width: 800px) { .detail { grid-template-columns: 1fr; } }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 14px; }

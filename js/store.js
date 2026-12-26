@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.1.2',
+  version: '5.1.3',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -20,6 +20,12 @@ export const QUALITY_PRESETS = {
   balanced: {label: 'Cân bằng', hint: 'Khuyên dùng · đủ rõ khi khiếu nại', quality: '720', fps: 15, bitrate: 1000},
   sharp: {label: 'Nét', hint: 'Wifi mạnh', quality: '720', fps: 24, bitrate: 1600},
   max: {label: 'Rất nét', hint: 'Cáp quang mạnh · tốn dung lượng', quality: '1080', fps: 24, bitrate: 3000},
+};
+/** Cửa hàng loại mới: chủ cửa hàng chọn một mức cho mọi máy (máy chủ giữ, khớp SHOP_VIDEO trong cloud/src/index.js) */
+export const SHOP_VIDEO = {
+  480: {label: 'Nhẹ', hint: 'Mạng yếu', bitrate: 650},
+  720: {label: 'Cân bằng', hint: 'Khuyên dùng', bitrate: 1000},
+  1080: {label: 'Rất nét', hint: 'Wifi mạnh, tốn dung lượng gấp đôi', bitrate: 2000},
 };
 /** Ước tính MB cho mỗi phút video */
 export const mbPerMin = kbps => kbps * 60 / 8 / 1000 + 0.3;

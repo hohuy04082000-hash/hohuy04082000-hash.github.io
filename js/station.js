@@ -1,6 +1,6 @@
 // Một camera quay: nguồn camera -> vẽ khung hình + chữ -> đọc mã -> ghi video từng đơn
 import {license} from './license.js';
-import {settings, recentCodes, doneCodes, deviceName, session, camLabel, bookTag} from './store.js';
+import {settings, recentCodes, doneCodes, deviceName, session, camLabel, bookTag, isManager} from './store.js';
 import {call} from './api.js';
 import {decode} from './scanner.js';
 import {uploader, shopTag} from './uploader.js';
@@ -283,14 +283,21 @@ export class Station extends EventTarget {
       const lines = [];
       if (settings.get('overlayShop')) lines.push([session.get()?.shopName || '', .8]);
       lines.push([`Mã đơn: ${o.code}`, 1]);
-      lines.push([`${typeLabel(o.type)}${o.staff ? ' · ' + o.staff : ''}`, .85]);
+      // camera chưa gán tên: vẫn ghi ai quay (quản lý chi nhánh hoặc quản lý cửa hàng)
+      lines.push([`Người đóng: ${o.staff || (isManager() && session.get()?.account?.name) || 'Quản lý'}`, 1]);
       if (o.dup) lines.push([`QUAY LẠI · đã quay ${fmtTime(o.dup.at)} ${fmtDate(o.dup.at)}`, .8]);
-      lines.push([fmtClock(now), 1]);
+      lines.push([`${typeLabel(o.type)} · ${fmtClock(now)}`, .85]);
       const rows = lines.filter(l => l[0]);
       const font = k => `600 ${Math.round(fs * k)}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
       const x = c.cv.getContext('2d');
       let bw = 0;
-      rows.forEach(([t, k]) => { x.font = font(k); bw = Math.max(bw, x.measureText(t).width); });
+      rows.forEach(l => {
+        x.font = font(l[1]);
+        let tw = x.measureText(l[0]).width;
+        const max = w - fs * 3; // chừa chỗ cho chấm đỏ; tên dài thì thu nhỏ chữ để không bị cắt
+        if (tw > max) { l[1] *= max / tw; tw = max; }
+        bw = Math.max(bw, tw);
+      });
       const lh = fs * 1.3;
       c.w = Math.ceil(bw + fs * 1.1); c.h = Math.ceil(lh * rows.length + fs * .55);
       c.cv.width = c.w; c.cv.height = c.h;
