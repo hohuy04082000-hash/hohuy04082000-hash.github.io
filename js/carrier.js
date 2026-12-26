@@ -4,10 +4,11 @@ import {esc} from './util.js';
 
 // Quy tắc có sẵn theo định dạng mã phổ biến. Mã không khớp sẽ là "Khác";
 // cửa hàng có thể tự thêm quy tắc theo tiền tố trong Cài đặt → Quét mã.
+// `soft`: dạng mã không có tiền tố riêng, dễ trùng mã nội bộ, nên chỉ xét khi không mã nào của đơn khớp `re`.
 export const CARRIERS = [
   {id: 'spx', name: 'SPX (Shopee)', color: '#ee4d2d', re: /^(SPXVN|SPEVN|SPX)/},
-  {id: 'ghtk', name: 'GHTK', color: '#069255', re: /^S\d{5,}\.[A-Z0-9.]+$/},
-  {id: 'ghn', name: 'GHN', color: '#f26522', re: /^GHN/},
+  {id: 'ghtk', name: 'GHTK', color: '#069255', re: /^S\d{5,}\.[A-Z0-9.]+$/, soft: /^[1-9]\d{9}$/},
+  {id: 'ghn', name: 'GHN', color: '#f26522', re: /^GHN/, soft: /^G(?=[A-Z]*\d)[A-Z0-9]{7}$/},
   {id: 'jt', name: 'J&T Express', color: '#d0021b', re: /^(JT|JNT)\d|^8\d{11}$/},
   {id: 'vtp', name: 'Viettel Post', color: '#c8102e', re: /^(VTP|VTPVN)/},
   {id: 'vnpost', name: 'VNPost / EMS', color: '#f7a600', re: /^[A-Z]{2}\d{9}VN$/},
@@ -55,9 +56,11 @@ export function detectCarrier(code, aliases = '') {
     const r = rules.find(x => c.startsWith(x.prefix));
     if (r) return builtinByName(r.name) || {id: customId(r.name), name: r.name, color: customColor(r.name)};
   }
-  for (const c of codes) {
-    const k = CARRIERS.find(x => x.re.test(c));
-    if (k) return k;
+  for (const loai of ['re', 'soft']) {
+    for (const c of codes) {
+      const k = CARRIERS.find(x => x[loai]?.test(c));
+      if (k) return k;
+    }
   }
   return OTHER;
 }
