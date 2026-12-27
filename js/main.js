@@ -7,7 +7,7 @@ import {call} from './api.js';
 import {uploader} from './uploader.js';
 import {rig} from './rig.js';
 import {recoverParts} from './station.js';
-import {license, loadAppConfig, serverUrlOf} from './license.js';
+import {license, loadAppConfig, serverUrlOf, voHan} from './license.js';
 import {keepAwake} from './awake.js';
 import {installBar} from './install.js';
 import {canPay, openPay} from './pay.js';
@@ -137,7 +137,7 @@ function renderLicense() {
   const dl = license.daysLeft;
   const pay = canPay() ? (isStaff() ? ' Báo quản lý cửa hàng để gia hạn.' : ' <a href="#" data-pay><b>Gia hạn ngay</b></a> bằng chuyển khoản QR, tự kích hoạt.') : '';
   const soon = dl != null && dl <= 3;
-  if (st === 'trial') msgs.push([soon ? 'warn' : 'info', `Dùng thử${dl != null ? ` còn <b>${Math.max(0, dl)} ngày</b>` : ''}${soon ? '. Hết hạn vẫn xem được video cũ nhưng <b>không quay được đơn mới</b>.' : ' · tối đa ' + esc(l?.features?.maxDevices ?? '') + ' thiết bị.'}` + (pay ? (soon || isStaff() ? pay.replace('Gia hạn ngay', 'Mua gói') : ' <a href="#" data-pay><b>Mua gói</b></a>') : ' Liên hệ nhà cung cấp để mua bản quyền.')]);
+  if (st === 'trial') msgs.push([soon ? 'warn' : 'info', `Dùng thử${dl != null ? ` còn <b>${Math.max(0, dl)} ngày</b>` : ''}${soon ? '. Hết hạn vẫn xem được video cũ nhưng <b>không quay được đơn mới</b>.' : voHan(license.feature('maxDevices')) ? '.' : ' · tối đa ' + esc(l?.features?.maxDevices ?? '') + ' thiết bị.'}` + (pay ? (soon || isStaff() ? pay.replace('Gia hạn ngay', 'Mua gói') : ' <a href="#" data-pay><b>Mua gói</b></a>') : ' Liên hệ nhà cung cấp để mua bản quyền.')]);
   if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>.' + (pay || ' Liên hệ nhà cung cấp để gia hạn.')]);
   if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.` + pay]);
   const u = l?.usage, fq = l?.features || {};

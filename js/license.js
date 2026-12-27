@@ -50,6 +50,9 @@ export function cmpVersion(a, b) {
   return 0;
 }
 
+/** Số camera, số thiết bị: 0 hoặc từ 999 trở lên là không giới hạn. Hạn mức tháng (số đơn, GB): chỉ 0 là không giới hạn */
+export const VO_HAN = 999;
+export const voHan = (v, thang) => !(+v > 0) || (!thang && +v >= VO_HAN);
 const DEFAULT_FEATURES = {maxStations: 20, maxDevices: 99, ipCamera: true, dashboard: true, export: true, share: true, audio: true};
 
 class License extends EventTarget {
@@ -117,7 +120,8 @@ class License extends EventTarget {
   feature(k) {
     const l = this.lic;
     if (!l) return DEFAULT_FEATURES[k];
-    return l.features?.[k] ?? DEFAULT_FEATURES[k];
+    const v = l.features?.[k] ?? DEFAULT_FEATURES[k];
+    return (k === 'maxStations' || k === 'maxDevices') && voHan(v) ? VO_HAN : v;
   }
   /** Thông báo của nhà cung cấp. Thông báo chung có giờ tắt (vendor.ann, máy chủ chuyển nguyên về app) thì hết giờ là ẩn */
   get message() {

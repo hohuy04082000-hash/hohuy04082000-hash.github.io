@@ -395,6 +395,7 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .cfg-ed { display: grid; gap: 2px; }
 .cfg-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line-2); }
 .cfg-row:last-child { border-bottom: 0; }
+.cfg-row .vh { margin-left: -4px; font-size: 19px; line-height: 1; flex: none; } .cfg-row input:disabled { background: var(--brand-50); color: var(--brand); opacity: 1; }
 .cfg-row select.input, .cfg-row input.input { width: 190px; flex: none; }
 .plans { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
 .save-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 14px 0; background: var(--bg); border-top: 1px solid var(--line); margin-top: 8px; }

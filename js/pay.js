@@ -3,11 +3,11 @@ import {esc, copyText} from './util.js';
 import {icon, toast, dialog, setBusy} from './ui.js';
 import {call} from './api.js';
 import {session, isStaff} from './store.js';
-import {license} from './license.js';
+import {license, voHan} from './license.js';
 
 const money = n => Number(n || 0).toLocaleString('vi-VN') + 'đ';
 const fmtD = ms => new Date(ms).toLocaleDateString('vi-VN');
-const FEAT = f => [`${f.maxStations ?? '?'} camera/thiết bị`, `${f.maxDevices ?? '?'} thiết bị`, f.maxOrders > 0 && `${(+f.maxOrders).toLocaleString('vi-VN')} đơn/tháng`, f.maxGB > 0 && `${f.maxGB} GB/tháng`, f.ipCamera && 'Camera IP', f.export && 'Xuất Excel', f.audio && 'Ghi âm'].filter(Boolean).join(' · ');
+const FEAT = f => [f.maxStations != null && voHan(f.maxStations) ? 'Không giới hạn camera' : `${f.maxStations ?? '?'} camera/thiết bị`, f.maxDevices != null && voHan(f.maxDevices) ? 'Không giới hạn thiết bị' : `${f.maxDevices ?? '?'} thiết bị`, f.maxOrders > 0 && `${(+f.maxOrders).toLocaleString('vi-VN')} đơn/tháng`, f.maxGB > 0 && `${f.maxGB} GB/tháng`, f.ipCamera && 'Camera IP', f.export && 'Xuất Excel', f.audio && 'Ghi âm'].filter(Boolean).join(' · ');
 
 /** Có cho cửa hàng này tự thanh toán trong ứng dụng không */
 export const canPay = () => !!(session.get()?.cloud && license.lic?.payOn);

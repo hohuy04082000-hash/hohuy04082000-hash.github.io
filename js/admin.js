@@ -4,6 +4,7 @@ import {$, $$, esc, fmtNum, fmtDate, fmtDateTime, relDay, copyText, debounce} fr
 import {icon, toast, dialog, confirmBox, promptBox, setBusy} from './ui.js';
 import {call, sha256, passKey} from './api.js';
 import {APP} from './store.js';
+import {VO_HAN, voHan} from './license.js';
 import {watchUpdates} from './update.js';
 
 const root = document.getElementById('app');
@@ -20,8 +21,8 @@ let defaultUrl = '';
 let FEATURES = {};
 // hạn mức tháng (chỉ áp dụng cửa hàng trên kho của nhà cung cấp). Mặc định giống máy chủ đám mây.
 const QUOTA_FEATURES = {
-  maxOrders: {label: 'Số đơn tối đa / tháng (kho nhà cung cấp, 0 = không giới hạn)', type: 'number'},
-  maxGB: {label: 'Dung lượng tối đa / tháng, GB (kho nhà cung cấp, 0 = không giới hạn)', type: 'number'},
+  maxOrders: {label: 'Số đơn tối đa / tháng (kho nhà cung cấp)', type: 'number'},
+  maxGB: {label: 'Dung lượng tối đa / tháng, GB (kho nhà cung cấp)', type: 'number'},
 };
 const PLAN_LIMITS = {trial: {maxOrders: 2000, maxGB: 20}, basic: {maxOrders: 5000, maxGB: 50}, pro: {maxOrders: 30000, maxGB: 300}, unlimited: {maxOrders: 50000, maxGB: 500}};
 const withQuota = f => ({...(f || {}), ...QUOTA_FEATURES});
@@ -185,12 +186,29 @@ function featureEditor(values = {}, {base = null} = {}) {
         ${base ? `<option value="" ${v == null ? 'selected' : ''}>Theo gói (${bv})</option>` : ''}
         <option value="true" ${v === true ? 'selected' : ''}>Bật</option><option value="false" ${v === false ? 'selected' : ''}>Tắt</option></select></div>`;
     }
-    return `<div class="cfg-row"><span class="grow small">${esc(f.label)}</span><input class="input sm" style="width:130px" type="number" min="0" max="999" data-feat="${k}" value="${v ?? ''}" placeholder="${base ? `Theo gói (${base[k] ?? '—'})` : ''}"></div>`;
+    return `<div class="cfg-row"><span class="grow small">${esc(f.label)}</span>${soVoHan(k, v, base ? `Theo gói (${base[k] == null ? '—' : voHan(base[k], k in QUOTA_FEATURES) ? '∞' : base[k]})` : '')}</div>`;
   }).join('')}</div>`;
 }
+/** Ô số có nút ∞ bên cạnh. Bấm ∞ = không giới hạn, bấm lần nữa thì trở lại số cũ */
+function soVoHan(k, v, goiY) {
+  const on = v != null && voHan(v, k in QUOTA_FEATURES);
+  return `<input class="input sm" style="width:130px" type="number" min="1" data-feat="${k}" data-goiy="${esc(goiY)}" ${on ? 'data-vh="1" disabled value="" placeholder="Vô hạn"' : `value="${v ?? ''}" placeholder="${esc(goiY)}"`}>
+    <button type="button" class="btn sm icon vh ${on ? 'pri' : ''}" data-vohan="${k}" aria-pressed="${on}" title="Không giới hạn" aria-label="Không giới hạn">∞</button>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-vohan]');
+  if (!b) return;
+  const i = b.previousElementSibling, on = !i.dataset.vh;
+  if (on) { i.dataset.cu = i.value; i.dataset.vh = '1'; i.value = ''; } else { delete i.dataset.vh; i.value = i.dataset.cu || ''; }
+  i.disabled = on; i.placeholder = on ? 'Vô hạn' : i.dataset.goiy;
+  b.classList.toggle('pri', on); b.setAttribute('aria-pressed', on);
+  if (!on) i.focus();
+});
 function readFeatureEditor(el) {
   const out = {};
   $$('[data-feat]', el).forEach(i => {
+    // số đơn, dung lượng: máy chủ hiểu 0 là không giới hạn; camera, thiết bị: 999 (máy chủ cũ hiểu 0 là không cho máy nào)
+    if (i.dataset.vh) { out[i.dataset.feat] = i.dataset.feat in QUOTA_FEATURES ? 0 : VO_HAN; return; }
     if (i.value === '') return;
     out[i.dataset.feat] = FEATURES[i.dataset.feat].type === 'bool' ? i.value === 'true' : Number(i.value);
   });
@@ -741,7 +759,8 @@ async function pPlans(page, top) {
       draw();
     };
     $('#save').onclick = async e => {
-      const btn = e.currentTarget;
+      const btn = e.currentTarget, trong = $$('[data-plan] input[data-feat]', page).find(i => !i.dataset.vh && !(+i.value > 0));
+      if (trong) { trong.focus(); return toast('Nhập số lớn hơn 0, hoặc bấm ∞ nếu không giới hạn', 'bad', 4000); }
       collect();
       setBusy(btn, true);
       try { CFG = (await api('configSet', {config: {plans}})).config; plans = JSON.parse(JSON.stringify(CFG.plans)); toast('Đã lưu các gói'); draw(); }

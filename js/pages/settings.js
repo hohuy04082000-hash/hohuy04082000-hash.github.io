@@ -6,7 +6,7 @@ import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, passKey} from '../api.js';
 import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, canRecord, stationOn, setStationOn, QUALITY_PRESETS, SHOP_VIDEO, mbPerMin, accounts} from '../store.js';
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
-import {license, serverUrlOf} from '../license.js';
+import {license, serverUrlOf, voHan} from '../license.js';
 import {canPay, openPay} from '../pay.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
@@ -131,7 +131,7 @@ function licenseCard(s) {
     <div data-planbox>${planBox()}</div>
     <div class="list">
       <div class="list-item"><div class="ico-box">${icon('grid')}</div><div class="grow small">
-        Tối đa <b>${esc(f('maxStations'))}</b> camera mỗi thiết bị · <b>${esc(f('maxDevices'))}</b> thiết bị
+        ${voHan(f('maxStations')) ? '<b>Không giới hạn</b> camera' : `Tối đa <b>${esc(f('maxStations'))}</b> camera mỗi thiết bị`} · ${voHan(f('maxDevices')) ? '<b>không giới hạn</b> thiết bị' : `<b>${esc(f('maxDevices'))}</b> thiết bị`}
         <div class="muted">${[['ipCamera', 'Camera IP'], ['dashboard', 'Tổng quan'], ['export', 'Xuất Excel'], ['share', 'Chia sẻ link'], ['audio', 'Ghi âm']].map(([x, t]) => `${f(x) ? '✓' : '✗'} ${t}`).join(' · ')}</div></div></div>
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
     </div>
