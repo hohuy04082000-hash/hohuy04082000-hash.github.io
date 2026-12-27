@@ -1,5 +1,5 @@
 // Bảng quản trị của nhà cung cấp: quản lý cửa hàng, gói, tính năng, cấu hình từ xa
-import {SKINS, SKIN_TEXT, skinLive} from './skin.js';
+import {SKINS, skinLive, tryLive, adminSkin, setAdminSkin, applySkin} from './skin.js';
 import {$, $$, esc, fmtNum, fmtDate, fmtDateTime, relDay, copyText, debounce} from './util.js';
 import {icon, toast, dialog, confirmBox, promptBox, setBusy} from './ui.js';
 import {call, sha256, passKey} from './api.js';
@@ -318,6 +318,7 @@ function shell() {
     </div>
     <nav class="bottom-nav">${navM}</nav>
   </div>`;
+  applySkin();
   window.addEventListener('scroll', () => $('#top')?.classList.toggle('scrolled', scrollY > 4), {passive: true});
   $('#copySrvTop')?.addEventListener('click', e => copyServerCode(e.currentTarget));
   route();
@@ -550,7 +551,7 @@ async function openShop(id, onChange) {
       upd(btn, {keepDays: d || 0}, 'Đã lưu số ngày lưu video');
     };
     $('#saveFeat', b).onclick = e => upd(e.currentTarget, {features: readFeatureEditor($('#feat', b))}, 'Đã lưu tính năng');
-    $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: {...readConfigEditor($('#cfg', b)), ...(s.config?.keepDays != null ? {keepDays: s.config.keepDays} : {})}}, 'Đã lưu cấu hình');
+    $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: {...readConfigEditor($('#cfg', b)), ...(s.config?.keepDays != null ? {keepDays: s.config.keepDays} : {}), ...(s.config?.skin ? {skin: s.config.skin} : {})}}, 'Đã lưu cấu hình');
     $('#saveInfo', b).onclick = async e => {
       const btn = e.currentTarget;
       const em = s.kind === 'cloud' ? undefined : $('#email', b)?.value.trim();
@@ -815,12 +816,48 @@ function skinCard() {
     if (b < a) return toast('Ngày hết hạn phải sau ngày bắt đầu', 'bad');
     const from = new Date(a + 'T00:00:00').getTime(), het = new Date(b + 'T00:00:00'); het.setDate(het.getDate() + 1); // hết trọn ngày cuối
     if (het.getTime() <= Date.now()) return toast('Ngày hết hạn đã qua', 'bad');
-    send(e.currentTarget, {id: $('#skId').value, from, to: het.getTime(), text: $('#skText').value.trim(), petals: $('#skFall').checked}, 'Đã lưu lịch giao diện Tết');
+    send(e.currentTarget, {id: $('#skId').value, from, to: het.getTime(), text: $('#skText').value.trim(), petals: $('#skFall').checked}, 'Đã lưu lịch giao diện');
   };
-  $('#skOff').onclick = e => send(e.currentTarget, null, 'Đã tắt giao diện Tết');
-  $('#skTry').onclick = () => window.open('./?giaodien=' + $('#skId').value, '_blank');
+  $('#skOff').onclick = e => send(e.currentTarget, null, 'Đã tắt giao diện theo lịch');
+  // đổi kiểu mà câu chúc vẫn là câu có sẵn thì đổi câu theo kiểu
+  $('#skId').onchange = e => { const o = $('#skText'); if (Object.values(SKINS).some(x => x.text === o.value.trim())) o.value = SKINS[e.target.value].text; };
   draw();
 }
+// ---- chạy thử giao diện: chỉ quản trị bật được, cho trang quản trị này hoặc riêng một cửa hàng; hết giờ tự tắt
+const TRY_FOR = [[1, '1 giờ'], [24, '1 ngày'], [72, '3 ngày'], [168, '7 ngày']];
+async function tryCard(box) {
+  let shops = [];
+  const row = (id, name, sub, t) => `<div class="list-item"><div class="ico-box">${icon(id ? 'store' : 'shield')}</div>
+    <div class="grow" style="min-width:0"><div class="ellipsis" style="font-weight:650">${esc(name)}</div><div class="xs ${t ? '' : 'faint'}" ${t ? 'style="color:var(--ok)"' : ''}>${t ? `Đang thử: ${SKINS[t.id].name}, tự tắt lúc ${fmtDateTime(t.to)}` : sub}</div></div>
+    ${t ? `<button class="btn sm" data-stop="${esc(id)}">Dừng</button>` : `<button class="btn sm pri" data-try="${esc(id)}">Chạy thử</button>`}</div>`;
+  const live = t => tryLive(t) ? t : null;
+  const draw = () => {
+    if (!box.isConnected) return;
+    $('#tryList', box).innerHTML = row('', 'Trang quản trị này', 'Chỉ đổi trên máy bạn đang dùng', adminSkin()) + shops.map(s => row(s.id, s.name || 'Chưa đặt tên', 'Giao diện chung', live(s.config?.skin))).join('');
+    $$('[data-try]', box).forEach(b => b.onclick = () => set(b, b.dataset.try, {id: $('#tryId', box).value, to: Date.now() + $('#tryFor', box).value * 36e5}));
+    $$('[data-stop]', box).forEach(b => b.onclick = () => set(b, b.dataset.stop, null));
+  };
+  async function set(btn, id, t) {
+    if (!id) { setAdminSkin(t); return draw(); }
+    setBusy(btn, true);
+    try {
+      const {shop} = await api('shopGet', {shopId: id}), {skin: _, ...config} = shop.config || {}; // lấy cấu hình mới nhất để không đè mất phần khác
+      if (t) config.skin = t;
+      await api('shopUpdate', {shopId: id, patch: {config}});
+      const s = shops.find(x => x.id === id); if (s) s.config = config;
+      toast(t ? `Đã bật thử cho ${shop.name}. Mở lại app của cửa hàng đó là thấy` : `Đã dừng thử ở ${shop.name}`, 'ok', 4000);
+    } catch (e) { toast('Chưa đổi được: ' + e.message, 'bad', 5000); } finally { setBusy(btn, false); }
+    draw();
+  }
+  box.innerHTML = card('Chạy thử giao diện', `<div class="form">
+    <p class="small muted" style="margin:0">Chỉ nơi bạn bấm mới đổi, các cửa hàng khác giữ nguyên. Cửa hàng không tự bật được.</p>
+    <div class="grid grid-2"><div class="field"><label>Kiểu muốn thử</label><select class="input" id="tryId">${Object.entries(SKINS).map(([k, x]) => `<option value="${k}" ${k === 'hong' ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>
+      <div class="field"><label>Tự tắt sau</label><select class="input" id="tryFor">${TRY_FOR.map(([h, t]) => `<option value="${h}" ${h === 24 ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+    <div class="list" id="tryList" style="max-height:380px;overflow:auto"></div></div>`);
+  draw();
+  try { shops = (await api('shops')).shops; draw(); } catch (e) { toast('Chưa tải được danh sách cửa hàng: ' + e.message, 'bad', 5000); }
+}
+
 async function pConfig(page, top) {
   refreshBtn(top, async () => { CFG = null; await pConfig(page, top); });
   page.innerHTML = skeleton(4);
@@ -860,16 +897,17 @@ async function pConfig(page, top) {
         <div class="row"><button class="btn pri" id="annSend">${icon('send')}Gửi thông báo</button><button class="btn" id="annOff">Tắt ngay</button></div>
         <div class="hint">Cửa hàng thấy trong tối đa 30 phút, hoặc ngay khi mở lại ứng dụng. Thông báo riêng của từng cửa hàng (nếu có) sẽ hiện thay cho thông báo chung.</div>
       </div>`)}
-      ${card('Giao diện Tết', `<div class="form">
+      ${card('Giao diện theo lịch', `<div class="form">
         <p class="small muted" style="margin:0">Tới ngày thì app của mọi cửa hàng tự đổi, hết hạn tự về giao diện thường, kể cả khi mất mạng. Chỉ đổi màu và hình trang trí, không ảnh hưởng quay đơn.</p>
         <div class="field"><label>Kiểu</label><select class="input" id="skId">${Object.entries(SKINS).map(([k, x]) => `<option value="${k}" ${v.skin?.id === k ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>
         <div class="grid grid-2"><div class="field"><label>Từ ngày</label><input class="input" type="date" id="skFrom" value="${ngayO(v.skin?.from)}"></div>
           <div class="field"><label>Đến hết ngày</label><input class="input" type="date" id="skTo" value="${ngayO(v.skin?.to && v.skin.to - 1)}"></div></div>
-        <div class="field"><label>Câu chúc ở trang Tổng quan</label><input class="input" id="skText" maxlength="90" value="${esc(v.skin ? v.skin.text : SKIN_TEXT)}"><div class="hint">Để trống thì không hiện.</div></div>
-        <label class="switch"><div><div style="font-weight:600">Hoa rơi nhẹ</div><div class="hint">Không hiện ở trang Quay đơn</div></div><input type="checkbox" id="skFall" ${v.skin?.petals === false ? '' : 'checked'}></label>
+        <div class="field"><label>Câu chúc ở trang Tổng quan</label><input class="input" id="skText" maxlength="90" value="${esc(v.skin ? v.skin.text : SKINS.dao.text)}"><div class="hint">Để trống thì không hiện.</div></div>
+        <label class="switch"><div><div style="font-weight:600">Hoa, tim rơi nhẹ</div><div class="hint">Không hiện ở trang Quay đơn</div></div><input type="checkbox" id="skFall" ${v.skin?.petals === false ? '' : 'checked'}></label>
         <div id="skState"></div>
-        <div class="row"><button class="btn pri" id="skSave">${icon('check')}Lưu lịch</button><button class="btn" id="skOff">Tắt ngay</button><button class="btn ghost" id="skTry">${icon('external')}Xem thử trên máy này</button></div>
+        <div class="row"><button class="btn pri" id="skSave">${icon('check')}Lưu lịch</button><button class="btn" id="skOff">Tắt ngay</button></div>
       </div>`)}
+      <div id="tryBox"></div>
       ${card('Thông tin liên hệ', `<p class="small muted">Tất cả cửa hàng đều thấy: nút điện thoại ở đầu mọi trang, mục Hỗ trợ và màn hình khóa. Ô nào để trống thì không hiện.</p><div class="form">
         <div class="field"><label>Tên / thương hiệu</label><input class="input" id="vName" value="${esc(v.name)}"></div>
         <div class="grid grid-2"><div class="field"><label>Số điện thoại</label><input class="input" id="vPhone" value="${esc(v.phone)}" inputmode="tel"></div>
@@ -885,6 +923,7 @@ async function pConfig(page, top) {
   cloudCard($('#cloudBox'));
   annCard();
   skinCard();
+  tryCard($('#tryBox'));
   $('#save').onclick = async e => {
     const btn = e.currentTarget;
     const config = {

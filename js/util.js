@@ -94,3 +94,20 @@ export function makeTicker(ms, fn) {
     return {set: v => { clearInterval(t); t = setInterval(fn, v); }, stop: () => clearInterval(t)};
   }
 }
+
+/** Khoảng thời gian dùng chung cho Tổng quan và Đơn hàng: {from, to} (ms). 'all' = không giới hạn */
+export function rangeOf(r, from, to) {
+  const now = new Date();
+  if (r === 'today') return {from: startOfDay()};
+  if (r === 'yesterday') return {from: startOfDay(new Date(startOfDay() - 432e5)), to: startOfDay() - 1};
+  if (r === '7') return {from: startOfDay() - 6 * 864e5};
+  if (r === '30') return {from: startOfDay() - 29 * 864e5};
+  if (r === 'month') return {from: new Date(now.getFullYear(), now.getMonth(), 1).getTime()};
+  if (r === 'custom') {
+    const o = {};
+    if (from) o.from = new Date(from + 'T00:00:00').getTime();
+    if (to) o.to = new Date(to + 'T23:59:59').getTime();
+    return o;
+  }
+  return {};
+}

@@ -4,7 +4,7 @@ import {session, isOwner} from './store.js';
 import {skin} from './skin.js';
 
 // Chủ app dặn: đơn giản, dễ thương, không làm quá
-const SHOP = ['chúc bạn hôm nay bão đơn nhé!', 'chúc bạn một ngày thật vui!', 'chúc bạn hôm nay bán được nhiều hàng nhé!', 'chúc bạn một ngày suôn sẻ!', 'hôm nay cũng cố lên nhé!'];
+const SHOP = ['chúc bạn hôm nay bão đơn nhé!', 'chúc bạn một ngày thật vui!', 'chúc bạn hôm nay bán đắt hàng nhé!', 'chúc bạn một ngày suôn sẻ!', 'hôm nay cũng cố lên nhé!'];
 const NGUOI = [t => `chúc ${t} một ngày tốt lành!`, t => `chúc ${t} một ngày thật vui!`, t => `chúc ${t} làm việc vui vẻ nhé!`, t => `hôm nay cũng cố lên ${t} nhé!`, t => `${t} nhớ uống nước nhé!`];
 const SHOP_TET = ['chúc bạn năm mới vui vẻ!', 'chúc bạn năm mới bình an!', 'chúc bạn năm mới nhiều đơn nhé!', 'chúc bạn ăn Tết thật vui!'];
 const NGUOI_TET = [t => `chúc ${t} năm mới vui vẻ!`, t => `chúc ${t} năm mới bình an!`, t => `chúc ${t} ăn Tết thật vui!`, t => `chúc ${t} năm mới nhiều may mắn!`];
@@ -22,7 +22,7 @@ function chon(ds, khoa) { // không lặp lại câu của lần mở trước
   try { localStorage.setItem(khoa, i); } catch { /* bỏ qua */ }
   return ds[i];
 }
-export function loiChao(s = session.get(), tet = !!skin()) {
+export function loiChao(s = session.get(), tet = !!skin()?.tet) {
   const nguoi = !isOwner() && s?.account ? hoaDau(goiTen(s.account.name) || goiTen(s.account.branch)) : '';
   if (nguoi) return {ten: nguoi, chuc: chon(tet ? NGUOI_TET : NGUOI, 'qd_chao_n')(nguoi)};
   return {ten: s?.shopName || 'bạn', chuc: chon(tet ? SHOP_TET : SHOP, 'qd_chao_s')};
@@ -46,6 +46,12 @@ const HINH = {
     <path d="M29 34 27 12l19 12zM79 34l2-22-19 12z" fill="#ffb963"/><path d="M32 28l-1-10 9 6zM76 28l1-10-9 6z" fill="#ff9aa8"/><ellipse cx="54" cy="45" rx="29" ry="25" fill="#ffb963"/><path d="M54 21v9M46 23l2 7M62 23l-2 7" stroke="#e58a35" stroke-width="3" stroke-linecap="round"/>
     <ellipse cx="54" cy="55" rx="13" ry="9" fill="#fff4e2"/>${mat(42, 66, 45)}${ma(34, 74, 54)}<path d="M51 50h6l-3 3.500z" fill="#e8636f"/><path d="M54 53.500q-3 5-7 2M54 53.500q3 5 7 2" fill="none" stroke="#3b2417" stroke-width="1.500" stroke-linecap="round"/>
     <g class="cg-vay" style="transform-origin:32px 78px"><path d="M34 78Q20 72 18 58" fill="none" stroke="#ffb963" stroke-width="9" stroke-linecap="round"/><circle cx="18" cy="56" r="2.600" fill="#ff9aa8"/></g>${tet ? lixi : ''}`),
+  // thỏ hồng đeo nơ (giao diện hồng)
+  tho: () => khung(`<ellipse cx="54" cy="81" rx="21" ry="14" fill="#ffd9e6"/><ellipse cx="54" cy="84" rx="12" ry="9" fill="#fff"/>
+    <g class="cg-nap" style="transform-origin:42px 32px"><ellipse cx="40" cy="17" rx="8" ry="18" transform="rotate(-10 40 17)" fill="#ffd9e6"/><ellipse cx="40" cy="18" rx="4" ry="12" transform="rotate(-10 40 18)" fill="#ff9fc0"/></g><g class="cg-nap r" style="transform-origin:66px 32px"><ellipse cx="68" cy="17" rx="8" ry="18" transform="rotate(10 68 17)" fill="#ffd9e6"/><ellipse cx="68" cy="18" rx="4" ry="12" transform="rotate(10 68 18)" fill="#ff9fc0"/></g>
+    <ellipse cx="54" cy="51" rx="28" ry="24" fill="#ffe6ef"/>${mat(42, 66, 50)}${ma(34, 74, 58)}<path d="M51 55h6l-3 3.500z" fill="#e8639a"/><path d="M54 58.500q-3 5-7 2M54 58.500q3 5 7 2" fill="none" stroke="#3b2417" stroke-width="1.500" stroke-linecap="round"/>
+    <g transform="translate(74 31) rotate(16)"><path d="M0 0C-5-8-15-8-15-2-15 4-9 6 0 2ZM0 0C5-8 15-8 15-2 15 4 9 6 0 2Z" fill="#f26a9f"/><circle r="3.600" fill="#d6387b"/></g>
+    <g class="cg-vay" style="transform-origin:34px 80px"><path d="M36 80Q23 74 21 62" fill="none" stroke="#ffd9e6" stroke-width="8" stroke-linecap="round"/></g>`),
   // dê con (Tết Đinh Mùi 2027)
   de: () => khung(`<ellipse cx="54" cy="80" rx="23" ry="15" fill="#fffaf2" stroke="#eadfcf"/><path d="M44 90v5M64 90v5" stroke="#b08b67" stroke-width="7" stroke-linecap="round"/>
     <path d="M42 26Q36 10 24 12q8 6 8 20zM66 26q6-16 18-14-8 6-8 20z" fill="#d6a566"/><g class="cg-nap" style="transform-origin:32px 40px"><ellipse cx="22" cy="42" rx="12" ry="6" transform="rotate(18 22 42)" fill="#f3e6d3"/></g><g class="cg-nap r" style="transform-origin:76px 40px"><ellipse cx="86" cy="42" rx="12" ry="6" transform="rotate(-18 86 42)" fill="#f3e6d3"/></g>
@@ -61,8 +67,8 @@ export function chao() {
   const s = session.get();
   if (!s?.key || document.getElementById('licLock')) return;
   document.getElementById('chao')?.remove();
-  const tet = !!skin(), {ten, chuc} = loiChao(s, tet);
-  const ds = tet ? (Date.now() < Date.UTC(2028, 0, 20) ? ['de', 'hop'] : ['hop', 'meo']) : ['hop', 'meo'];
+  const k = skin(), tet = !!k?.tet, {ten, chuc} = loiChao(s, tet);
+  const ds = tet ? (Date.now() < Date.UTC(2028, 0, 20) ? ['de', 'hop'] : ['hop', 'meo']) : k?.id === 'hong' ? ['tho', 'meo'] : ['hop', 'meo'];
   const o = document.createElement('button');
   o.type = 'button'; o.id = 'chao'; o.className = 'chao'; o.setAttribute('aria-live', 'polite');
   o.innerHTML = `<span class="chao-t"><b>Chào ${esc(ten)},</b><span>${esc(chuc)}</span></span>${HINH[ds[Math.floor(Math.random() * ds.length)]](tet)}`;

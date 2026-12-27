@@ -1,5 +1,5 @@
 // Trang Đơn hàng: tìm kiếm, lọc, xem video, gắn cờ, ghi chú, chia sẻ, xuất Excel
-import {$, $$, esc, fmtDate, fmtTime, fmtDur, fmtMB, fmtBytes, fmtDateTime, relDay, startOfDay, TYPES, typeLabel, copyText, download, debounce, pad, isIOS} from '../util.js';
+import {$, $$, esc, fmtDate, fmtTime, fmtDur, fmtMB, fmtBytes, fmtDateTime, relDay, rangeOf, TYPES, typeLabel, copyText, download, debounce, pad, isIOS, sleep} from '../util.js';
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, callFile} from '../api.js';
 import {uploader} from '../uploader.js';
@@ -13,23 +13,8 @@ import {carrierOf, carrierOptions, carrierPill} from '../carrier.js';
 const PAGE = 50;
 // các mục ở đầu trang: [loại, hình, chữ đứng trước (chỉ máy tính), tên]
 const KINDS = [['dong', 'video', 'Video', 'đóng hàng'], ['hoan', 'undo', 'Video', 'hoàn hàng'], ['kiem', 'check-square', 'Video', 'kiểm hàng'], ['giao', 'image', 'Ảnh', 'bàn giao']];
-let stationNames = null, staffNames = null, typeCount = null, statBranch = '';
-
-function rangeOf(r, from, to) {
-  const now = new Date();
-  if (r === 'today') return {from: startOfDay()};
-  if (r === 'yesterday') return {from: startOfDay(new Date(startOfDay() - 432e5)), to: startOfDay() - 1};
-  if (r === '7') return {from: startOfDay() - 6 * 864e5};
-  if (r === '30') return {from: startOfDay() - 29 * 864e5};
-  if (r === 'month') return {from: new Date(now.getFullYear(), now.getMonth(), 1).getTime()};
-  if (r === 'custom') {
-    const o = {};
-    if (from) o.from = new Date(from + 'T00:00:00').getTime();
-    if (to) o.to = new Date(to + 'T23:59:59').getTime();
-    return o;
-  }
-  return {};
-}
+const RANGES = [['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['7', '7 ngày qua'], ['30', '30 ngày qua'], ['month', 'Tháng này'], ['all', 'Tất cả thời gian'], ['custom', 'Chọn ngày…']];
+let staffNames = null, statBranch = '';
 
 // cùng một lần quay bị ghi 2 dòng (lỗi bản cũ): chỉ hiện một, dòng đã có ghi chú / gắn cờ thì luôn hiện. Quay lại đơn cũ là lần quay khác nên vẫn hiện đủ.
 const uniq = list => {
@@ -45,7 +30,7 @@ const uniq = list => {
 
 export function render(page, {topRight}) {
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
-  const f = {q: params.get('q') || '', range: params.get('q') ? 'all' : 'all', from: '', to: '', station: '', staff: '', type: KINDS.some(k => k[0] === params.get('type')) ? params.get('type') : 'dong', carrier: params.get('carrier') || '',
+  const f = {q: params.get('q') || '', range: RANGES.some(x => x[0] === params.get('range')) ? params.get('range') : 'today', from: '', to: '', station: '', staff: '', type: KINDS.some(k => k[0] === params.get('type')) ? params.get('type') : 'dong', carrier: params.get('carrier') || '',
     flag: params.get('flag') || '', mark: params.get('mark') || '', branch: isOwner() ? params.get('branch') || '' : ''};
   const branches = isOwner() ? (session.get()?.branches || []) : [];
   let all = null; // khi lọc theo đơn vị vận chuyển: toàn bộ kết quả đã lọc ở máy
@@ -64,8 +49,7 @@ export function render(page, {topRight}) {
       </div>
       <div class="filters">
         <label class="fl"><span>Thời gian</span><select class="input sm" id="range">
-          <option value="all">Tất cả thời gian</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="7">7 ngày qua</option>
-          <option value="30">30 ngày qua</option><option value="month">Tháng này</option><option value="custom">Chọn ngày…</option></select></label>
+          ${RANGES.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
         <label class="fl hide" data-day><span>Từ ngày</span><input class="input sm" type="date" id="from"></label>
         <label class="fl hide" data-day><span>Đến ngày</span><input class="input sm" type="date" id="to"></label>
         <label class="fl"><span>Người đóng</span><select class="input sm" id="staff"><option value="">Tất cả</option></select></label>
@@ -82,21 +66,26 @@ export function render(page, {topRight}) {
   const res = $('#results', page);
 
   // ------------------------------------------------ bộ lọc
-  const nFilter = () => [f.range !== 'all', f.staff, f.carrier, f.branch, f.flag, f.mark].filter(Boolean).length;
+  // mặc định chỉ xem hôm nay; đang tìm mã mà chưa tự chọn ngày thì tìm trong mọi ngày, kẻo tưởng mất đơn cũ
+  let picked = !!params.get('range');
+  const autoRange = () => { if (!picked) { f.range = f.q ? 'all' : 'today'; } $('#range', page).value = f.range; };
+  autoRange();
+  const nFilter = () => [f.range !== 'today' && !(f.q && !picked), f.staff, f.carrier, f.branch, f.flag, f.mark].filter(Boolean).length;
   const drawF = () => { const n = nFilter(); $('#nF', page).textContent = n ? ` (${n})` : ''; $('#moreF', page).classList.toggle('on', n > 0); $('#clearF', page).classList.toggle('hide', !n && !f.q); };
   const showDays = () => $$('[data-day]', page).forEach(x => x.classList.toggle('hide', f.range !== 'custom'));
-  const reload = () => { drawF(); load(true); };
+  const reload = () => { autoRange(); drawF(); load(true); };
   $('#moreF', page).onclick = e => { const on = $('.fbox', page).classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', on); };
   $('#clearF', page).onclick = () => {
-    Object.assign(f, {q: '', range: 'all', from: '', to: '', staff: '', carrier: '', branch: '', flag: '', mark: ''});
-    $$('.fbox select, .fbox input', page).forEach(x => { x.value = x.id === 'range' ? 'all' : ''; });
+    picked = false;
+    Object.assign(f, {q: '', range: 'today', from: '', to: '', staff: '', carrier: '', branch: '', flag: '', mark: ''});
+    $$('.fbox select, .fbox input', page).forEach(x => { x.value = x.id === 'range' ? 'today' : ''; });
     showDays(); reload(); loadStations();
   };
   drawF();
   $('#q', page).addEventListener('input', debounce(() => { f.q = $('#q', page).value.trim(); reload(); }, 450));
   $('#q', page).addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); f.q = e.target.value.trim(); reload(); } });
   $('#range', page).onchange = e => {
-    f.range = e.target.value;
+    f.range = e.target.value; picked = true;
     showDays();
     reload();
   };
@@ -139,35 +128,50 @@ export function render(page, {topRight}) {
   }
 
   async function loadStations() {
-    // số đơn trên 4 ô và tên người đóng đi theo chi nhánh đang chọn
+    // tên người đóng đi theo chi nhánh đang chọn
     const br = f.branch;
-    if (!stationNames || statBranch !== br) {
+    if (!staffNames || statBranch !== br) {
       try {
         const st = await call('stats', {days: 7, ...(br ? {branch: br} : {})});
         if (br !== f.branch) return;
         statBranch = br;
-        stationNames = st.byStation.map(s => s.name);
-        typeCount = {...st.byType, dong: st.total - (st.byType?.hoan || 0) - (st.byType?.kiem || 0)};
         staffNames = (st.byStaff || []).map(s => s.name).filter(n => n !== '-');
-      } catch { stationNames = []; staffNames = []; }
+      } catch { staffNames ||= []; }
     }
-    if (typeCount) $$('[data-n]', page).forEach(x => { x.textContent = (typeCount[x.dataset.n] || 0).toLocaleString('vi-VN'); });
     const sf = $('#staff', page);
     if (sf) {
-      const names = [...(staffNames || [])];
+      const names = [...staffNames];
       if (f.staff && !names.includes(f.staff)) names.push(f.staff);
       sf.innerHTML = '<option value="">Tất cả</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
       sf.value = f.staff;
     }
   }
 
+  /** Số trên 4 ô đầu trang: đúng theo ngày và bộ lọc đang chọn, khớp với danh sách bên dưới */
+  async function loadCounts(my) {
+    const put = (k, v) => { const x = $(`[data-n="${k}"]`, page); if (x) x.textContent = v == null ? '' : v.toLocaleString('vi-VN'); };
+    const q = query();
+    try {
+      if (f.carrier || f.range === 'today' || f.range === 'yesterday') { // ít đơn: hỏi một lần rồi đếm tại máy
+        const d = await call('list', {...q, type: '', offset: 0, limit: 5000}, {timeout: 60000});
+        if (my !== load.seq) return;
+        const n = {};
+        d.items.forEach(it => { if (!f.carrier || carrierOf(it).id === f.carrier) n[it.type || 'dong'] = (n[it.type || 'dong'] || 0) + 1; });
+        KINDS.forEach(([k]) => put(k, n[k] || 0));
+      } else await Promise.all(KINDS.map(async ([k]) => { const d = await call('list', {...q, type: k, offset: 0, limit: 1}, {timeout: 60000}); if (my === load.seq) put(k, d.total); }));
+    } catch { /* mất mạng: giữ số đang có */ }
+  }
+
+  /** Mạng vừa thức dậy hay lỗi ngay lần gọi đầu: thử lại một lần rồi mới báo */
+  const lay = async (...a) => { try { return await call(...a); } catch (e) { if (!e.network && !e.unsure) throw e; await sleep(1500); return call(...a); } };
   async function load(reset, quiet = false) {
     if (loading && !reset) return;
     loading = true;
     const my = (load.seq = (load.seq || 0) + 1);
-    if (reset) { items = []; got = 0; if (!quiet) res.innerHTML = skeleton(); }
-    $('#more', page).classList.add('hide');
-    if (reset && !quiet) hintOther(my);
+    if (reset && !quiet) { items = []; got = 0; res.innerHTML = skeleton(); } // tự làm mới: giữ nguyên danh sách đang xem cho tới khi có bản mới
+    const off = reset ? 0 : got, had = reset ? [] : items;
+    if (!quiet) $('#more', page).classList.add('hide');
+    if (reset && !quiet) { hintOther(my); loadCounts(my); }
     try {
       if (f.carrier) {
         // máy chủ không biết đơn vị vận chuyển: tải đơn theo các bộ lọc khác rồi lọc tại máy
@@ -176,24 +180,25 @@ export function render(page, {topRight}) {
           if (my !== load.seq) return;
           all = uniq(d.items).filter(it => carrierOf(it).id === f.carrier);
         }
-        items = all.slice(0, items.length + PAGE);
+        items = all.slice(0, had.length + PAGE);
         total = all.length; got = items.length;
         draw();
         return;
       }
       all = null;
       const qk = JSON.stringify(query()) + new Date().getDate();
-      const d = await call('list', {...query(), offset: got, limit: PAGE, ...(reset ? {rev: quiet && rev.k === qk ? rev.v : ''} : {})}, {timeout: 45000});
+      const d = await lay('list', {...query(), offset: off, limit: PAGE, ...(reset ? {rev: quiet && rev.k === qk ? rev.v : ''} : {})}, {timeout: 45000});
       if (my !== load.seq) return;
-      if (d.same) { items = uniq(lastItems); got = lastItems.length; return; } // không có đơn nào mới hay bị sửa
+      if (d.same) return; // không có đơn nào mới hay bị sửa
       if (reset) rev = {k: qk, v: d.rev || ''};
-      if (quiet && reset && JSON.stringify(d.items) === JSON.stringify(lastItems)) { items = uniq(d.items); got = d.items.length; total = d.total; return; }
+      if (quiet && reset && JSON.stringify(d.items) === JSON.stringify(lastItems) && total === d.total) return;
+      if (quiet) loadCounts(my);
       if (reset) lastItems = d.items;
-      items = uniq(items.concat(d.items)); got += d.items.length;
+      items = uniq(had.concat(d.items)); got = off + d.items.length;
       total = d.total;
       draw();
     } catch (e) {
-      if (my !== load.seq) return;
+      if (my !== load.seq || quiet) return; // tự làm mới mà mạng chập chờn: giữ danh sách đang xem, phút sau thử lại
       const local = recent.list().filter(it => (it.type || 'dong') === f.type).filter(it => !f.q || (it.code + ' ' + (it.aliases || '')).toUpperCase().includes(f.q.toUpperCase()));
       res.innerHTML = `<div class="alert warn mb">${icon('wifi-off')}<div><b>Không tải được danh sách:</b> ${esc(e.message)}${local.length ? '<br>Đang hiện các đơn vừa tải lên từ thiết bị này.' : ''}</div></div>`;
       items = local; got = total = local.length;
@@ -203,9 +208,11 @@ export function render(page, {topRight}) {
   }
 
   function draw() {
-    $('#count', page).textContent = total ? `${total.toLocaleString('vi-VN')} ${f.type === 'giao' ? 'ảnh' : 'đơn'}` : '';
+    const khi = f.range === 'custom' ? '' : (RANGES.find(x => x[0] === f.range) || [])[1];
+    $('#count', page).textContent = total ? `${khi && f.range !== 'all' ? khi + ' · ' : ''}${total.toLocaleString('vi-VN')} ${f.type === 'giao' ? 'ảnh' : 'đơn'}` : '';
     if (!items.length) {
-      res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có ${f.type === 'giao' ? 'ảnh bàn giao' : 'video ' + typeLabel(f.type).toLowerCase()} nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : f.type === 'giao' ? 'Ảnh bàn giao sẽ hiện ở đây sau khi chụp và tải lên.' : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p></div>`;
+      res.innerHTML = `<div class="card empty">${icon('search', 'xl')}<h3>${f.q ? 'Không tìm thấy đơn' : f.range === 'today' ? 'Hôm nay chưa có ' + (f.type === 'giao' ? 'ảnh bàn giao' : 'đơn ' + typeLabel(f.type).toLowerCase()) : 'Chưa có đơn nào'}</h3><p>${f.q ? `Không có ${f.type === 'giao' ? 'ảnh bàn giao' : 'video ' + typeLabel(f.type).toLowerCase()} nào khớp với "${esc(f.q)}". Thử bỏ bớt bộ lọc.` : f.type === 'giao' ? 'Ảnh bàn giao sẽ hiện ở đây sau khi chụp và tải lên.' : 'Video đơn hàng sẽ hiện ở đây sau khi quay và tải lên.'}</p>${f.range !== 'all' ? `<button class="btn" data-allday>${icon('calendar')}Xem tất cả thời gian</button>` : ''}</div>`;
+      $('[data-allday]', res)?.addEventListener('click', () => { f.range = 'all'; picked = true; showDays(); reload(); });
       return;
     }
     res.innerHTML = table(items) + cards(items);
@@ -231,9 +238,8 @@ export function render(page, {topRight}) {
   }
   // tự làm mới danh sách (dữ liệu từ máy khác) khi quay lại ứng dụng / mỗi phút
   const onRefresh = e => {
-    if (e.detail?.force) { stationNames = null; drawPending(); e.detail.wait(Promise.all([loadStations(), load(true)])); return; } // bấm nút Làm mới
+    if (e.detail?.force) { staffNames = null; drawPending(); e.detail.wait(Promise.all([loadStations(), load(true)])); return; } // bấm nút Làm mới
     if (loading || items.length > PAGE || document.querySelector('.overlay') || document.activeElement?.id === 'q') return;
-    stationNames = null; loadStations();
     load(true, true);
   };
   window.addEventListener('qd:refresh', onRefresh);
@@ -267,7 +273,7 @@ export function render(page, {topRight}) {
     });
   }
   uploader.addEventListener('change', drawPending);
-  const onUploaded = () => { stationNames = null; staffNames = null; if (!f.q) load(true); };
+  const onUploaded = () => { staffNames = null; if (!f.q) load(true, items.length > 0); };
   uploader.addEventListener('uploaded', onUploaded);
 
   // ------------------------------------------------ xuất Excel (CSV)

@@ -159,7 +159,7 @@ function renderLicense() {
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
   bar.querySelectorAll('[data-pay]').forEach(x => x.onclick = e => { e.preventDefault(); openPay(); });
 }
-const licSigOf = () => JSON.stringify([license.state, license.lic?.features, license.lic?.config]);
+const licSigOf = () => JSON.stringify([license.state, license.lic?.features, {...license.lic?.config, skin: 0}]); // đổi giao diện không được làm khởi động lại camera đang quay
 let licSig = licSigOf();
 license.addEventListener('change', () => {
   renderLicense();
