@@ -848,14 +848,16 @@ body:has(.overlay) .chat-fab, body:not(.chat-open):has(#licLock):has(.overlay) .
 
 /* ------------------------------------------------ giao diện mùa (js/skin.js bật tắt theo lịch của quản trị) */
 [data-tet] {
-  --brand: #c5161f; --brand-600: #a30f18; --brand-50: #fff0ee; --brand-100: #ffd5d0; --tet: linear-gradient(100deg, #a30f1a, #d3212c 60%, #e0453c); --vang: #ffe08a;
+  --brand: #c5161f; --brand-600: #a30f18; --brand-50: #fff0ee; --brand-100: #ffd5d0; --tet-dau: #a30f1a; --tet: linear-gradient(100deg, #a30f1a, #d3212c 60%, #e0453c); --vang: #ffe08a;
   --bg: #fff7ef; --line: #f1e1d3; --line-2: #faefe4; --text: #2b1512; --text-2: #6b4b43; --text-3: #a98a7e;
 }
-[data-skin="mai"] { --tet: linear-gradient(100deg, #8f1016, #b91c1c 55%, #d97706); --bg: #fffaea; --line: #f0e4c4; --line-2: #faf3dc; --brand-50: #fff6dc; --brand-100: #fde6a8; }
+[data-skin="mai"] { --tet-dau: #8f1016; --tet: linear-gradient(100deg, #8f1016, #b91c1c 55%, #d97706); --bg: #fffaea; --line: #f0e4c4; --line-2: #faf3dc; --brand-50: #fff6dc; --brand-100: #fde6a8; }
 [data-theme="dark"][data-tet] { --brand: #dc3540; --brand-600: #b91c28; --brand-50: #3d1216; --brand-100: #6b1d24; --bg: #1a0c0d; --panel: #26120f; --line: #41231f; --line-2: #311915; --text: #fdeee6; --text-2: #d3b3a7; --text-3: #a07d72; }
 [data-theme="dark"][data-tet] :is(.menu a.on, .bottom-nav a.on, .chao-t b, .content a:not(.btn)) { color: #ff9a92; }
 [data-tet] .btn.pri { background: linear-gradient(180deg, #db2b34, #b3141f); border-color: #b3141f; color: #fff6d8; }
-[data-skin] .brand { position: relative; margin: -18px -14px 14px; padding: 20px 18px; background: var(--tet); color: #fff; }
+[data-skin] .side .brand { position: relative; height: var(--top); margin: -20px -15px 14px -14px; padding: 0 18px; background: var(--tet-dau); }
+[data-skin] .brand { color: #fff; }
+[data-skin] .content { max-width: none; }
 [data-skin] .brand .brand-sub { color: var(--vang) !important; }
 [data-skin] .auth-hero .brand { margin: 0; background: none; }
 [data-skin] .auth-hero { background: var(--tet); }
@@ -881,11 +883,11 @@ body:has(.overlay) .chat-fab, body:not(.chat-open):has(#licLock):has(.overlay) .
 
 /* giao diện hồng đáng yêu, mềm mại */
 [data-skin="hong"] {
-  --brand: #d6387b; --brand-600: #b92a66; --brand-50: #fff0f6; --brand-100: #ffd6e6; --tet: linear-gradient(110deg, #ffc9de, #ffdcea 55%, #ffe9f2); --vang: #a3265b;
+  --brand: #d6387b; --brand-600: #b92a66; --brand-50: #fff0f6; --brand-100: #ffd6e6; --tet-dau: #ffc9de; --tet: linear-gradient(110deg, #ffc9de, #ffdcea 55%, #ffe9f2); --vang: #a3265b;
   --bg: #fff6fa; --line: #fbdfeb; --line-2: #fff0f6; --text: #4a1f33; --text-2: #85566b; --text-3: #b98a9f; --radius: 22px; --radius-sm: 16px;
   --shadow: 0 2px 6px rgba(226, 90, 145, .05), 0 8px 24px rgba(226, 90, 145, .09); --shadow-lg: 0 14px 40px rgba(190, 60, 115, .22);
 }
-[data-theme="dark"][data-skin="hong"] { --brand: #e0528f; --brand-600: #c43d78; --brand-50: #3a1a2a; --brand-100: #5e2743; --tet: linear-gradient(110deg, #6d2a4b, #8a3a60); --vang: #ffd6e6; --bg: #1c0f17; --panel: #281722; --line: #452738; --line-2: #331d2a; --text: #ffeaf3; --text-2: #dcb3c5; --text-3: #a87e91; }
+[data-theme="dark"][data-skin="hong"] { --brand: #e0528f; --brand-600: #c43d78; --brand-50: #3a1a2a; --brand-100: #5e2743; --tet-dau: #6d2a4b; --tet: linear-gradient(110deg, #6d2a4b, #8a3a60); --vang: #ffd6e6; --bg: #1c0f17; --panel: #281722; --line: #452738; --line-2: #331d2a; --text: #ffeaf3; --text-2: #dcb3c5; --text-3: #a87e91; }
 [data-theme="dark"][data-skin="hong"] :is(.menu a.on, .bottom-nav a.on, .chao-t b, .content a:not(.btn)) { color: #ff9cc4; }
 [data-skin="hong"] :is(.btn, .input, .seg, .seg button, .tabs, .tabs button, .menu a, .alert) { border-radius: 99px; }
 [data-skin="hong"] :is(textarea.input, .alert) { border-radius: 18px; }

@@ -131,7 +131,7 @@ class License extends EventTarget {
   }
   get vendor() {
     const v = this.lic?.vendor;
-    return v && Object.entries(v).some(([k, x]) => k !== 'ann' && k !== 'skin' && x) ? v : APP.vendor;
+    return v && Object.entries(v).some(([k, x]) => !['ann', 'skin', 'skinAdm'].includes(k) && x) ? v : APP.vendor;
   }
   get daysLeft() {
     const l = this.lic;

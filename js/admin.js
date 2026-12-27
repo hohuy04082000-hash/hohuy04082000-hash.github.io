@@ -281,7 +281,7 @@ function passwordStep(box, url, initialized, msg = '') {
       adm.set({url, key, sheetUrl: d.sheetUrl});
       FEATURES = withQuota(d.features);
       SRV_VER = d.version || 0;
-      shell();
+      shell(); syncAdmSkin();
     } catch (ex) { toast(ex.message, 'bad', 5000); } finally { setBusy(btn, false); }
   };
 }
@@ -824,6 +824,22 @@ function skinCard() {
   draw();
 }
 // ---- chạy thử giao diện: chỉ quản trị bật được, cho trang quản trị này hoặc riêng một cửa hàng; hết giờ tự tắt
+// giao diện trang quản trị lưu trên máy chủ: bật ở máy tính thì điện thoại đang mở trang quản trị cũng đổi theo
+let skinLuc = 0, skinGhi = 0; // lần hỏi gần nhất, lần bấm đổi gần nhất
+async function syncAdmSkin(cho = 0) {
+  if (document.hidden || !adm.get().key || !$('#page') || Date.now() - skinLuc < cho) return;
+  const luc = skinLuc = Date.now();
+  try {
+    const {config} = await api('configGet');
+    if (skinGhi > luc) return; // vừa bấm đổi trong lúc đang hỏi: câu trả lời này đã cũ
+    CFG = config; setAdminSkin(config.vendor?.skinAdm);
+    window.dispatchEvent(new Event('qd:skinadm'));
+  } catch { /* mất mạng: giữ giao diện đang có, lần sau hỏi lại */ }
+}
+document.addEventListener('visibilitychange', () => syncAdmSkin(10e3));
+window.addEventListener('focus', () => syncAdmSkin(10e3));
+setInterval(() => syncAdmSkin(60e3), 120e3);
+
 const TRY_FOR = [[1, '1 giờ'], [24, '1 ngày'], [72, '3 ngày'], [168, '7 ngày']];
 async function tryCard(box) {
   let shops = [];
@@ -833,21 +849,28 @@ async function tryCard(box) {
   const live = t => tryLive(t) ? t : null;
   const draw = () => {
     if (!box.isConnected) return;
-    $('#tryList', box).innerHTML = row('', 'Trang quản trị này', 'Chỉ đổi trên máy bạn đang dùng', adminSkin()) + shops.map(s => row(s.id, s.name || 'Chưa đặt tên', 'Giao diện chung', live(s.config?.skin))).join('');
+    $('#tryList', box).innerHTML = row('', 'Trang quản trị này', 'Mọi máy đang mở trang quản trị', adminSkin()) + shops.map(s => row(s.id, s.name || 'Chưa đặt tên', 'Giao diện chung', live(s.config?.skin))).join('');
     $$('[data-try]', box).forEach(b => b.onclick = () => set(b, b.dataset.try, {id: $('#tryId', box).value, to: Date.now() + $('#tryFor', box).value * 36e5}));
     $$('[data-stop]', box).forEach(b => b.onclick = () => set(b, b.dataset.stop, null));
   };
   async function set(btn, id, t) {
-    if (!id) { setAdminSkin(t); return draw(); }
     setBusy(btn, true);
     try {
+      if (!id) {
+        const {skinAdm: _, ...vendor} = (await api('configGet')).config.vendor || {};
+        if (t) vendor.skinAdm = t;
+        skinGhi = Infinity;
+        CFG = (await api('configSet', {config: {vendor}})).config;
+        setAdminSkin(t);
+        toast(t ? 'Đã bật cho trang quản trị trên mọi máy của bạn' : 'Đã dừng thử ở trang quản trị', 'ok', 4000);
+        return;
+      }
       const {shop} = await api('shopGet', {shopId: id}), {skin: _, ...config} = shop.config || {}; // lấy cấu hình mới nhất để không đè mất phần khác
       if (t) config.skin = t;
       await api('shopUpdate', {shopId: id, patch: {config}});
       const s = shops.find(x => x.id === id); if (s) s.config = config;
-      toast(t ? `Đã bật thử cho ${shop.name}. Mở lại app của cửa hàng đó là thấy` : `Đã dừng thử ở ${shop.name}`, 'ok', 4000);
-    } catch (e) { toast('Chưa đổi được: ' + e.message, 'bad', 5000); } finally { setBusy(btn, false); }
-    draw();
+      toast(t ? `Đã bật thử cho ${shop.name}. Mọi máy của cửa hàng tự đổi khi mở app` : `Đã dừng thử ở ${shop.name}`, 'ok', 4000);
+    } catch (e) { toast('Chưa đổi được: ' + e.message, 'bad', 5000); } finally { if (!id) skinGhi = Date.now(); setBusy(btn, false); draw(); }
   }
   box.innerHTML = card('Chạy thử giao diện', `<div class="form">
     <p class="small muted" style="margin:0">Chỉ nơi bạn bấm mới đổi, các cửa hàng khác giữ nguyên. Cửa hàng không tự bật được.</p>
@@ -855,6 +878,7 @@ async function tryCard(box) {
       <div class="field"><label>Tự tắt sau</label><select class="input" id="tryFor">${TRY_FOR.map(([h, t]) => `<option value="${h}" ${h === 24 ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
     <div class="list" id="tryList" style="max-height:380px;overflow:auto"></div></div>`);
   draw();
+  window.addEventListener('qd:skinadm', function f() { if (box.isConnected) draw(); else window.removeEventListener('qd:skinadm', f); });
   try { shops = (await api('shops')).shops; draw(); } catch (e) { toast('Chưa tải được danh sách cửa hàng: ' + e.message, 'bad', 5000); }
 }
 
@@ -930,7 +954,7 @@ async function pConfig(page, top) {
       trialDays: +$('#trialDays').value || 0, defaultPlan: $('#defaultPlan').value, autoApprove: $('#autoApprove').checked,
       expiredMode: $('#expiredMode').value, offlineGraceDays: +$('#offlineGraceDays').value,
       minVersion: $('#minVersion').value.trim(), latestScriptVersion: +$('#latestScriptVersion').value || 1,
-      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim(), note: $('#vNote').value.trim(), ...(CFG.vendor?.ann ? {ann: CFG.vendor.ann} : {}), ...(CFG.vendor?.skin ? {skin: CFG.vendor.skin} : {})},
+      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim(), note: $('#vNote').value.trim(), ...(CFG.vendor?.ann ? {ann: CFG.vendor.ann} : {}), ...(CFG.vendor?.skin ? {skin: CFG.vendor.skin} : {}), ...(CFG.vendor?.skinAdm ? {skinAdm: CFG.vendor.skinAdm} : {})},
       config: readConfigEditor($('#gcfg')),
     };
     if (config.minVersion && !/^\d+(\.\d+){0,2}$/.test(config.minVersion)) return toast('Phiên bản tối thiểu dạng 2.1.0', 'bad');
@@ -1295,7 +1319,7 @@ async function boot() {
     FEATURES = withQuota(d.features);
     SRV_VER = d.version || 0;
     adm.patch({sheetUrl: d.sheetUrl});
-    shell();
+    shell(); syncAdmSkin();
     if (CLOUD && Date.now() - (+localStorage.getItem('qd_csync') || 0) > 6 * 36e5) { localStorage.setItem('qd_csync', Date.now()); syncCloud(); }
   } catch (e) {
     if (e.auth) { adm.patch({key: ''}); authScreen(e.message); } else authScreen(e.message);

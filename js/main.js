@@ -294,7 +294,7 @@ async function refreshPage(btn) {
 setTimeout(() => recoverParts().then(l => { if (l.length) toast(`Đã cứu lại video đơn ${l.join(', ')} đang quay dở lúc ứng dụng bị tắt`, 'warn', 8000); }), 2500);
 
 let lastWake = 0;
-function wake() {
+function wake(e) {
   if (document.hidden || !session.get()?.key || !navigator.onLine) return;
   const now = Date.now();
   if (now - lastWake < 20e3) return;
@@ -302,6 +302,8 @@ function wake() {
   pullPrefs();
   window.dispatchEvent(new Event('qd:refresh')); // các trang tự tải lại dữ liệu
   if (now - (wake.shop || 0) > 60e3) { wake.shop = now; refreshShop(); }
+  // vừa quay lại app thì hỏi ngay quản trị có đổi gì không (giao diện, gói, thông báo); đang mở sẵn thì 5 phút một lần
+  if (now - (wake.lic || 0) > (e?.type === 'visibilitychange' ? 60e3 : 300e3)) { wake.lic = now; license.check(); }
 }
 document.addEventListener('visibilitychange', wake);
 document.addEventListener('visibilitychange', () => chaoTroLai(rig.recordingCount));

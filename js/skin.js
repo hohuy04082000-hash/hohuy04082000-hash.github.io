@@ -14,7 +14,7 @@ export const SKINS = {
 
 /** Lịch đang có hiệu lực vào lúc `now`? */
 export const skinLive = (s, now = Date.now()) => !!s && !!SKINS[s.id] && now >= +s.from && now < +s.to;
-/** Bản chạy thử còn hạn? Chỉ quản trị bật được: riêng từng cửa hàng nằm trong cấu hình của cửa hàng đó, trang quản trị lưu trên máy của quản trị */
+/** Bản chạy thử còn hạn? Chỉ quản trị bật được: riêng từng cửa hàng nằm trong cấu hình của cửa hàng đó, trang quản trị nằm trong vendor.skinAdm nên mọi máy quản trị giống nhau (máy chỉ nhớ lại để mở lên có màu ngay) */
 export const tryLive = (s, now = Date.now()) => !!s && !!SKINS[s.id] && now < +s.to;
 
 const QT = /admin\.html$/.test(location.pathname);
