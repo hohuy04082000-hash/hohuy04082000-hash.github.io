@@ -1,4 +1,5 @@
 // Bảng quản trị của nhà cung cấp: quản lý cửa hàng, gói, tính năng, cấu hình từ xa
+import {SKINS, SKIN_TEXT, skinLive} from './skin.js';
 import {$, $$, esc, fmtNum, fmtDate, fmtDateTime, relDay, copyText, debounce} from './util.js';
 import {icon, toast, dialog, confirmBox, promptBox, setBusy} from './ui.js';
 import {call, sha256, passKey} from './api.js';
@@ -788,6 +789,38 @@ function annCard() {
   $('#annOff').onclick = async e => { const btn = e.currentTarget; await send(btn, '', 0, 'Đã tắt thông báo'); if ($('#annText') && !CFG.announcement?.text) $('#annText').value = ''; };
   draw();
 }
+/** Lịch giao diện Tết: để trong vendor.skin (như vendor.ann) nên không phải cập nhật máy chủ */
+const ngayO = t => { if (!t) return ''; const d = new Date(+t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function skinCard() {
+  const draw = () => {
+    const s = CFG.vendor?.skin, now = Date.now(), live = skinLive(s, now), ngay = t => ngayO(t).split('-').reverse().join('/');
+    const [k, t] = !s ? ['info', 'Chưa đặt lịch, app đang dùng giao diện thường.'] : live ? ['ok', `Đang bật, tự tắt sau hết ngày <b>${ngay(s.to - 1)}</b>.`] : now < s.from ? ['info', `Đã hẹn: tự bật từ <b>${ngay(s.from)}</b> đến hết <b>${ngay(s.to - 1)}</b>.`] : ['info', `Đã hết hạn sau ngày <b>${ngay(s.to - 1)}</b>, app đã về giao diện thường.`];
+    $('#skState').innerHTML = `<div class="alert ${k}">${icon(live ? 'check' : 'info')}<div class="small">${t}</div></div>`;
+    $('#skOff').classList.toggle('hide', !s || now >= s.to);
+  };
+  const send = async (btn, moi, done) => {
+    setBusy(btn, true);
+    const {skin: cu, ...vendor} = CFG.vendor || {};
+    if (moi) vendor.skin = moi;
+    try {
+      CFG = (await api('configSet', {config: {vendor}})).config;
+      if (CLOUD) await cloudApi('configSync', {config: {vendor}});
+      toast(done);
+    } catch (ex) { toast('Chưa lưu xong: ' + ex.message, 'bad', 6000); } finally { setBusy(btn, false); }
+    if ($('#skState')) draw();
+  };
+  $('#skSave').onclick = e => {
+    const a = $('#skFrom').value, b = $('#skTo').value;
+    if (!a || !b) return toast('Chọn ngày bắt đầu và ngày hết hạn', 'bad');
+    if (b < a) return toast('Ngày hết hạn phải sau ngày bắt đầu', 'bad');
+    const from = new Date(a + 'T00:00:00').getTime(), het = new Date(b + 'T00:00:00'); het.setDate(het.getDate() + 1); // hết trọn ngày cuối
+    if (het.getTime() <= Date.now()) return toast('Ngày hết hạn đã qua', 'bad');
+    send(e.currentTarget, {id: $('#skId').value, from, to: het.getTime(), text: $('#skText').value.trim(), petals: $('#skFall').checked}, 'Đã lưu lịch giao diện Tết');
+  };
+  $('#skOff').onclick = e => send(e.currentTarget, null, 'Đã tắt giao diện Tết');
+  $('#skTry').onclick = () => window.open('./?giaodien=' + $('#skId').value, '_blank');
+  draw();
+}
 async function pConfig(page, top) {
   refreshBtn(top, async () => { CFG = null; await pConfig(page, top); });
   page.innerHTML = skeleton(4);
@@ -827,6 +860,16 @@ async function pConfig(page, top) {
         <div class="row"><button class="btn pri" id="annSend">${icon('send')}Gửi thông báo</button><button class="btn" id="annOff">Tắt ngay</button></div>
         <div class="hint">Cửa hàng thấy trong tối đa 30 phút, hoặc ngay khi mở lại ứng dụng. Thông báo riêng của từng cửa hàng (nếu có) sẽ hiện thay cho thông báo chung.</div>
       </div>`)}
+      ${card('Giao diện Tết', `<div class="form">
+        <p class="small muted" style="margin:0">Tới ngày thì app của mọi cửa hàng tự đổi, hết hạn tự về giao diện thường, kể cả khi mất mạng. Chỉ đổi màu và hình trang trí, không ảnh hưởng quay đơn.</p>
+        <div class="field"><label>Kiểu</label><select class="input" id="skId">${Object.entries(SKINS).map(([k, x]) => `<option value="${k}" ${v.skin?.id === k ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>
+        <div class="grid grid-2"><div class="field"><label>Từ ngày</label><input class="input" type="date" id="skFrom" value="${ngayO(v.skin?.from)}"></div>
+          <div class="field"><label>Đến hết ngày</label><input class="input" type="date" id="skTo" value="${ngayO(v.skin?.to && v.skin.to - 1)}"></div></div>
+        <div class="field"><label>Câu chúc ở trang Tổng quan</label><input class="input" id="skText" maxlength="90" value="${esc(v.skin ? v.skin.text : SKIN_TEXT)}"><div class="hint">Để trống thì không hiện.</div></div>
+        <label class="switch"><div><div style="font-weight:600">Hoa rơi nhẹ</div><div class="hint">Không hiện ở trang Quay đơn</div></div><input type="checkbox" id="skFall" ${v.skin?.petals === false ? '' : 'checked'}></label>
+        <div id="skState"></div>
+        <div class="row"><button class="btn pri" id="skSave">${icon('check')}Lưu lịch</button><button class="btn" id="skOff">Tắt ngay</button><button class="btn ghost" id="skTry">${icon('external')}Xem thử trên máy này</button></div>
+      </div>`)}
       ${card('Thông tin liên hệ', `<p class="small muted">Tất cả cửa hàng đều thấy: nút điện thoại ở đầu mọi trang, mục Hỗ trợ và màn hình khóa. Ô nào để trống thì không hiện.</p><div class="form">
         <div class="field"><label>Tên / thương hiệu</label><input class="input" id="vName" value="${esc(v.name)}"></div>
         <div class="grid grid-2"><div class="field"><label>Số điện thoại</label><input class="input" id="vPhone" value="${esc(v.phone)}" inputmode="tel"></div>
@@ -841,13 +884,14 @@ async function pConfig(page, top) {
   oauthCard($('#oauthBox'));
   cloudCard($('#cloudBox'));
   annCard();
+  skinCard();
   $('#save').onclick = async e => {
     const btn = e.currentTarget;
     const config = {
       trialDays: +$('#trialDays').value || 0, defaultPlan: $('#defaultPlan').value, autoApprove: $('#autoApprove').checked,
       expiredMode: $('#expiredMode').value, offlineGraceDays: +$('#offlineGraceDays').value,
       minVersion: $('#minVersion').value.trim(), latestScriptVersion: +$('#latestScriptVersion').value || 1,
-      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim(), note: $('#vNote').value.trim(), ...(CFG.vendor?.ann ? {ann: CFG.vendor.ann} : {})},
+      vendor: {name: $('#vName').value.trim(), phone: $('#vPhone').value.trim(), zalo: $('#vZalo').value.trim(), email: $('#vEmail').value.trim(), web: $('#vWeb').value.trim(), note: $('#vNote').value.trim(), ...(CFG.vendor?.ann ? {ann: CFG.vendor.ann} : {}), ...(CFG.vendor?.skin ? {skin: CFG.vendor.skin} : {})},
       config: readConfigEditor($('#gcfg')),
     };
     if (config.minVersion && !/^\d+(\.\d+){0,2}$/.test(config.minVersion)) return toast('Phiên bản tối thiểu dạng 2.1.0', 'bad');

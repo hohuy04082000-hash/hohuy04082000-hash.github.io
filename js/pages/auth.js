@@ -40,8 +40,6 @@ export function startSession(url, key, d, remember) {
 
 const accLabel = a => a.role === 'staff' ? `${esc(a.name)} · ${esc(a.station)}${a.branch ? ' · ' + esc(a.branch) : ''}`
   : a.role === 'manager' ? `Quản lý chi nhánh ${esc(a.branch || '')} · ${esc(a.name)}` : 'Quản lý cửa hàng';
-const hello = d => d.role === 'staff' && d.account ? `Xin chào ${d.account.name} · ${d.account.station}`
-  : d.role === 'manager' && d.account ? `Xin chào ${d.account.name} · chi nhánh ${d.account.branch}` : `Xin chào ${d.shopName}`;
 
 function login(box, onDone, {url = '', message = ''} = {}) {
   const saved = accounts.list();
@@ -89,7 +87,6 @@ function login(box, onDone, {url = '', message = ''} = {}) {
     try {
       const d = await call('login', a.hosted ? {shop: a.shopId} : {}, {url: a.url, key: a.key, timeout: 45000});
       startSession(a.url, a.key, d, true);
-      toast(hello(d));
       onDone();
     } catch (ex) {
       setBusy(b, false);
@@ -118,7 +115,6 @@ function login(box, onDone, {url = '', message = ''} = {}) {
         try { d = await call('shopLogin', {account: f.acc.value, ...sid()}, {url: cloud, key, timeout: 30000}); } catch (ex) { if (ex.auth || !ex.network) throw ex; }
         if (d?.found) {
           startSession(cloud, key, d, remember);
-          toast(hello(d));
           return onDone();
         }
       }
@@ -128,7 +124,6 @@ function login(box, onDone, {url = '', message = ''} = {}) {
         const d = await call('shopLogin', {account: f.acc.value, ...sid()}, {url: server, key, timeout: 45000});
         if (d.found) {
           startSession(server, key, d, remember);
-          toast(hello(d));
           return onDone();
         }
       }
@@ -150,7 +145,6 @@ function login(box, onDone, {url = '', message = ''} = {}) {
         return fail(`Tên cửa hàng không đúng. Tên hiện tại của cửa hàng là <b>${esc(i.shopName)}</b>.`);
       const d = await call('login', {account: i.shopName || f.acc.value}, {url: u, key, timeout: 45000});
       startSession(u, key, d, remember);
-      toast(hello(d));
       onDone();
     } catch (ex) {
       showError(err, ex.message || '');

@@ -817,3 +817,60 @@ body:has(.overlay) .chat-fab, body:not(.chat-open):has(#licLock):has(.overlay) .
 }
 [data-related]:empty { display: none; }
 @media (max-width: 350px) { #kind button { font-size: 11px; letter-spacing: -.02em; } .stile .ico-box { width: 32px; height: 32px; padding: 6px; } }
+
+/* ------------------------------------------------ lời chào khi mở app */
+.chao { position: fixed; z-index: 60; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 70px); transform: translateX(-50%); display: flex; align-items: center; gap: 6px; width: max-content; max-width: min(430px, calc(100vw - 24px));
+  padding: 10px 10px 10px 20px; border: 1px solid var(--brand-100); border-radius: 22px; background: linear-gradient(120deg, var(--panel) 40%, var(--brand-50)); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  box-shadow: var(--shadow-lg); animation: chao-vao .5s cubic-bezier(.2, 1.4, .4, 1); }
+.chao.out { opacity: 0; transform: translate(-50%, -16px); transition: opacity .25s, transform .25s; }
+.chao-t { display: grid; gap: 2px; min-width: 0; line-height: 1.4; } .chao-t b { font-size: 17px; color: var(--brand); overflow-wrap: anywhere; } .chao-t span { font-size: 15px; }
+[data-theme="dark"] .chao-t b { color: #93c5fd; }
+.cg { width: 96px; height: 90px; flex: none; overflow: visible; }
+.cg-nhun { animation: cg-nhun 1s ease-in-out infinite; transform-origin: 54px 94px; }
+.cg-bong { animation: cg-bong 1s ease-in-out infinite; transform-origin: 54px 97px; }
+.cg-vay { animation: cg-vay .5s ease-in-out infinite alternate; }
+.cg-nap { animation: cg-nap 1s ease-in-out infinite; } .cg-nap.r { animation-name: cg-nap-r; }
+.cg-duoi { animation: cg-vay .8s ease-in-out infinite alternate; }
+.cg-mat { animation: cg-mat 3s infinite; }
+.cg-tim { animation: cg-tim 1.8s ease-out infinite; } .cg-tre .cg-tim { animation-delay: .9s; }
+@keyframes chao-vao { from { opacity: 0; transform: translate(-50%, -40px) scale(.9); } }
+@keyframes cg-nhun { 0%, 100% { transform: scale(1.03, .96); } 50% { transform: translateY(-6px) scale(.98, 1.03); } }
+@keyframes cg-bong { 50% { transform: scale(.8); opacity: .07; } }
+@keyframes cg-vay { from { transform: rotate(-10deg); } to { transform: rotate(16deg); } }
+@keyframes cg-nap { 50% { transform: rotate(10deg); } } @keyframes cg-nap-r { 50% { transform: rotate(-10deg); } }
+@keyframes cg-mat { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@keyframes cg-tim { 0% { opacity: 0; transform: translateY(8px) scale(.4); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px) scale(1.1); } }
+
+/* ------------------------------------------------ giao diện Tết (js/skin.js bật tắt theo lịch của quản trị) */
+[data-skin] {
+  --brand: #c5161f; --brand-600: #a30f18; --brand-50: #fff0ee; --brand-100: #ffd5d0; --tet: linear-gradient(100deg, #a30f1a, #d3212c 60%, #e0453c); --vang: #ffe08a;
+  --bg: #fff7ef; --line: #f1e1d3; --line-2: #faefe4; --text: #2b1512; --text-2: #6b4b43; --text-3: #a98a7e;
+}
+[data-skin="mai"] { --tet: linear-gradient(100deg, #8f1016, #b91c1c 55%, #d97706); --bg: #fffaea; --line: #f0e4c4; --line-2: #faf3dc; --brand-50: #fff6dc; --brand-100: #fde6a8; }
+[data-theme="dark"][data-skin] { --brand: #dc3540; --brand-600: #b91c28; --brand-50: #3d1216; --brand-100: #6b1d24; --bg: #1a0c0d; --panel: #26120f; --line: #41231f; --line-2: #311915; --text: #fdeee6; --text-2: #d3b3a7; --text-3: #a07d72; }
+[data-theme="dark"][data-skin] :is(.menu a.on, .bottom-nav a.on, .chao-t b, .content a:not(.btn)) { color: #ff9a92; }
+[data-skin] .btn.pri { background: linear-gradient(180deg, #db2b34, #b3141f); border-color: #b3141f; color: #fff6d8; }
+[data-skin] .brand { position: relative; margin: -18px -14px 14px; padding: 20px 18px; background: var(--tet); color: #fff; }
+[data-skin] .brand .brand-sub { color: var(--vang) !important; }
+[data-skin] .auth-hero .brand { margin: 0; background: none; }
+[data-skin] .auth-hero { background: var(--tet); }
+[data-skin] .side::after { content: ""; position: absolute; left: 0; right: 0; bottom: 132px; height: 96px; background: url(../img/tet/canh-dao.svg) right center / 236px no-repeat; opacity: .9; pointer-events: none; }
+[data-skin="mai"] .side::after { background-image: url(../img/tet/canh-mai.svg); }
+[data-skin] .top { background: var(--tet); color: #fff; }
+[data-skin] .top .btn { background: rgba(255, 255, 255, .94); border-color: transparent; color: #a30f18; }
+[data-skin] .top .top-logo { box-shadow: 0 0 0 1.5px var(--vang); }
+#skinBar { display: none; } .route-tong-quan #skinBar { display: block; }
+.skin-bar { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 74px; margin: 14px 28px 6px; padding: 10px 14px; border-radius: 18px; background: var(--tet); color: var(--vang); text-align: center; font-size: 18px; line-height: 1.35; box-shadow: 0 6px 20px rgba(163, 15, 26, .25); }
+.skin-bar { position: relative; overflow: hidden; }
+.skin-bar::after { content: ""; position: absolute; right: -6px; top: -6px; width: 230px; height: 94px; background: url(../img/tet/canh-dao.svg) right top / contain no-repeat; pointer-events: none; }
+[data-skin="mai"] .skin-bar::after { background-image: url(../img/tet/canh-mai.svg); }
+.skin-bar b { min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
+.skin-bar .den { width: 34px; margin: -10px 0 -4px; flex: none; transform-origin: 50% 0; animation: den 2.6s ease-in-out infinite alternate; } .skin-bar .den:last-child { animation-delay: -1.3s; }
+@keyframes den { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+#skinFall { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 19; } .route-quay #skinFall, body:has(.auth) #skinFall { display: none; }
+#skinFall i { position: absolute; top: -30px; background-size: contain; opacity: .75; animation: hoa-roi linear infinite; will-change: transform; }
+@keyframes hoa-roi { to { transform: translate3d(60px, calc(100vh + 60px), 0) rotate(320deg); } }
+[data-skin] .bottom-nav { border-top: 2px solid #e9b44c; }
+@media (max-width: 900px) { .skin-bar { margin: 12px 14px 4px; padding: 10px 116px 10px 12px; justify-content: flex-start; text-align: left; font-size: 15.5px; min-height: 70px; } .skin-bar .den { width: 28px; } .skin-bar .den:last-child { display: none; } .skin-bar::after { width: 150px; height: 61px; right: -26px; }
+  .route-quay .chao { top: auto; bottom: calc(var(--nav) + var(--safe-b) + 12px); } }
+@media (prefers-reduced-motion: reduce) { .cg *, .skin-bar .den { animation: none !important; } }

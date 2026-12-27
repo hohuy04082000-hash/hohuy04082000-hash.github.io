@@ -17,6 +17,8 @@ import {contactButton} from './contact.js';
 import {watchUpdates} from './update.js';
 import {moveCheck, pullOld} from './move.js';
 import {canManageDevices, openDevices} from './devices.js';
+import {applySkin} from './skin.js';
+import {chaoMoApp, chaoTroLai} from './greet.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
 import * as ordersPage from './pages/orders.js';
@@ -41,7 +43,7 @@ export function applyTheme() {
   const t = settings.get('theme');
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#111827' : '#ffffff');
+  applySkin(); // màu thanh trên cùng, trang trí theo mùa
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
@@ -61,7 +63,7 @@ function shell() {
     </aside>
     <div class="main">
       <header class="top" id="top">${LOGO.replace('brand-logo', 'top-logo')}<h1 id="pageTitle"></h1><div class="grow"></div><div class="row nowrap" id="topRight"></div><span id="lienHe"></span><button class="btn icon" id="refresh" title="Làm mới" aria-label="Làm mới">${icon('refresh')}</button></header>
-      <div id="licBar"></div><div id="instSlot"></div>
+      <div id="skinBar"></div><div id="licBar"></div><div id="instSlot"></div>
       <main class="content" id="page"></main>
     </div>
     <nav class="bottom-nav">${nav}</nav>
@@ -70,6 +72,7 @@ function shell() {
   $('#refresh').onclick = e => refreshPage(e.currentTarget);
   renderStatus();
   renderLicense();
+  applySkin();
 }
 
 /** Tên hiển thị của tài khoản đang đăng nhập */
@@ -245,6 +248,7 @@ export function onLoggedIn(fresh = false) {
   if (fresh ? location.hash !== home : (!location.hash || location.hash === '#/')) location.hash = home; // hashchange -> route()
   else route();
   setTimeout(installBar, 4000);
+  chaoMoApp(fresh);
 }
 
 // ---------------------------------------------------------------- tự làm mới: cấu hình tài khoản + dữ liệu, không cần tải lại trang
@@ -300,6 +304,7 @@ function wake() {
   if (now - (wake.shop || 0) > 60e3) { wake.shop = now; refreshShop(); }
 }
 document.addEventListener('visibilitychange', wake);
+document.addEventListener('visibilitychange', () => chaoTroLai(rig.recordingCount));
 keepAwake();
 window.addEventListener('focus', wake);
 window.addEventListener('online', wake);
@@ -314,6 +319,7 @@ export async function logout(msg) {
   document.body.className = document.body.className.replace(/\broute-\S+/g, '').trim();
   root.innerHTML = '';
   authPage.render(root, {onDone: () => onLoggedIn(true), message: msg});
+  applySkin();
 }
 
 /** Cửa hàng dùng mã Google riêng: số ngày lưu video do nhà cung cấp đặt được gửi kèm cấu hình, máy của quản lý áp dụng giúp */
@@ -384,6 +390,7 @@ function recPill() {
   el.textContent = `● Đang quay${code ? ' đơn ' + code : ''} · bấm để quay lại`;
 }
 rig.addEventListener('change', recPill);
+rig.addEventListener('change', () => { if (rig.recordingCount) document.getElementById('chao')?.remove(); }); // vào đơn là nhường chỗ ngay
 window.addEventListener('hashchange', recPill);
 
 // thông báo kiểm tra ô nhập bằng tiếng Việt (trình duyệt mặc định hiện tiếng Anh: "Please fill out this field")
@@ -419,6 +426,7 @@ async function boot() {
     onLoggedIn();
   } else {
     authPage.render(root, {onDone: () => onLoggedIn(true), invite});
+    applySkin();
   }
 }
 boot();
