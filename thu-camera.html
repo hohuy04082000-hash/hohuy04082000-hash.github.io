@@ -1,0 +1,43 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Thử camera</title>
+<style>*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,sans-serif;background:#111;color:#fff;padding:env(safe-area-inset-top) 12px 24px}h1{font-size:20px;margin:12px 0 4px}p{margin:0 0 10px;color:#ccc}
+#v{width:100%;height:46vh;background:#000;border-radius:12px;object-fit:contain;display:block}.n{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+button{font:600 16px system-ui;padding:14px 8px;border:0;border-radius:12px;background:#333;color:#fff}button.on{background:#2563eb}button:disabled{opacity:.4}#t{font-weight:600;min-height:24px;margin:8px 0}
+pre{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;background:#222;padding:10px;border-radius:10px;margin:0}</style></head><body>
+<h1>Thử camera</h1><p>Bấm từng cách, đưa giấy lại gần rồi ra xa. Xem cách nào mượt và rõ nhất. Trang này không quay, không gửi gì đi.</p>
+<video id="v" playsinline muted autoplay></video><div id="t">Bấm Cách 1 để bắt đầu</div>
+<div class="n"><button data-c="1">Cách 1</button><button data-c="2">Cách 2</button><button data-c="3">Cách 3</button><button data-c="4">Cách 4</button></div><pre id="i">Chưa mở camera</pre>
+<script>
+const $ = s => document.querySelector(s), v = $('#v'), md = navigator.mediaDevices, size = {width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 24}};
+let st = null, cams = [], lan = 0, fps = 0, nk = [], ban = false;
+const cap = t => { try { return t.getCapabilities(); } catch { return {}; } }, set = t => { try { return t.getSettings(); } catch { return {}; } };
+const ghi = s => { nk.push(new Date().toTimeString().slice(0, 8) + ' ' + s); nk = nk.slice(-6); ve(); };
+const tim = re => cams.find(d => re.test(d.label));
+const tat = () => { st?.getTracks().forEach(t => t.stop()); st = null; };
+async function mo(video) { tat(); st = await md.getUserMedia({video}); const t = st.getVideoTracks()[0]; for (const e of ['mute', 'unmute', 'ended']) t.addEventListener(e, () => ghi('camera ' + e)); return t; }
+async function phong(t, z) { const c = cap(t).zoom; if (!c) { ghi('không chỉnh được mức phóng'); return; } try { await t.applyConstraints({advanced: [{zoom: Math.min(c.max, Math.max(c.min, z))}]}); } catch (e) { ghi('phóng lỗi ' + e.name); } }
+async function chon(n) {
+  if (ban) return; ban = true; document.querySelectorAll('button').forEach(b => { b.disabled = true; b.classList.toggle('on', b.dataset.c == n); }); $('#t').textContent = 'Đang mở…';
+  try {
+    if (!cams.length) { await mo({...size, facingMode: {ideal: 'environment'}}); cams = (await md.enumerateDevices()).filter(d => d.kind === 'videoinput'); }
+    let t, ok = true;
+    if (n == 1) t = await mo({...size, facingMode: {ideal: 'environment'}});
+    else {
+      // 2: ống kính chính; 3: ống kính góc rộng, phóng về khung hình thường; 4: camera ghép
+      const d = n == 2 ? tim(/^back camera$/i) : n == 3 ? tim(/^back ultra ?wide/i) : tim(/triple/i) || tim(/dual wide/i);
+      if (!d) ok = false; else { t = await mo({...size, deviceId: {exact: d.deviceId}}); if (n > 2) { const c = cap(t).zoom; await phong(t, n == 4 || c?.min < 1 ? 1 : 2); } }
+    }
+    if (ok) { v.srcObject = st; await v.play().catch(() => {}); $('#t').textContent = 'Đang xem Cách ' + n; ghi('mở cách ' + n); }
+    else { tat(); v.srcObject = null; $('#t').textContent = 'Máy này không có Cách ' + n; }
+  } catch (e) { $('#t').textContent = 'Không mở được: ' + (e.name === 'NotAllowedError' ? 'chưa cho phép camera' : e.name); ghi('lỗi ' + e.name); }
+  ban = false; document.querySelectorAll('button').forEach(b => { b.disabled = false; });
+}
+function ve() {
+  const t = st?.getVideoTracks()[0], s = t ? set(t) : {}, c = t ? cap(t) : {};
+  $('#i').textContent = [t ? `Đang dùng: ${t.label} · ${v.videoWidth}x${v.videoHeight} · ${fps} hình/giây` : 'Camera đang tắt', `Phóng: ${s.zoom ?? '-'} (${c.zoom ? c.zoom.min + ' đến ' + c.zoom.max : 'không có'}) · Nét gần nhất: ${c.focusDistance?.min ?? '-'}`,
+    'Các camera: ' + (cams.map(d => d.label).join(', ') || '-'), 'Máy: ' + (/(iPhone OS|Version|Android|Chrome)[ /][\d_.]+/g[Symbol.match](navigator.userAgent) || []).join(' ') + ` · ${screen.width}x${screen.height}`, ...nk].join('\n');
+}
+let dem = 0; if (v.requestVideoFrameCallback) { const f = () => { dem++; v.requestVideoFrameCallback(f); }; v.requestVideoFrameCallback(f); }
+setInterval(() => { fps = dem; dem = 0; ve(); }, 1000);
+document.querySelectorAll('button').forEach(b => b.onclick = () => chon(b.dataset.c));
+addEventListener('pagehide', tat);
+</script></body></html>
