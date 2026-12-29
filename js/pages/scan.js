@@ -4,6 +4,7 @@ import {decode, initScanner} from '../scanner.js';
 import {rig} from '../rig.js';
 import {sleep} from '../util.js';
 import {play} from '../sound.js';
+import {mainLens} from '../lens.js';
 
 export function scanOnce() {
   return new Promise(async resolve => {
@@ -15,7 +16,8 @@ export function scanOnce() {
     if (busy) { video = busy.src.video; busy.paused = true; }
     else {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}}});
+        const want = {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}};
+        stream = await mainLens(await navigator.mediaDevices.getUserMedia({video: want}), want);
       } catch (e) { toast('Không mở được camera: ' + e.message, 'bad'); return resolve(null); }
       own = true;
       video = document.createElement('video');

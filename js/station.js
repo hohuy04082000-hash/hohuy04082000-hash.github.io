@@ -7,6 +7,7 @@ import {uploader, shopTag} from './uploader.js';
 import {LiveUp} from './live.js';
 import {parts, queue} from './db.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
+import {mainLens, autoRear} from './lens.js';
 import {play, whenText, soundInterrupted} from './sound.js';
 import {snap, handed, photoInfo} from './handover.js';
 
@@ -35,16 +36,19 @@ class DeviceSource {
   async open({quality, fps, audio}) {
     const q = camQ(quality);
     const video = {width: {ideal: q.w}, height: {ideal: q.h}, frameRate: {ideal: Math.max(fps, 24)}};
-    if (this.src.deviceId) video.deviceId = {exact: this.src.deviceId};
+    const pick = autoRear(this.src.label) ? '' : this.src.deviceId; // iPhone từng chọn riêng một ống kính sau: vẫn theo app
+    if (pick) video.deviceId = {exact: pick};
     else video.facingMode = {ideal: this.src.facing || 'environment'};
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({video, audio: !!audio});
     } catch (e) {
-      if (this.src.deviceId && e.name === 'OverconstrainedError') { // camera đã rút ra -> dùng camera mặc định
+      if (pick && e.name === 'OverconstrainedError') { // camera đã rút ra -> dùng camera mặc định
         delete video.deviceId; video.facingMode = {ideal: 'environment'};
         this.stream = await navigator.mediaDevices.getUserMedia({video, audio: !!audio});
       } else throw e;
     }
+    // camera sau: iPhone giữ cố định ống kính chính, khỏi giật khi lấy nét
+    if (video.facingMode?.ideal === 'environment') this.stream = await mainLens(this.stream, video);
     const v = this.video = document.createElement('video');
     v.muted = true; v.playsInline = true; v.setAttribute('playsinline', '');
     v.srcObject = this.stream;

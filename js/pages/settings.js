@@ -1,4 +1,5 @@
 // Trang Cài đặt
+import {autoRear} from '../lens.js';
 import {canManageDevices, openDevices} from '../devices.js';
 import {$, $$, esc, uid, copyText, isIOS, isStandalone, fmtBytes, TYPES} from '../util.js';
 import {install} from '../install.js';
@@ -747,10 +748,11 @@ async function editStation(st, done) {
     let devs = [];
     try { devs = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'videoinput'); } catch { /* bỏ qua */ }
     const hasLabels = devs.some(x => x.label);
+    devs = devs.filter(x => !autoRear(x.label)); // iPhone: ống kính sau do app tự chọn
     $('#perm', b).classList.toggle('hide', hasLabels);
     const opts = [['', 'environment', 'Camera sau (mặc định)'], ['', 'user', 'Camera trước']]
       .concat(devs.map((x, i) => [x.deviceId, '', x.label || `Camera ${i + 1}`]));
-    const cur = st.source.deviceId ? st.source.deviceId : '@' + (st.source.facing || 'environment');
+    const cur = st.source.deviceId && !autoRear(st.source.label) ? st.source.deviceId : '@' + (st.source.facing || 'environment');
     $('#dev', b).innerHTML = opts.map(([id, facing, label]) => {
       const v = id || '@' + facing;
       return `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
