@@ -7,6 +7,7 @@ import {uploader, shopTag} from './uploader.js';
 import {LiveUp} from './live.js';
 import {parts, queue} from './db.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
+import {steady} from './lens.js';
 import {play, whenText, soundInterrupted} from './sound.js';
 import {snap, handed, photoInfo} from './handover.js';
 
@@ -45,6 +46,10 @@ class DeviceSource {
         this.stream = await navigator.mediaDevices.getUserMedia({video, audio: !!audio});
       } else throw e;
     }
+    // iPhone: giữ một ống kính, khỏi giật hình khi đưa đồ lại gần
+    const {deviceId, facingMode, ...size} = video;
+    this.size = size;
+    this.zoom = await steady(this.track, size);
     const v = this.video = document.createElement('video');
     v.muted = true; v.playsInline = true; v.setAttribute('playsinline', '');
     v.srcObject = this.stream;
@@ -65,7 +70,7 @@ class DeviceSource {
   get audioTrack() { return this.stream?.getAudioTracks()[0] || null; }
   get track() { return this.stream?.getVideoTracks()[0]; }
   get hasTorch() { try { return !!this.track?.getCapabilities?.().torch; } catch { return false; } }
-  async torch(on) { try { await this.track.applyConstraints({advanced: [{torch: on}]}); return true; } catch { return false; } }
+  async torch(on) { try { await this.track.applyConstraints(this.zoom ? {...this.size, advanced: [{zoom: this.zoom}, {torch: on}]} : {advanced: [{torch: on}]}); return true; } catch { return false; } }
   close() { this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; if (this.video) this.video.srcObject = null; }
 }
 
