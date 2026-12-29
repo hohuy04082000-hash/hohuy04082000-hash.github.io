@@ -13,7 +13,8 @@ export async function steady(track, size = {}) {
     const near = c.focusDistance?.min;
     if (near != null ? (near > 1 ? near / 1000 : near) > 0.06 : !(/triple/i.test(track.label) && Math.max(screen.width, screen.height) >= 852)) return 0;
     const zoom = Math.round(now * 95) / 100;
-    await track.applyConstraints({...size, advanced: [{zoom}]});
+    // máy không trả lời (đang có cuộc gọi, vừa quay lại app) thì đi tiếp, không để camera bị treo
+    await Promise.race([track.applyConstraints({...size, advanced: [{zoom}]}), new Promise((_, no) => setTimeout(no, 1500))]);
     return track.getSettings().zoom < now ? zoom : 0;
   } catch { return 0; }
 }
