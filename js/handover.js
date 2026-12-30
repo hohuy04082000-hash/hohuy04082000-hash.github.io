@@ -1,7 +1,7 @@
 // Chụp ảnh bàn giao cho đơn vị vận chuyển: thấy mã vận đơn, chờ một nhịp cho người dùng canh gói hàng rồi tự chụp
 import {settings, session, deviceName, book} from './store.js';
 import {fmtClock} from './util.js';
-import {detectCarrier} from './carrier.js';
+import {detectCarrier, sameKind} from './carrier.js';
 
 /** Khung canh gói hàng: cách mép khung hình (tỉ lệ) */
 export const SAFE = {x: .06, y: .08};
@@ -51,7 +51,12 @@ export const handed = {
     for (const k in m) if (m[k] === at) delete m[k];
     book.set(HK, m);
   },
-  when(code) { const m = this.get(); return m[code] || m['~' + code] || 0; },
+  when(code) {
+    const m = this.get(), t = m['~' + code];
+    if (m[code] || !t) return m[code] || 0;
+    // mã gói khác từng bị gộp nhầm vào ảnh này: gói đó chưa chụp
+    return Object.keys(m).some(k => m[k] === t && sameKind(k.replace(/^~/, ''), code)) ? 0 : t;
+  },
   /** số đơn đã chụp hôm nay trên máy này */
   today() { const d = new Date(); d.setHours(0, 0, 0, 0); return Object.entries(this.get()).filter(([k, t]) => k[0] !== '~' && t >= d.getTime()).length; },
 };

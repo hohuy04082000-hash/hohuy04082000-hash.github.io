@@ -87,6 +87,53 @@ export function shipOnly(codes) {
   return out;
 }
 
+// ---- hai mã trước camera là của MỘT gói (mã vận đơn + mã đơn hàng trên cùng tem) hay HAI gói?
+const SAN = ['lex', 'tiktok']; // mã của sàn: có thể in kèm mã của đơn vị giao
+function strong(c) {
+  const r = customRules.list().find(x => c.startsWith(x.prefix));
+  return r ? customId(r.name) : CARRIERS.find(k => k.re.test(c))?.id || '';
+}
+/** Hai mã KHÁC nhau nhưng cùng loại (cùng là mã vận đơn SPX, cùng là mã đơn hàng 14 ký tự…) là hai gói khác nhau, không bao giờ gộp */
+export function sameKind(a, b) {
+  a = String(a || '').trim().toUpperCase(); b = String(b || '').trim().toUpperCase();
+  if (!a || !b || a.includes(b) || b.includes(a)) return false;
+  const x = strong(a), y = strong(b);
+  if (x && y) return x === y ? Math.abs(a.length - b.length) <= 3 : ![x, y].some(k => SAN.includes(k) || k.startsWith('c:'));
+  if (x || y) return false;
+  if (CARRIERS.some(k => k.soft?.test(a) && k.soft.test(b))) return true;
+  const dau = c => c.match(/^[A-Z]{0,2}/)[0]; // khác chữ đầu (TEM… và PHU…) là hai dạng mã khác nhau
+  return a.length === b.length && a.length >= 6 && dau(a) === dau(b) && /\d/.test(a) && /\d/.test(b) && /^\d+$/.test(a) === /^\d+$/.test(b);
+}
+export const clash = (codes, code) => [...codes].some(c => sameKind(c, code));
+
+const boxAt = (codes, c) => codes.boxes?.[codes.indexOf(c)] || null;
+const mid = b => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+const gap = (a, b) => Math.hypot(mid(a)[0] - mid(b)[0], mid(a)[1] - mid(b)[1]);
+const off = b => gap(b, [.5, .5, .5, .5]);
+/** Tem nằm trong khung ngắm (không phải nằm ngoài rìa hình)? Không biết vị trí thì coi như có */
+export const inAim = b => !b || mid(b).every(v => v > .15 && v < .85);
+/** Tem đã được nhấc lên / đưa sang chỗ khác? */
+export const moved = (a, b) => !!a && !!b && (gap(a, b) > .12 || Math.max(b[2] - b[0], b[3] - b[1]) > 1.4 * Math.max(a[2] - a[0], a[3] - a[1]));
+/** Trong các tem cùng loại đang thấy, có tem nào nằm giữa khung hình hơn mã này? */
+export function outAimed(codes, code, pool) {
+  const b = boxAt(codes, code);
+  return !!b && pool.some(c => c !== code && sameKind(c, code) && boxAt(codes, c) && off(boxAt(codes, c)) < off(b) - .02);
+}
+/** Mã `code` in cùng tem với các mã `own`? Có tem gói khác trong hình thì mã phải nằm gần tem của mình hơn */
+export function onLabel(codes, own, code) {
+  if (clash(own, code)) return false;
+  const rivals = codes.filter(c => clash(own, c));
+  if (!rivals.length) return true;
+  const b = boxAt(codes, code), near = l => Math.min(9, ...l.map(c => boxAt(codes, c)).filter(Boolean).map(x => gap(x, b)));
+  return !!b && near(codes.filter(c => own.includes(c))) < near(rivals);
+}
+/** Các mã khác cùng tem với `code` trong khung hình */
+export function labelOf(codes, code) {
+  const own = [code];
+  for (const c of codes) if (!own.includes(c) && onLabel(codes, own, c)) own.push(c);
+  return own.slice(1);
+}
+
 /** Danh sách lựa chọn cho bộ lọc */
 export function carrierOptions() {
   const seen = new Set(CARRIERS.map(k => k.id)), out = [];
