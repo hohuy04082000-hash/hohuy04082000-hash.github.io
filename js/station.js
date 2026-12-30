@@ -3,6 +3,7 @@ import {license} from './license.js';
 import {settings, recentCodes, doneCodes, deviceName, session, camLabel, bookTag, isManager} from './store.js';
 import {call} from './api.js';
 import {decode} from './scanner.js';
+import {shipOnly} from './carrier.js';
 import {uploader, shopTag} from './uploader.js';
 import {LiveUp} from './live.js';
 import {parts, queue} from './db.js';
@@ -324,9 +325,18 @@ export class Station extends EventTarget {
     const src = this.src;
     if (!src || this.paused || !src.ok) return;
     const codes = await decode(src.drawable, src.width, src.height);
+    if (this.away) return; // vừa rời trang Quay trong lúc đang đọc
     return this.onCodes(codes, now);
   }
+  /** Vừa trở lại trang Quay sau ms: tem nằm yên trên bàn từ trước vẫn tính là nằm yên, không báo trùng nhầm */
+  back(ms) {
+    const now = Date.now(), shift = t => Math.min(now, t + ms);
+    for (const m of [this.rest, this.offerSkip || {}]) for (const k in m) m[k] = shift(m[k]);
+    if (this.block) this.block.seenAt = shift(this.block.seenAt);
+    if (this.ph?.armed) { this.ph.armed = null; this.phSet('idle'); }
+  }
   async onCodes(codes, now) {
+    codes = shipOnly(codes); // đường dẫn, mã hàng hóa…: không mở đơn, không cắt đơn đang quay
     if (codes.length) { this.seen = codes; this.seenAt = now; this.emit('seen'); }
     if (this.mode === 'photo') return this.photoScan(codes);
     const hit = this.feed(codes, Date.now());

@@ -67,6 +67,26 @@ export function detectCarrier(code, aliases = '') {
 
 export const carrierOf = it => detectCarrier(it.code, it.aliases);
 
+/** Chắc chắn không phải mã vận đơn: đường dẫn, QR wifi / danh thiếp / chuyển khoản, chữ không có số nào, mã vạch hàng hóa.
+ *  Chặn nhầm mã vận đơn thật thì shop không quay được đơn, nên dạng nào còn nghi ngờ đều cho qua. Quy tắc riêng của cửa hàng được ưu tiên. */
+export function notShip(code) {
+  const c = String(code || '').trim(), up = c.toUpperCase();
+  if (customRules.list().some(r => up.startsWith(r.prefix))) return false;
+  if (/:\/\/|^www\.|^(wifi|mailto|tel|sms|smsto|geo|begin|mecard|matmsg|otpauth|market):|[?&=@%{}]/i.test(c) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\/./i.test(c)) return true;
+  if (/^000201\d/.test(c) && c.length > 30) return true; // QR chuyển khoản
+  if (!/\d/.test(c)) return true;
+  // mã hàng hóa Việt Nam (893), Trung Quốc (69), 13 số đúng số kiểm tra, in kiểu khác nên bộ đọc không tự loại
+  return !!settings.get('ignoreProduct') && /^(893\d{10}|69\d{11})$/.test(c) && [...c].reduce((t, x, i) => t + x * (i % 2 ? 3 : 1), 0) % 10 === 0;
+}
+/** Bỏ các mã đó khỏi danh sách camera vừa đọc (giữ đúng vị trí từng mã) */
+export function shipOnly(codes) {
+  const keep = codes.map(c => !notShip(c));
+  if (keep.every(Boolean)) return codes;
+  const out = codes.filter((c, i) => keep[i]);
+  out.boxes = (codes.boxes || []).filter((b, i) => keep[i]);
+  return out;
+}
+
 /** Danh sách lựa chọn cho bộ lọc */
 export function carrierOptions() {
   const seen = new Set(CARRIERS.map(k => k.id)), out = [];

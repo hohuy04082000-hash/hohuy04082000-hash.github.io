@@ -8,6 +8,9 @@ import {makeTicker} from './util.js';
 import {play} from './sound.js';
 import {toast} from './ui.js';
 import {license} from './license.js';
+import {notShip} from './carrier.js';
+
+const onQuay = () => /^#\/quay|^#?\/?$/.test(location.hash.split('?')[0]);
 
 class Rig extends EventTarget {
   constructor() {
@@ -95,6 +98,11 @@ class Rig extends EventTarget {
     const now = Date.now();
     for (const s of this.list) s.tick(now);
     if (now - (this.healAt || 0) > 2000) { this.healAt = now; this.list.forEach(s => s.heal(now)); }
+    // chỉ đọc mã khi đang mở trang Quay; ở trang khác camera vẫn ghi tiếp đơn đang quay
+    const on = onQuay();
+    for (const s of this.list) s.away = !on;
+    if (!on) { this.away ||= now; return; }
+    if (this.away) { const ms = now - this.away; this.away = 0; this.list.forEach(s => s.back(ms)); }
     if (!this.scanning && now - (this.lastScan || 0) > 250) {
       const run = this.list.filter(s => s.state === 'ready' || s.state === 'recording');
       if (run.length) {
@@ -141,6 +149,7 @@ class Rig extends EventTarget {
       play('error', {say: 'Hãy bật camera trước khi quét'}); toast('Hãy bật camera trước khi quét', 'warn');
       return;
     }
+    if (notShip(code)) { play('error', {say: 'Không phải mã vận đơn'}); toast('Mã này không phải mã vận đơn. Hãy quét mã trên phiếu giao.', 'warn', 4000); return; }
     try { await st.manual(code); } catch (e) { toast(e.message, 'bad'); }
   }
 }
