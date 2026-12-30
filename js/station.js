@@ -49,8 +49,7 @@ class DeviceSource {
     }
     // iPhone: giữ một ống kính, khỏi giật hình khi đưa đồ lại gần
     const {deviceId, facingMode, ...size} = video;
-    this.size = size;
-    this.zoom = await steady(this.track, size);
+    await steady(this.track, size);
     const v = this.video = document.createElement('video');
     v.muted = true; v.playsInline = true; v.setAttribute('playsinline', '');
     v.srcObject = this.stream;
@@ -71,7 +70,8 @@ class DeviceSource {
   get audioTrack() { return this.stream?.getAudioTracks()[0] || null; }
   get track() { return this.stream?.getVideoTracks()[0]; }
   get hasTorch() { try { return !!this.track?.getCapabilities?.().torch; } catch { return false; } }
-  async torch(on) { try { await this.track.applyConstraints(this.zoom ? {...this.size, advanced: [{zoom: this.zoom}, {torch: on}]} : {advanced: [{torch: on}]}); return true; } catch { return false; } }
+  // chỉ gửi đúng lệnh đèn: Safari chỉ nhận MỘT bộ trong `advanced`, kèm mức phóng thì lệnh đèn bị bỏ qua. Mức phóng đã đặt vẫn được giữ
+  async torch(on) { try { await this.track.applyConstraints({advanced: [{torch: on}]}); return true; } catch { return false; } }
   close() { this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; if (this.video) this.video.srcObject = null; }
 }
 
@@ -888,7 +888,7 @@ export class Station extends EventTarget {
   async toggleTorch() {
     if (!this.src?.hasTorch) return false;
     this.torchOn = !this.torchOn;
-    await this.src.torch(this.torchOn);
+    if (!await this.src.torch(this.torchOn) && this.torchOn) { this.torchOn = false; this.emit('warn', 'Máy chưa bật được đèn. Bấm lại lần nữa nhé.'); }
     this.emit('state');
     return true;
   }
