@@ -1,7 +1,7 @@
 // Bộ nhớ đệm để ứng dụng dùng được khi mất mạng.
 // 5.1: mỗi bản nằm trọn trong bộ nhớ đệm của nó. Bản mới tải sẵn ngầm, chỉ đổi sang khi js/update.js cho phép (trang được làm mới, video đã tải hết).
 // Mỗi lần phát hành: tăng VERSION, rồi chạy node tools/ma-kiem.js để ghi lại mã kiểm của từng tệp.
-const VERSION = 'qd-5.4.9';
+const VERSION = 'qd-5.4.10';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/util.js', 'js/ui.js', 'js/store.js', 'js/api.js', 'js/db.js', 'js/uploader.js',
@@ -12,19 +12,24 @@ const FILES = [
   'img/tet/canh-dao.svg', 'img/tet/canh-mai.svg', 'img/tet/hoa-dao.svg', 'img/tet/hoa-mai.svg', 'img/tet/logo-dao.svg', 'img/tet/logo-mai.svg', 'img/tet/den.svg', 'img/tet/canh-hong.svg', 'img/tet/hoa-hong.svg', 'img/tet/logo-hong.svg', 'img/tet/no-hong.svg',
 ];
 // mã kiểm từng tệp: máy chủ trung gian còn giữ tệp cũ thì không cài, lần sau thử lại (không để lẫn hai bản)
-const SUMS = {"./":"6ddc94cde314","index.html":"6ddc94cde314","manifest.webmanifest":"1bfc9b086f93","css/app.css":"6e2349916794","js/main.js":"26a127c61290","js/util.js":"037a4a3b548d","js/ui.js":"d807300eaa81","js/store.js":"f0b7435c03de","js/api.js":"300113691839","js/db.js":"1f8e56e11ea6","js/uploader.js":"f38573a43c1a","js/scanner.js":"e2f0aa759755","js/scan-worker.js":"1b39bbd8dea2","js/station.js":"a1ceaf246856","js/lens.js":"26dd4ecb926b","js/rig.js":"991e34191bb4","js/license.js":"0c640c56d483","js/carrier.js":"142719cf6b0c","js/sound.js":"948684e49395","js/admin.js":"2f8811fe0794","admin.html":"2ddd8ba85219","ket-noi.html":"a82d4f00fd3c","js/connect.js":"64ecd22e1a06","js/install.js":"339dcda9cd28","js/pay.js":"40dfbe75bb22","js/player.js":"dc525e9d8d42","js/chat.js":"b8bde218c2fb","js/devices.js":"7ddd1051ed14","js/handover.js":"8cbfacdbfbd0","js/live.js":"354961687cf7","js/pending.js":"23fafc1563aa","js/contact.js":"a6fcd8d3b652","js/update.js":"d64f3a2563ad","js/move.js":"8baedda6cb66","js/awake.js":"1bd849418bad","js/pages/auth.js":"acc0b9e370f8","js/pages/record.js":"93af0ea60ae7","js/pages/orders.js":"9c06d6e5f4f0","js/pages/scan.js":"2065c56d45ba","js/pages/dashboard.js":"231de4b40205","js/pages/settings.js":"c852cde2fb84","js/sync.js":"55d1505e7b55","js/labels.js":"33a74569fe69","js/skin.js":"6f2565242859","js/greet.js":"46bbb75ec851","lib/zxing-reader.js":"456a27a109cf","lib/zxing_reader.wasm":"98354cd653ca","lib/qrcode.js":"18ae399f8118","img/icon-192.png":"7c151c238abe","img/icon-512.png":"750d4c0bcb48","img/apple-touch-icon.png":"1d0867b029b1","img/tet/canh-dao.svg":"191e27e66e07","img/tet/canh-mai.svg":"a286e0997908","img/tet/hoa-dao.svg":"68297fc71ce7","img/tet/hoa-mai.svg":"c4e4164d5cd1","img/tet/logo-dao.svg":"755a4602c4bd","img/tet/logo-mai.svg":"d4e6ea8769b4","img/tet/den.svg":"35cf4178623b","img/tet/canh-hong.svg":"2ad5c1b52d85","img/tet/hoa-hong.svg":"815a0a6de0fd","img/tet/logo-hong.svg":"3dcd906f1670","img/tet/no-hong.svg":"62c7312900ce"};
+const SUMS = {"./":"6ddc94cde314","index.html":"6ddc94cde314","manifest.webmanifest":"1bfc9b086f93","css/app.css":"6e2349916794","js/main.js":"299b372b5b57","js/util.js":"037a4a3b548d","js/ui.js":"d807300eaa81","js/store.js":"73a8548f86ba","js/api.js":"300113691839","js/db.js":"1f8e56e11ea6","js/uploader.js":"f38573a43c1a","js/scanner.js":"e2f0aa759755","js/scan-worker.js":"1b39bbd8dea2","js/station.js":"a1ceaf246856","js/lens.js":"26dd4ecb926b","js/rig.js":"991e34191bb4","js/license.js":"0c640c56d483","js/carrier.js":"142719cf6b0c","js/sound.js":"948684e49395","js/admin.js":"8b72e2f48547","admin.html":"2ddd8ba85219","ket-noi.html":"a82d4f00fd3c","js/connect.js":"64ecd22e1a06","js/install.js":"339dcda9cd28","js/pay.js":"40dfbe75bb22","js/player.js":"dc525e9d8d42","js/chat.js":"b8bde218c2fb","js/devices.js":"7ddd1051ed14","js/handover.js":"8cbfacdbfbd0","js/live.js":"354961687cf7","js/pending.js":"23fafc1563aa","js/contact.js":"a6fcd8d3b652","js/update.js":"57bc2be51d71","js/move.js":"8baedda6cb66","js/awake.js":"1bd849418bad","js/pages/auth.js":"acc0b9e370f8","js/pages/record.js":"93af0ea60ae7","js/pages/orders.js":"9c06d6e5f4f0","js/pages/scan.js":"2065c56d45ba","js/pages/dashboard.js":"231de4b40205","js/pages/settings.js":"c852cde2fb84","js/sync.js":"55d1505e7b55","js/labels.js":"33a74569fe69","js/skin.js":"6f2565242859","js/greet.js":"46bbb75ec851","lib/zxing-reader.js":"456a27a109cf","lib/zxing_reader.wasm":"98354cd653ca","lib/qrcode.js":"18ae399f8118","img/icon-192.png":"7c151c238abe","img/icon-512.png":"750d4c0bcb48","img/apple-touch-icon.png":"1d0867b029b1","img/tet/canh-dao.svg":"191e27e66e07","img/tet/canh-mai.svg":"a286e0997908","img/tet/hoa-dao.svg":"68297fc71ce7","img/tet/hoa-mai.svg":"c4e4164d5cd1","img/tet/logo-dao.svg":"755a4602c4bd","img/tet/logo-mai.svg":"d4e6ea8769b4","img/tet/den.svg":"35cf4178623b","img/tet/canh-hong.svg":"2ad5c1b52d85","img/tet/hoa-hong.svg":"815a0a6de0fd","img/tet/logo-hong.svg":"3dcd906f1670","img/tet/no-hong.svg":"62c7312900ce"};
+// Bản dùng thử cho cửa hàng quản trị chọn (tools/ban-thu.js): tệp nằm trong thu/, cất dưới tên bình thường. Xem js/update.js
+const THU = new URL(location.href).searchParams.get('ban') || '';
+if (THU) importScripts('thu/ban.js?v=' + THU);
+if (THU && self.BAN_THU?.ban !== THU) throw new Error('chưa có bản thử ' + THU);
+const BAN = THU ? self.BAN_THU.ban : VERSION, TEP = THU ? self.BAN_THU.files : FILES, MA = THU ? self.BAN_THU.sums : SUMS, GOC = THU ? 'thu/' : '';
 const sum = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].slice(0, 6).map(x => x.toString(16).padStart(2, '0')).join('');
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => Promise.all(FILES.map(async f => {
-    const r = await fetch(f, {cache: 'reload'});
+  e.waitUntil(caches.open(BAN).then(c => Promise.all(TEP.map(async f => {
+    const r = await fetch(GOC + f, {cache: 'reload'});
     if (!r.ok) throw new Error(f + ' ' + r.status);
     const b = await r.arrayBuffer();
-    if (SUMS[f] && SUMS[f] !== await sum(b)) throw new Error('chưa đúng bản: ' + f);
+    if (MA[f] && MA[f] !== await sum(b)) throw new Error('chưa đúng bản: ' + f);
     await c.put(f, new Response(b, {headers: {'content-type': r.headers.get('content-type') || 'application/octet-stream'}}));
   }))));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== BAN).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 // nhắc đơn chưa tải lên: hiện thông báo kể cả khi app đã tắt; bấm vào thì mở app (app mở là tự tải tiếp)
@@ -47,18 +52,19 @@ self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('.zip')) return;
-  if (/\/(config\.json|[^/]+\.gs\.txt)$/.test(url.pathname)) return; // luôn lấy bản mới từ mạng
+  if (/\/(config\.json|thu\/ban\.js(on)?|[^/]+\.gs\.txt)$/.test(url.pathname)) return; // luôn lấy bản mới từ mạng
   if (/\/(sw\.js|[^/]+\.enc)$/.test(url.pathname)) return;
   const save = r => {
-    if (r.ok && r.type === 'basic' && !url.search) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
+    if (r.ok && r.type === 'basic' && !url.search) { const copy = r.clone(); caches.open(BAN).then(c => c.put(e.request, copy)); }
     return r;
   };
   // tệp của bản đang dùng: lấy trong bộ nhớ đệm; thiếu (bộ nhớ bị dọn) thì lấy từ mạng, trang lạ thì mở trang chính
   e.respondWith((async () => {
-    const c = await caches.open(VERSION);
+    const c = await caches.open(BAN);
     const hit = await c.match(e.request, {ignoreSearch: true});
     if (hit) return hit;
-    try { return save(await fetch(e.request)); } catch (x) {
+    const ten = url.href.startsWith(registration.scope) ? url.pathname.slice(new URL(registration.scope).pathname.length) || './' : '';
+    try { return save(await fetch(GOC && TEP.includes(ten) ? GOC + ten : e.request)); } catch (x) {
       const m = e.request.mode === 'navigate' && await c.match('index.html');
       if (m) return m;
       throw x;

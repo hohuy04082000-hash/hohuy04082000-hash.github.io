@@ -14,7 +14,7 @@ import {canPay, openPay} from './pay.js';
 import {initChat} from './chat.js';
 import {pendStart, pendBar, pendLogout, events as pendEvents} from './pending.js';
 import {contactButton} from './contact.js';
-import {watchUpdates} from './update.js';
+import {watchUpdates, datKenh} from './update.js';
 import {moveCheck, pullOld} from './move.js';
 import {canManageDevices, openDevices} from './devices.js';
 import {applySkin} from './skin.js';
@@ -159,10 +159,11 @@ function renderLicense() {
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
   bar.querySelectorAll('[data-pay]').forEach(x => x.onclick = e => { e.preventDefault(); openPay(); });
 }
-const licSigOf = () => JSON.stringify([license.state, license.lic?.features, {...license.lic?.config, skin: 0}]); // đổi giao diện không được làm khởi động lại camera đang quay
+const licSigOf = () => JSON.stringify([license.state, license.lic?.features, {...license.lic?.config, skin: 0, ban: 0}]); // đổi giao diện không được làm khởi động lại camera đang quay
 let licSig = licSigOf();
 license.addEventListener('change', () => {
   renderLicense();
+  if (license.lic) datKenh(license.lic.config?.ban === 'thu' ? 'thu' : ''); // cửa hàng được dùng bản mới trước
   const sig = licSigOf();
   if (sig === licSig) return;
   licSig = sig;

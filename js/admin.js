@@ -569,7 +569,7 @@ async function openShop(id, onChange) {
       upd(btn, {keepDays: d || 0}, 'Đã lưu số ngày lưu video');
     };
     $('#saveFeat', b).onclick = e => upd(e.currentTarget, {features: readFeatureEditor($('#feat', b))}, 'Đã lưu tính năng');
-    $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: {...readConfigEditor($('#cfg', b)), ...(s.config?.keepDays != null ? {keepDays: s.config.keepDays} : {}), ...(s.config?.skin ? {skin: s.config.skin} : {})}}, 'Đã lưu cấu hình');
+    $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: {...readConfigEditor($('#cfg', b)), ...(s.config?.keepDays != null ? {keepDays: s.config.keepDays} : {}), ...(s.config?.skin ? {skin: s.config.skin} : {}), ...(s.config?.ban ? {ban: s.config.ban} : {})}}, 'Đã lưu cấu hình');
     $('#saveInfo', b).onclick = async e => {
       const btn = e.currentTarget;
       const em = s.kind === 'cloud' ? undefined : $('#email', b)?.value.trim();
@@ -901,6 +901,33 @@ async function tryCard(box) {
   try { shops = (await api('shops')).shops; draw(); } catch (e) { toast('Chưa tải được danh sách cửa hàng: ' + e.message, 'bad', 5000); }
 }
 
+/** Bản mới cho một vài cửa hàng dùng trước. Bản thử nằm trong thu/ của trang web, config.ban = 'thu' là được dùng */
+async function banCard() {
+  const box = $('#banThu');
+  let shops = [], ban = '';
+  const draw = () => {
+    if (!box.isConnected) return;
+    const dang = shops.filter(s => s.config?.ban === 'thu');
+    $('#banTt', box).innerHTML = ban ? `Bản dùng thử: <b>${esc(ban)}</b> · ${dang.length ? `${dang.length} cửa hàng đang được dùng` : 'chưa mở cho cửa hàng nào'}` : 'Hiện chưa có bản dùng thử. Cửa hàng được chọn vẫn dùng bản chung, có bản thử thì tự nhận.';
+    $('#banList', box).innerHTML = shops.map(s => { const on = s.config?.ban === 'thu'; return `<div class="list-item"><div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(s.name || 'Chưa đặt tên')}</b><div class="small ${on ? '' : 'muted'}">${on ? 'Được dùng bản thử' : 'Bản chung'} · đang chạy ${esc(s.appVer || '?')}</div></div><button class="btn sm ${on ? '' : 'pri'}" data-ban="${esc(s.id)}">${on ? 'Về bản chung' : 'Cho dùng thử'}</button></div>`; }).join('') || '<div class="empty small muted">Đang tải…</div>';
+    $$('[data-ban]', box).forEach(b => b.onclick = async () => {
+      const id = b.dataset.ban, on = shops.find(x => x.id === id)?.config?.ban !== 'thu';
+      setBusy(b, true);
+      try {
+        const {shop} = await api('shopGet', {shopId: id}), config = {...shop.config}; // cấu hình mới nhất, không đè mất phần khác
+        if (on) config.ban = 'thu'; else delete config.ban;
+        await api('shopUpdate', {shopId: id, patch: {config}});
+        const s = shops.find(x => x.id === id); if (s) s.config = config;
+        toast(on ? `${shop.name} sẽ nhận bản thử. Mở lại app 1–2 lần là đổi` : `${shop.name} sẽ về bản chung. Mở lại app 1–2 lần là đổi`, 'ok', 5000);
+      } catch (e) { toast('Chưa đổi được: ' + e.message, 'bad', 5000); } finally { setBusy(b, false); draw(); }
+    });
+  };
+  box.innerHTML = card('Cho cửa hàng dùng bản mới trước', '<p class="small muted" style="margin:0 0 10px" id="banTt"></p><div class="list" id="banList" style="max-height:380px;overflow:auto"></div>');
+  draw();
+  fetch('thu/ban.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).then(d => { ban = String(d?.ban || '').replace(/^qd-|-thu.*$/g, ''); draw(); }).catch(() => {});
+  try { shops = (await api('shops')).shops; draw(); } catch (e) { toast('Chưa tải được danh sách cửa hàng: ' + e.message, 'bad', 5000); }
+}
+
 async function pConfig(page, top) {
   refreshBtn(top, async () => { CFG = null; await pConfig(page, top); });
   page.innerHTML = skeleton(4);
@@ -950,7 +977,7 @@ async function pConfig(page, top) {
         <div id="skState"></div>
         <div class="row"><button class="btn pri" id="skSave">${icon('check')}Lưu lịch</button><button class="btn" id="skOff">Tắt ngay</button></div>
       </div>`)}
-      <div id="tryBox"></div>
+      <div id="banThu"></div><div id="tryBox"></div>
       ${card('Thông tin liên hệ', `<p class="small muted">Tất cả cửa hàng đều thấy: nút điện thoại ở đầu mọi trang, mục Hỗ trợ và màn hình khóa. Ô nào để trống thì không hiện.</p><div class="form">
         <div class="field"><label>Tên / thương hiệu</label><input class="input" id="vName" value="${esc(v.name)}"></div>
         <div class="grid grid-2"><div class="field"><label>Số điện thoại</label><input class="input" id="vPhone" value="${esc(v.phone)}" inputmode="tel"></div>
@@ -966,6 +993,7 @@ async function pConfig(page, top) {
   cloudCard($('#cloudBox'));
   annCard();
   skinCard();
+  banCard();
   tryCard($('#tryBox'));
   $('#save').onclick = async e => {
     const btn = e.currentTarget;
