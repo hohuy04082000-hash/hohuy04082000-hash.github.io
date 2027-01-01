@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.5.0',
+  version: '5.5.1',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -115,7 +115,7 @@ const DEF = {
   keyboardScanner: true, // nhận máy quét cầm tay (USB/Bluetooth)
   helperUrl: 'http://127.0.0.1:8787',
   theme: 'light',        // mặc định sáng; người dùng tự đổi thì nhớ theo máy và theo tài khoản
-  look: 'auto',         // kiểu trang trí tài khoản này tự chọn: auto = theo lịch chung | none | dao | mai | hong (xem skin.js)
+  look: 'none',         // kiểu trang trí tài khoản này tự bấm chọn: none | hong | dao | mai (xem skin.js)
   stations: null,        // [{id, name, enabled, source:{kind:'device'|'ip', ...}}]
 };
 

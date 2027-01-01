@@ -42,11 +42,9 @@ const root = document.getElementById('app');
 // ---------------------------------------------------------------- giao diện sáng / tối
 export function applyTheme() {
   const t = settings.get('theme');
-  const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'; // không theo máy: tự bấm chọn Tối mới tối
   applySkin(); // màu thanh trên cùng, trang trí theo mùa
 }
-matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
 // ---------------------------------------------------------------- khung
 function shell() {

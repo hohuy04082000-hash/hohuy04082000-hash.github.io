@@ -909,11 +909,16 @@ body:has(.overlay) .chat-fab, body:not(.chat-open):has(#licLock):has(.overlay) .
 .loa .btn { flex: none; } [data-theme="dark"] .loa { background: #3a2c10; border-color: #6b5220; color: #ffe0a3; }
 @media (max-width: 900px) { .loa { margin: 6px 8px; } .loa > .ico { display: none; } }
 
-/* chọn giao diện cho tài khoản của mình */
+/* chọn giao diện cho tài khoản của mình. align-items: Safari để sẵn nút là flex-start, không ghi rõ thì hình xem trước bị co lại */
 .kieus { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; }
-.kieu { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 10px; border: 2px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-.kieu i { display: grid; place-items: center; height: 58px; margin-bottom: 6px; border-radius: 9px; border: 1px solid var(--line); } .kieu i img { width: 32px; height: 32px; }
+.kieu { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; padding: 8px 8px 10px; border: 2px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .kieu small { color: var(--text-3); font-size: 12px; } .kieu.on { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-100); }
-.nen-light i { background: linear-gradient(#fff 34%, #eef2f8 34%); } .nen-dark i { background: linear-gradient(#1f2937 34%, #0b1220 34%); } .nen-auto i { background: linear-gradient(90deg, #eef2f8 50%, #0b1220 50%); }
-.kieu-none i { background: linear-gradient(#2563eb 34%, #eef2f8 34%); } .kieu-auto i { background: linear-gradient(110deg, #2563eb 0 33%, #ffc9de 33% 66%, #b91c1c 66%); }
-.kieu-hong i { background: linear-gradient(110deg, #ffc9de, #fff0f6); } .kieu-dao i { background: linear-gradient(100deg, #a3122a, #f472a8); } .kieu-mai i { background: linear-gradient(100deg, #8f1016, #d97706); }
+/* hình xem trước: màn hình app thu nhỏ */
+.mau { --d: #fff; --l: #2563eb; --n: #eef2f8; --t: #fff; --c: #cbd5e1; --b: #2563eb; position: relative; display: block; width: 100%; height: 92px; margin-bottom: 6px; border-radius: 9px; border: 1px solid var(--line); overflow: hidden; background: var(--n); }
+.mau i { display: block; } .m-dau { height: 20px; background: var(--d); border-bottom: 1px solid rgba(0, 0, 0, .06); } .m-dau i { width: 10px; height: 10px; border-radius: 3px; background: var(--l); position: absolute; left: 7px; top: 5px; }
+.m-the { height: 17px; margin: 5px 7px 0; border-radius: 5px; background: linear-gradient(var(--c), var(--c)) 7px 50% / 45% 4px no-repeat, var(--t); } .m-nut { height: 12px; width: 44%; margin: 7px 7px 0; border-radius: 4px; background: var(--b); }
+.mau img { position: absolute; width: 26px; height: 26px; right: 8px; bottom: 6px; } .mau img:nth-of-type(2) { width: 14px; height: 14px; right: 40px; bottom: 26px; } .mau img:nth-of-type(3) { width: 14px; height: 14px; right: 9px; bottom: auto; top: 3px; }
+.mau-dark { --d: #111827; --l: #3b82f6; --n: #0b1220; --t: #1f2937; --c: #64748b; --b: #3b82f6; }
+.mau-hong { --d: linear-gradient(110deg, #ffc9de, #ffe9f2); --l: #d6387b; --n: #fff0f6; --c: #f7c1d7; --b: #d6387b; }
+.mau-dao { --d: linear-gradient(100deg, #a3122a, #f472a8); --l: #ffd866; --n: #fff3f1; --c: #f3c2c2; --b: #b91c1c; }
+.mau-mai { --d: linear-gradient(100deg, #8f1016, #d97706); --l: #ffd866; --n: #fffaea; --c: #ecd9a4; --b: #b91c1c; }

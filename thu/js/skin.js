@@ -1,5 +1,5 @@
-// Giao diện theo mùa (Tết, hồng đáng yêu): quản trị đặt ngày bắt đầu và ngày hết hạn, tới giờ máy tự đổi, hết hạn tự về giao diện thường.
-// Lịch nằm trong vendor.skin (hai máy chủ chuyển nguyên mục vendor về app) và được nhớ trên máy, nên mất mạng vẫn đổi đúng ngày.
+// Giao diện trang trí (Tết, hồng đáng yêu): mỗi tài khoản tự bấm chọn ở Cài đặt → Giao diện. Chưa bấm thì luôn là giao diện thường.
+// Chủ app chốt 01/01/2027: không tự đổi theo mùa, theo lịch hay theo quản trị. vendor.skin và config.skin của các bản trước không còn tác dụng ở app cửa hàng.
 // Chỉ đổi màu và hình trang trí, không đụng tới camera, video hay đơn hàng.
 import {esc} from './util.js';
 import {session, settings} from './store.js';
@@ -12,9 +12,7 @@ export const SKINS = {
   hong: {name: 'Hồng đáng yêu', bar: '#ffc9de', deo: 'no-hong', text: 'Chúc bạn một ngày thật vui!'},
 };
 
-/** Lịch đang có hiệu lực vào lúc `now`? */
-export const skinLive = (s, now = Date.now()) => !!s && !!SKINS[s.id] && now >= +s.from && now < +s.to;
-/** Bản chạy thử còn hạn? Chỉ quản trị bật được: riêng từng cửa hàng nằm trong cấu hình của cửa hàng đó, trang quản trị nằm trong vendor.skinAdm nên mọi máy quản trị giống nhau (máy chỉ nhớ lại để mở lên có màu ngay) */
+/** Giao diện trang quản trị tự chọn cho mình, có hạn. Nằm trong vendor.skinAdm nên mọi máy quản trị giống nhau (máy chỉ nhớ lại để mở lên có màu ngay) */
 export const tryLive = (s, now = Date.now()) => !!s && !!SKINS[s.id] && now < +s.to;
 
 const QT = /admin\.html$/.test(location.pathname);
@@ -23,27 +21,20 @@ try { if (QT) thuQT = JSON.parse(localStorage.getItem('qd_adm_skin') || 'null');
 export const adminSkin = () => tryLive(thuQT) ? thuQT : null;
 export function setAdminSkin(s) { thuQT = s || null; try { localStorage.setItem('qd_adm_skin', JSON.stringify(thuQT)); } catch { /* bỏ qua */ } applySkin(); }
 
-const lich = () => QT ? null : license.data?.vendor?.skin;
-const thu = () => QT ? thuQT : license.data?.shopId === session.get()?.shopId ? license.data?.config?.skin : null;
-/** Kiểu tài khoản này tự chọn (Cài đặt → Giao diện): 'auto' = theo lịch chung. Đi theo tài khoản, không ảnh hưởng người khác */
-const rieng = () => QT || !session.get()?.key ? 'auto' : settings.get('look');
-/** Giao diện đang dùng: {id, text, petals, tet, chucTet} hoặc null. Tự chọn thì hơn lịch chung và bản chạy thử */
+/** Giao diện đang dùng: {id, text, petals, tet, chucTet} hoặc null (giao diện thường) */
 export function skin() {
-  const s = lich(), t = thu(), r = rieng();
-  if (r === 'none') return null;
-  if (SKINS[r]) { // câu chúc Tết chỉ hiện khi đang trong lịch Tết
-    const live = skinLive(s), dung = live && s.id === r, tet = !!SKINS[r].tet;
-    return {id: r, text: dung ? String(s.text ?? '') : tet ? '' : SKINS[r].text, petals: dung ? s.petals !== false : true, tet, chucTet: tet && live && !!SKINS[s.id].tet};
-  }
-  const k = tryLive(t) ? {id: t.id, text: s?.id === t.id && s.text != null ? s.text : SKINS[t.id].text, petals: true} : skinLive(s) ? {id: s.id, text: String(s.text ?? ''), petals: s.petals !== false} : null;
-  return k && {...k, tet: !!SKINS[k.id].tet, chucTet: !!SKINS[k.id].tet};
+  const id = QT ? tryLive(thuQT) && thuQT.id : session.get()?.key && settings.get('look');
+  if (!SKINS[id]) return null;
+  // chọn hoa đào, hoa mai trong tháng 1, 2 thì chúc năm mới; tháng khác vẫn có hoa nhưng không chúc Tết
+  const tet = !!SKINS[id].tet, chucTet = tet && new Date().getMonth() < 2;
+  return {id, text: tet && !chucTet ? '' : SKINS[id].text, petals: true, tet, chucTet};
 }
 
 const LOGO0 = 'img/icon-192.png';
 const root = document.documentElement;
 let hen = null;
 
-/** Vẽ (hoặc gỡ) giao diện mùa. Gọi lại bao nhiêu lần cũng được. */
+/** Vẽ (hoặc gỡ) phần trang trí. Gọi lại bao nhiêu lần cũng được. */
 export function applySkin() {
   const k = skin();
   if (k) root.dataset.skin = k.id; else delete root.dataset.skin;
@@ -53,11 +44,9 @@ export function applySkin() {
   document.querySelectorAll('.brand-logo, .top-logo').forEach(i => { const u = k ? `img/tet/logo-${k.id}.svg` : LOGO0; if (i.getAttribute('src') !== u) i.src = u; });
   banner(k);
   petals(k);
-  // đúng giờ bắt đầu / hết hạn thì tự đổi, không cần mở lại app
-  clearTimeout(hen);
-  const s = lich(), now = Date.now();
-  const toi = [s?.from, s?.to, thu()?.to].map(Number).filter(t => t > now).sort((a, b) => a - b)[0];
-  if (toi) hen = setTimeout(applySkin, Math.min(toi - now + 300, 6 * 36e5));
+  clearTimeout(hen); // trang quản trị: hết hạn thì tự về giao diện thường
+  const con = QT && thuQT ? +thuQT.to - Date.now() : 0;
+  if (con > 0) hen = setTimeout(applySkin, Math.min(con + 300, 6 * 36e5));
 }
 
 function banner(k) {

@@ -7,6 +7,7 @@ import {call, passKey} from '../api.js';
 import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, canRecord, stationOn, setStationOn, QUALITY_PRESETS, SHOP_VIDEO, mbPerMin, accounts} from '../store.js';
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
 import {license, serverUrlOf, voHan} from '../license.js';
+import {SKINS, skin} from '../skin.js';
 import {canPay, openPay} from '../pay.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
@@ -1016,12 +1017,13 @@ function carrierEditor(box) {
 }
 
 // ---------------------------------------------------------------- giao diện: mỗi tài khoản tự chọn
-const NEN = [['light', 'Sáng'], ['dark', 'Tối'], ['auto', 'Theo máy']];
-const KIEU = [['auto', 'Theo cửa hàng', 'Tự đổi theo mùa'], ['none', 'Thường', 'Không trang trí'], ['hong', 'Hồng đáng yêu', 'Hoa hồng, tim'], ['dao', 'Hoa đào', 'Hồng, đỏ'], ['mai', 'Hoa mai', 'Vàng, đỏ']];
+const NEN = [['light', 'Sáng'], ['dark', 'Tối']];
+const KIEU = [['none', 'Thường', 'Không trang trí'], ['hong', 'Hồng đáng yêu', 'Hoa hồng, tim'], ['dao', 'Hoa đào', 'Hồng, đỏ'], ['mai', 'Hoa mai', 'Vàng, đỏ']];
 function giaodien(el) {
+  const dang = {theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', look: skin()?.id || 'none'};
   const o = (k, ds) => ds.map(([v, t, h = '']) => {
-    const on = settings.get(k) === v, hinh = k === 'look' && !['auto', 'none'].includes(v) ? `<img src="img/tet/hoa-${v}.svg" alt="">` : '';
-    return `<button type="button" class="kieu ${k === 'look' ? 'kieu' : 'nen'}-${v} ${on ? 'on' : ''}" data-chon="${k}" data-v="${v}" aria-pressed="${on}"><i>${hinh}</i><b>${t}</b>${h ? `<small>${h}</small>` : ''}</button>`;
+    const on = dang[k] === v, hoa = SKINS[v] ? `<img src="img/tet/hoa-${v}.svg" alt="">`.repeat(3) : '';
+    return `<button type="button" class="kieu ${on ? 'on' : ''}" data-chon="${k}" data-v="${v}" aria-pressed="${on}"><span class="mau mau-${v}" aria-hidden="true"><i class="m-dau"><i></i></i><i class="m-the"></i><i class="m-the"></i><i class="m-nut"></i>${hoa}</span><b>${t}</b>${h ? `<small>${h}</small>` : ''}</button>`;
   }).join('');
   el.innerHTML = `<div class="alert mb">${icon('user')}<div class="small">Bạn chọn cho <b>tài khoản của mình</b>. Tài khoản khác trong cửa hàng không bị đổi theo.</div></div>`
     + card('Nền', `<div class="kieus">${o('theme', NEN)}</div>`) + card('Kiểu trang trí', `<div class="kieus">${o('look', KIEU)}</div>`);
