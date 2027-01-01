@@ -61,7 +61,7 @@ export function render(page, {topRight}) {
       </div>
     </div>
     <div id="other"></div>
-    <div class="sec"><h2 id="count"></h2><span class="grow"></span>${canManage() && hasFeature('gone') ? `<button class="btn sm" id="goneBtn">${icon('trash', 's')}Video đã xóa</button>` : ''}<button class="btn sm hide" id="clearF">${icon('x', 's')}Bỏ lọc</button></div>
+    <div class="sec"><h2 id="count"></h2><span class="grow"></span>${canManage() && hasFeature('gone') ? `<button class="btn sm" id="goneBtn">${icon('trash', 's')}<span></span></button>` : ''}<button class="btn sm hide" id="clearF">${icon('x', 's')}Bỏ lọc</button></div>
     <div id="results"></div>
     <div class="center mt"><button class="btn hide" id="more">Xem thêm</button></div>`;
   const res = $('#results', page);
@@ -83,7 +83,7 @@ export function render(page, {topRight}) {
     showDays(); reload(); loadStations();
   };
   drawF();
-  if ($('#goneBtn', page)) $('#goneBtn', page).onclick = () => openGone(f.branch);
+  if ($('#goneBtn', page)) $('#goneBtn', page).onclick = () => openGone(f.branch, f.type === 'giao');
   $('#q', page).addEventListener('input', debounce(() => { f.q = $('#q', page).value.trim(); reload(); }, 450));
   $('#q', page).addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); f.q = e.target.value.trim(); reload(); } });
   $('#range', page).onchange = e => {
@@ -94,7 +94,10 @@ export function render(page, {topRight}) {
   $('#from', page).onchange = e => { f.from = e.target.value; reload(); };
   $('#to', page).onchange = e => { f.to = e.target.value; reload(); };
   $('#staff', page).onchange = e => { f.staff = e.target.value; reload(); };
-  const kinds = () => $$('#kind button', page).forEach(b => b.classList.toggle('on', b.dataset.kind === f.type));
+  const kinds = () => {
+    $$('#kind button', page).forEach(b => b.classList.toggle('on', b.dataset.kind === f.type));
+    if ($('#goneBtn span', page)) $('#goneBtn span', page).textContent = f.type === 'giao' ? 'Ảnh đã xóa' : 'Video đã xóa'; // đang xem ảnh bàn giao thì mở mục ảnh
+  };
   const setKind = k => { f.type = k; kinds(); reload(); };
   kinds();
   $$('#kind button', page).forEach(b => b.onclick = () => setKind(b.dataset.kind));
@@ -412,21 +415,22 @@ function openXoa(it) {
       <dt>Loại</dt><dd>${esc(typeLabel(it.type))}</dd><dt>${photo ? 'Người bàn giao' : 'Người đóng'}</dt><dd>${esc(it.staff || '-')}</dd>
       ${it.branch ? `<dt>Chi nhánh</dt><dd>${esc(it.branch)}</dd>` : ''}${it.aliases ? `<dt>Mã khác</dt><dd class="mono">${esc(it.aliases)}</dd>` : ''}${it.note ? `<dt>Ghi chú</dt><dd>${esc(it.note)}</dd>` : ''}</dl>`});
 }
-function openGone(branch = '') {
+function openGone(branch = '', photo = false) {
   let l = [], seq = 0;
-  const d = dialog({title: 'Video, ảnh đã xóa', size: 'mid', body: `<div class="input-group search mb">${icon('search')}<input class="input" data-q placeholder="Tìm mã đơn" autocomplete="off" enterkeyhint="search"></div>
-    <div class="list" data-l></div><div class="center mt"><button class="btn hide" data-more>Xem thêm</button></div><p class="hint mt-s">Chỉ chủ cửa hàng và quản lý chi nhánh thấy mục này. Video đã xóa không xem lại được. Danh sách lưu trong 1 năm.</p>`}), b = d.body;
+  const ten = photo ? 'Ảnh' : 'Video';
+  const d = dialog({title: ten + ' đã xóa', size: 'mid', body: `<div class="input-group search mb">${icon('search')}<input class="input" data-q placeholder="Tìm mã đơn" autocomplete="off" enterkeyhint="search"></div>
+    <div class="list" data-l></div><div class="center mt"><button class="btn hide" data-more>Xem thêm</button></div><p class="hint mt-s">Chỉ chủ cửa hàng và quản lý chi nhánh thấy mục này. ${ten} đã xóa không xem lại được. Danh sách lưu trong 1 năm.</p>`}), b = d.body;
   const tai = async them => {
     const my = ++seq, q = $('[data-q]', b).value.trim();
     if (!them) { l = []; $('[data-l]', b).innerHTML = '<div class="empty small muted">Đang tải…</div>'; }
     try {
-      const r = await call('goneLog', {q, offset: l.length, ...(branch ? {branch} : {})}, {timeout: 30000});
+      const r = await call('goneLog', {q, kind: photo ? 'giao' : 'video', offset: l.length, ...(branch ? {branch} : {})}, {timeout: 30000});
       if (my !== seq) return;
       l = l.concat(r.items);
       $('[data-l]', b).innerHTML = l.length ? l.map((it, i) => `<div class="list-item" data-g="${i}" style="cursor:pointer"><div class="ico-box">${icon(isPhoto(it) ? 'image' : 'video')}</div><div class="grow" style="min-width:0">
         <div class="mono ellipsis" style="font-weight:650">${esc(it.code)}</div>
         <div class="small"><b>${esc(aiXoa(it))}</b> xóa lúc ${fmtDateTime(it.xoa)}</div>
-        <div class="xs faint">${esc(typeLabel(it.type))} · ${isPhoto(it) ? 'chụp' : 'quay'} ${fmtDateTime(it.start)}${it.staff ? ' · ' + esc(it.staff) : ''}${it.branch ? ' · ' + esc(it.branch) : ''}</div></div></div>`).join('') : `<div class="empty small muted">${q ? 'Không có mã này trong mục đã xóa' : 'Chưa xóa video, ảnh nào'}</div>`;
+        <div class="xs faint">${esc(typeLabel(it.type))} · ${isPhoto(it) ? 'chụp' : 'quay'} ${fmtDateTime(it.start)}${it.staff ? ' · ' + esc(it.staff) : ''}${it.branch ? ' · ' + esc(it.branch) : ''}</div></div></div>`).join('') : `<div class="empty small muted">${q ? 'Không có mã này trong mục đã xóa' : `Chưa xóa ${photo ? 'ảnh' : 'video'} nào`}</div>`;
       $$('[data-g]', b).forEach(x => x.onclick = () => openXoa(l[+x.dataset.g]));
       $('[data-more]', b).classList.toggle('hide', !r.more);
     } catch (e) { if (my === seq) $('[data-l]', b).innerHTML = `<div class="alert warn">${icon('wifi-off')}<div>${esc(e.message)}</div></div>`; }
@@ -573,7 +577,7 @@ export function openDetail(it, onChange) {
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
   };
   if ($('[data-del]', b)) $('[data-del]', b).onclick = async () => {
-    if (!await confirmBox(`${flagsOf(it).length ? 'Đơn này <b>đang gắn cờ</b>. ' : ''}Xóa ${what} đơn <b>${esc(it.code)}</b>? Không khôi phục được từ ứng dụng.${hasFeature('gone') ? '<br><br>Đơn chuyển sang mục “Video đã xóa”. Quét lại mã này sẽ không báo trùng.' : ''}`, {danger: true, ok: 'Xóa'})) return;
+    if (!await confirmBox(`${flagsOf(it).length ? 'Đơn này <b>đang gắn cờ</b>. ' : ''}Xóa ${what} đơn <b>${esc(it.code)}</b>? Không khôi phục được từ ứng dụng.${hasFeature('gone') ? `<br><br>${photo ? 'Ảnh chuyển sang mục “Ảnh' : 'Đơn chuyển sang mục “Video'} đã xóa”. Quét lại mã này sẽ không báo trùng.` : ''}`, {danger: true, ok: 'Xóa'})) return;
     try {
       await call('remove', {id: it.id});
       quen([it]);

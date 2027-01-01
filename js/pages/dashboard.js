@@ -7,6 +7,7 @@ import {vendorButtons} from '../main.js';
 import {pendCard, events as pendEvents} from '../pending.js';
 import {session, isOwner} from '../store.js';
 import {labelColor, marksOn} from '../labels.js';
+import {events as goneEvents, dem} from '../gone.js';
 
 let cache = null; // {at, stats, storage, range, items, br: số liệu riêng từng chi nhánh (chỉ khi xem Tất cả)}
 
@@ -19,7 +20,7 @@ function gop(items) {
   for (const it of items) {
     if (!it.xoa) o.mb += +it.mb || 0;
     (it.flags || []).forEach(x => { o.byFlag[x] = (o.byFlag[x] || 0) + 1; });
-    if (it.type === 'giao') { o.giao++; continue; }
+    if (it.type === 'giao') { if (!it.xoa) o.giao++; continue; } // ảnh đã xóa thì không đếm nữa
     o.n++; o.s += +it.seconds || 0;
     if (it.type === 'hoan') o.hoan++; else if (it.type === 'kiem') o.kiem++;
     if (it.flags?.length || it.flag) o.flagged++;
@@ -29,7 +30,7 @@ function gop(items) {
   return {...o, avg: o.n ? Math.round(o.s / o.n) : 0, byStaff: [...o.staff.values()].map(x => ({name: x.name, n: x.n, avgSeconds: Math.round(x.s / x.n)})).sort((a, b) => b.n - a.n)};
 }
 /** Số liệu từ trước tới nay do máy chủ đếm sẵn */
-const tuStats = s => ({n: s.total, giao: s.handover?.total || 0, hoan: s.returns || 0, kiem: s.byType?.kiem || 0, mb: s.totalMB, flagged: s.flagged || 0, marked: s.marked || 0, byFlag: s.byFlag || {}, avg: s.avgSeconds, byStaff: s.byStaff || []});
+const tuStats = s => ({n: s.total, giao: Math.max(0, (s.handover?.total || 0) - (s.xoa?.[1] || 0)), hoan: s.returns || 0, kiem: s.byType?.kiem || 0, mb: s.totalMB, flagged: s.flagged || 0, marked: s.marked || 0, byFlag: s.byFlag || {}, avg: s.avgSeconds, byStaff: s.byStaff || []});
 
 export function render(page, {topRight, go}) {
   if (!license.feature('dashboard')) {
@@ -50,11 +51,13 @@ export function render(page, {topRight, go}) {
   async function load(force, btn, quiet) {
     const who = session.get()?.key || '', r = range, my = ++seq, day = new Date().getDate();
     if (cache && (cache.who !== who || cache.day !== day)) cache = null;
+    if (cache && cache.xoa !== dem.n) Object.assign(cache, {at: 0, rev: '', xoa: dem.n}); // vừa xóa video, ảnh (ở máy này hay máy khác): số đang giữ đã cũ
     const co = cache?.range === r ? cache : null; // số liệu đang có của đúng khoảng ngày này
     if (!force && co && Date.now() - co.at < 60000) return draw(co);
-    if (!co && !quiet) page.innerHTML = skeleton();
+    if (!co?.at && !quiet) page.innerHTML = skeleton();
     setBusy(btn, true);
     const tai = async () => {
+      const xoa = dem.n;
       // tự làm mới mỗi phút: chưa có đơn nào mới hay bị sửa thì thôi
       const first = await call('list', {limit: 1, rev: quiet && co?.rev || ''}, {timeout: 60000});
       if (first.same && co) { co.at = Date.now(); return null; }
@@ -63,7 +66,7 @@ export function render(page, {topRight, go}) {
         call('settings', {}, {timeout: 60000}).catch(() => cache?.storage || {}),
         taiDon(r),
       ]);
-      return {at: Date.now(), day, rev: first.rev || '', range: r, who, stats, storage, items, br: co?.br || null};
+      return {at: Date.now(), day, rev: first.rev || '', range: r, who, xoa, stats, storage, items, br: co?.br || null};
     };
     try {
       let c;
@@ -168,9 +171,11 @@ export function render(page, {topRight, go}) {
   // tự làm mới số liệu khi quay lại ứng dụng / mỗi phút
   const onRefresh = e => { if (e.detail?.force) e.detail.wait(load(true)); else if (!document.querySelector('.overlay')) load(true, null, true); };
   window.addEventListener('qd:refresh', onRefresh);
+  const onGone = () => load(true, null, true);
+  goneEvents.addEventListener('gone', onGone);
   const onPend = () => { const b = $('#pendBox', page); if (b) b.innerHTML = pendCard(); };
   pendEvents.addEventListener('change', onPend);
-  return () => { window.removeEventListener('resize', onResize); window.removeEventListener('qd:refresh', onRefresh); pendEvents.removeEventListener('change', onPend); };
+  return () => { window.removeEventListener('resize', onResize); window.removeEventListener('qd:refresh', onRefresh); pendEvents.removeEventListener('change', onPend); goneEvents.removeEventListener('gone', onGone); };
 }
 
 const kpi = (ic, label, val, sub) => `<div class="card kpi"><div class="label small muted">${icon(ic, 's')}${label}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;

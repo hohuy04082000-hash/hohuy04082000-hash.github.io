@@ -7,6 +7,8 @@ import {call} from './api.js';
 const key = (type, code) => (type || 'dong') === 'dong' ? code : type + '~' + code;
 const codesOf = it => [it.code, ...String(it.aliases || '').split(/\s+/)].filter(Boolean);
 export const events = new EventTarget();
+/** Số lần máy này biết có video, ảnh bị xóa: trang đang giữ số liệu cũ so số này để biết phải tải lại */
+export const dem = {n: 0};
 
 /** Quên các đơn này trong sổ của máy. Chỉ quên đúng lần quay đã xóa: mã còn video khác thì vẫn báo trùng */
 export function quen(items) {
@@ -24,7 +26,7 @@ export function quen(items) {
   }
   if (n) book.set('done_codes', done);
   if (m) recentCodes.save(rc);
-  recent.drop(ids);
+  recent.drop(ids); dem.n++;
   events.dispatchEvent(new CustomEvent('gone', {detail: items}));
 }
 
