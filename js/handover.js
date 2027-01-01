@@ -45,6 +45,12 @@ export const handed = {
     for (const k in m) if (now - m[k] > 12 * 3600e3) delete m[k];
     book.set(HK, m);
   },
+  /** ảnh đã bị quản lý xóa: quên đúng lần chụp đó */
+  quen(codes, at) {
+    const m = this.get(); let n = 0;
+    for (const c of codes) for (const k of [c, '~' + c]) if (m[k] === at) { delete m[k]; n++; }
+    if (n) book.set(HK, m);
+  },
   /** bỏ ghi nhớ một đơn (kèm các mã phụ của nó) để chụp lại */
   drop(code) {
     const m = this.get(), at = this.when(code);

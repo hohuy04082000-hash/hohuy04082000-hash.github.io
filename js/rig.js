@@ -9,6 +9,7 @@ import {play} from './sound.js';
 import {toast} from './ui.js';
 import {license} from './license.js';
 import {notShip} from './carrier.js';
+import {events as goneEvents} from './gone.js';
 
 const onQuay = () => /^#\/quay|^#?\/?$/.test(location.hash.split('?')[0]);
 
@@ -159,6 +160,7 @@ export const rig = new Rig();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && rig.running) rig.resume();
 });
+goneEvents.addEventListener('gone', e => rig.list.forEach(s => s.forget(e.detail)));
 window.addEventListener('beforeunload', e => {
   if (rig.recordingCount || uploader.mem.size) { e.preventDefault(); e.returnValue = ''; }
 });

@@ -18,6 +18,7 @@ import {watchUpdates, datKenh} from './update.js';
 import {moveCheck, pullOld} from './move.js';
 import {canManageDevices, openDevices} from './devices.js';
 import {applySkin} from './skin.js';
+import {biet} from './gone.js';
 import {chaoMoApp, chaoTroLai} from './greet.js';
 import * as authPage from './pages/auth.js';
 import * as recordPage from './pages/record.js';
@@ -41,11 +42,9 @@ const root = document.getElementById('app');
 // ---------------------------------------------------------------- giao diện sáng / tối
 export function applyTheme() {
   const t = settings.get('theme');
-  const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'; // không theo máy: tự bấm chọn Tối mới tối
   applySkin(); // màu thanh trên cùng, trang trí theo mùa
 }
-matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
 // ---------------------------------------------------------------- khung
 function shell() {
@@ -307,7 +306,10 @@ function wake(e) {
   if (now - (wake.lic || 0) > (e?.type === 'visibilitychange' ? 60e3 : 300e3)) { wake.lic = now; license.check(); }
 }
 document.addEventListener('visibilitychange', wake);
-document.addEventListener('visibilitychange', () => chaoTroLai(rig.recordingCount));
+document.addEventListener('visibilitychange', () => {
+  // app nằm sẵn trong máy, mở lại sau từ 4 giờ cũng tính là vừa vào app: về chế độ quay
+  if (chaoTroLai(rig.recordingCount) && !rig.recordingCount) rig.list.forEach(s => s.setMode('video'));
+});
 keepAwake();
 window.addEventListener('focus', wake);
 window.addEventListener('online', wake);
@@ -360,6 +362,7 @@ async function refreshShop() {
       shopId: d.shopId || '', ownerEmail: d.ownerEmail || '', scriptVersion: d.version || 0, total: d.total || 0, month: d.month || 0, role: d.role || 'owner', account: d.account || null,
       hosted: !!d.hosted, cloud: !!d.cloud, drive: d.drive || null, owner: d.owner || null, features: d.features || {}, branches: d.branches || [], old: d.old || null});
     renderLicense();
+    biet(d.goneT);
     toNew();
     if (JSON.stringify([session.get().role, session.get().account, canRecord()]) !== before) {
       // quản lý vừa đổi tên của tài khoản này

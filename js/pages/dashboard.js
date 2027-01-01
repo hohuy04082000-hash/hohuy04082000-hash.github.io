@@ -17,7 +17,7 @@ const RANGES = [['today', 'Hôm nay'], ['7', '7 ngày'], ['month', 'Tháng này'
 function gop(items) {
   const o = {n: 0, giao: 0, hoan: 0, kiem: 0, s: 0, mb: 0, flagged: 0, marked: 0, byFlag: {}, staff: new Map()};
   for (const it of items) {
-    o.mb += +it.mb || 0;
+    if (!it.xoa) o.mb += +it.mb || 0;
     (it.flags || []).forEach(x => { o.byFlag[x] = (o.byFlag[x] || 0) + 1; });
     if (it.type === 'giao') { o.giao++; continue; }
     o.n++; o.s += +it.seconds || 0;
@@ -43,9 +43,9 @@ export function render(page, {topRight, go}) {
   /** Mọi đơn trong khoảng ngày đang xem (máy chủ trả tối đa 5.000 đơn mỗi lần) */
   async function taiDon(r) {
     if (r === 'all') return null;
-    const q = {...rangeOf(r), type: '', limit: 5000}, d = await call('list', {...q, offset: 0}, {timeout: 60000}), l = d.items;
-    for (let i = 0; l.length < d.total && i < 10; i++) { const m = (await call('list', {...q, offset: l.length}, {timeout: 60000})).items; if (!m.length) break; l.push(...m); }
-    return l;
+    const q = {...rangeOf(r), type: '', limit: 5000, gone: 1}, d = await call('list', {...q, offset: 0}, {timeout: 60000}), l = d.items, xoa = d.gone || [];
+    for (let i = 0; l.length < d.total && i < 10; i++) { const m = await call('list', {...q, offset: l.length, goneTo: l[l.length - 1].start}, {timeout: 60000}); if (!m.items.length) break; l.push(...m.items); xoa.push(...(m.gone || [])); }
+    return l.concat(xoa); // đơn đã xóa video vẫn tính là đơn đã đóng
   }
   async function load(force, btn, quiet) {
     const who = session.get()?.key || '', r = range, my = ++seq, day = new Date().getDate();
@@ -59,7 +59,7 @@ export function render(page, {topRight, go}) {
       const first = await call('list', {limit: 1, rev: quiet && co?.rev || ''}, {timeout: 60000});
       if (first.same && co) { co.at = Date.now(); return null; }
       const [stats, storage, items] = await Promise.all([
-        call('stats', {days: 90}, {timeout: 60000}),
+        call('stats', {days: 90, gone: 1}, {timeout: 60000}),
         call('settings', {}, {timeout: 60000}).catch(() => cache?.storage || {}),
         taiDon(r),
       ]);
@@ -83,11 +83,11 @@ export function render(page, {topRight, go}) {
   function draw({stats: s, storage, items}) {
     const v = items ? gop(items) : tuStats(s), ten = {today: 'hôm nay', 7: '7 ngày qua', month: 'tháng này', all: 'từ trước tới nay'}[range], to = '&range=' + range;
     const flags = Object.entries(v.byFlag).sort((a, b) => b[1] - a[1]).slice(0, 8);
-    const br = branchList(s), homQua = s.byDay?.[s.byDay.length - 2]?.n || 0;
+    const br = branchList(s), homQua = s.byDay?.[s.byDay.length - 2]?.n || 0, xoa = items ? items.filter(it => it.xoa && it.type !== 'giao').length : s.xoa?.[0] || 0;
     page.innerHTML = `<div id="pendBox">${pendCard()}</div>
       <div class="seg ranges" role="tablist" aria-label="Khoảng thời gian">${RANGES.map(([k, t]) => `<button type="button" role="tab" data-range="${k}" aria-selected="${k === range}" class="${k === range ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="grid grid-4">
-        ${kpi('package', 'Đơn đã quay', fmtNum(v.n), range === 'today' ? `hôm qua ${fmtNum(homQua)} đơn` : ten)}
+        ${kpi('package', 'Đơn đã quay', fmtNum(v.n), (range === 'today' ? `hôm qua ${fmtNum(homQua)} đơn` : ten) + (xoa ? ` · ${fmtNum(xoa)} đã xóa video` : ''))}
         ${kpi('truck', 'Ảnh bàn giao', fmtNum(v.giao), ten)}
         ${kpi('clock', 'Thời gian đóng', fmtDur(v.avg), 'trung bình mỗi đơn')}
         ${kpi('flag', 'Đơn gắn cờ', fmtNum(v.flagged), ten)}
@@ -98,7 +98,7 @@ export function render(page, {topRight, go}) {
           <div class="card-body" id="chartBox"></div></div>
         <div class="ov-side">
           <div class="card kpi"><div class="label small muted">${icon('drive', 's')}<span class="grow">Kho lưu trữ</span>${storage.folderUrl ? `<a class="btn sm" href="${esc(storage.folderUrl)}" target="_blank" rel="noopener">${icon('folder', 's')}Mở</a>` : ''}</div>
-            <div class="val">${fmtMB(s.totalMB)}</div><div class="sub">tất cả: ${fmtNum(s.total)} video${s.handover?.total ? ` · ${fmtNum(s.handover.total)} ảnh` : ''}</div></div>
+            <div class="val">${fmtMB(s.totalMB)}</div><div class="sub">tất cả: ${fmtNum(s.total - (s.xoa?.[0] || 0))} video${s.handover?.total ? ` · ${fmtNum(s.handover.total - (s.xoa?.[1] || 0))} ảnh` : ''}</div></div>
         </div>
       </div>
       ${sec('Theo loại đơn')}
@@ -150,7 +150,7 @@ export function render(page, {topRight, go}) {
   async function loadBranches(c) {
     const list = branchList(c.stats).slice(0, 20);
     if (!list.length || c.items) return; // đã có danh sách đơn thì đếm tại máy, không phải hỏi thêm
-    const got = await Promise.all(list.map(b => call('stats', {days: 7, branch: b.name}, {timeout: 60000}).catch(() => null)));
+    const got = await Promise.all(list.map(b => call('stats', {days: 7, gone: 1, branch: b.name}, {timeout: 60000}).catch(() => null)));
     if (cache !== c) return;
     c.br = {...c.br, ...Object.fromEntries(list.map((b, i) => [b.name, got[i]]).filter(x => x[1]))};
     if (page.isConnected) drawBranches();

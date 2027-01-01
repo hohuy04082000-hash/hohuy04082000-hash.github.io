@@ -22,7 +22,7 @@ function chon(ds, khoa) { // không lặp lại câu của lần mở trước
   try { localStorage.setItem(khoa, i); } catch { /* bỏ qua */ }
   return ds[i];
 }
-export function loiChao(s = session.get(), tet = !!skin()?.tet) {
+export function loiChao(s = session.get(), tet = !!skin()?.chucTet) {
   const nguoi = !isOwner() && s?.account ? hoaDau(goiTen(s.account.name) || goiTen(s.account.branch)) : '';
   if (nguoi) return {ten: nguoi, chuc: chon(tet ? NGUOI_TET : NGUOI, 'qd_chao_n')(nguoi)};
   return {ten: s?.shopName || 'bạn', chuc: chon(tet ? SHOP_TET : SHOP, 'qd_chao_s')};
@@ -67,7 +67,7 @@ export function chao() {
   const s = session.get();
   if (!s?.key || document.getElementById('licLock')) return;
   document.getElementById('chao')?.remove();
-  const k = skin(), tet = !!k?.tet, {ten, chuc} = loiChao(s, tet);
+  const k = skin(), tet = !!k?.chucTet, {ten, chuc} = loiChao(s, tet);
   const ds = tet ? (Date.now() < Date.UTC(2028, 0, 20) ? ['de', 'hop'] : ['hop', 'meo']) : k?.id === 'hong' ? ['tho', 'meo'] : ['hop', 'meo'];
   const o = document.createElement('button');
   o.type = 'button'; o.id = 'chao'; o.className = 'chao'; o.setAttribute('aria-live', 'polite');
@@ -86,7 +86,8 @@ export function chaoMoApp(moi = false) {
 // app nằm sẵn trong máy (không tắt hẳn): mở lại sau từ 4 giờ cũng tính là vừa mở
 let an = 0;
 export const chaoTroLai = dangQuay => {
-  if (document.hidden) { an = Date.now(); return; }
+  if (document.hidden) { an = Date.now(); return false; }
   const lau = an && Date.now() - an > 4 * 36e5; an = 0;
   if (lau && !dangQuay && session.get()?.key) chao();
+  return !!lau;
 };

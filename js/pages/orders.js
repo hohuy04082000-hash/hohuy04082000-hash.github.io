@@ -3,7 +3,8 @@ import {$, $$, esc, fmtDate, fmtTime, fmtDur, fmtMB, fmtBytes, fmtDateTime, relD
 import {icon, toast, dialog, confirmBox, setBusy} from '../ui.js';
 import {call, callFile} from '../api.js';
 import {uploader} from '../uploader.js';
-import {recent, session, isStaff, isOwner, canManage} from '../store.js';
+import {recent, session, isStaff, isOwner, canManage, hasFeature} from '../store.js';
+import {quen, xoaCho} from '../gone.js';
 import {flagLabels, flagsOf, flagChips, markBtn, markOf, MARKS, multiFlags, marksOn, labelColor, addFlagLabel} from '../labels.js';
 import {license} from '../license.js';
 import {mountPlayer} from '../player.js';
@@ -60,7 +61,7 @@ export function render(page, {topRight}) {
       </div>
     </div>
     <div id="other"></div>
-    <div class="sec"><h2 id="count"></h2><span class="grow"></span><button class="btn sm hide" id="clearF">${icon('x', 's')}Bỏ lọc</button></div>
+    <div class="sec"><h2 id="count"></h2><span class="grow"></span>${canManage() && hasFeature('gone') ? `<button class="btn sm" id="goneBtn">${icon('trash', 's')}Video đã xóa</button>` : ''}<button class="btn sm hide" id="clearF">${icon('x', 's')}Bỏ lọc</button></div>
     <div id="results"></div>
     <div class="center mt"><button class="btn hide" id="more">Xem thêm</button></div>`;
   const res = $('#results', page);
@@ -82,6 +83,7 @@ export function render(page, {topRight}) {
     showDays(); reload(); loadStations();
   };
   drawF();
+  if ($('#goneBtn', page)) $('#goneBtn', page).onclick = () => openGone(f.branch);
   $('#q', page).addEventListener('input', debounce(() => { f.q = $('#q', page).value.trim(); reload(); }, 450));
   $('#q', page).addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); f.q = e.target.value.trim(); reload(); } });
   $('#range', page).onchange = e => {
@@ -222,7 +224,8 @@ export function render(page, {topRight}) {
 
   function bindRows() {
     $$('[data-i]', res).forEach(r => r.onclick = () => openDetail(items[+r.dataset.i], updated => {
-      if (updated === null) { const gone = items.splice(+r.dataset.i, 1)[0]; total--; got--; if (all) all = all.filter(x => x !== gone); } else Object.assign(items[+r.dataset.i], updated);
+      const cu = items[+r.dataset.i];
+      if (updated === null) { items.splice(+r.dataset.i, 1); total--; got--; if (all) all = all.filter(x => x !== cu); loadCounts(load.seq); } else Object.assign(items[+r.dataset.i], updated);
       draw();
     }));
     // đánh dấu nhanh ngay trên danh sách
@@ -262,7 +265,7 @@ export function render(page, {topRight}) {
           ${isStaff() ? '' : `<button class="btn sm danger" data-del="${esc(it.id)}">${icon('trash', 's')}</button>`}</div>`).join('')}</div></div></div>`;
     $('#retryUp', el).onclick = () => { uploader.kick(true); toast('Đang thử tải lên lại', 'info'); };
     $$('[data-del]', el).forEach(b => b.onclick = async () => {
-      if (await confirmBox('Video này chưa được tải lên. Xóa sẽ mất hẳn video. Bạn chắc chắn?', {danger: true, ok: 'Xóa video'})) uploader.remove(b.dataset.del);
+      if (await confirmBox('Video này chưa được tải lên. Xóa sẽ mất hẳn video. Bạn chắc chắn?', {danger: true, ok: 'Xóa video'})) { const it = await uploader.get(b.dataset.del); await uploader.remove(b.dataset.del); if (it) xoaCho(it.meta, it.id); }
     });
     $$('[data-play]', el).forEach(b => b.onclick = async () => {
       const it = await uploader.get(b.dataset.play);
@@ -317,6 +320,7 @@ const isPhoto = it => it.type === 'giao';
 
 /** Danh sách mới nhất trước: chen tên ngày trước đơn đầu tiên của mỗi ngày */
 const byDays = (items, day, row) => { let last = ''; return items.map((it, i) => { const d = relDay(it.start), h = d === last ? '' : day(d); last = d; return h + row(it, i); }).join(''); };
+const aiXoa = it => it.who || (it.role === 'manager' ? 'Quản lý chi nhánh' : 'Quản lý cửa hàng');
 const noteLine = it => it.note ? `<div class="xs muted ellipsis">📝 ${esc(it.note)}</div>` : '';
 
 // máy tính: mỗi đơn một ô riêng, các cột vẫn thẳng hàng
@@ -399,6 +403,38 @@ function bindSave(a, it, signal) {
   });
 }
 
+// ------------------------------------------------ đơn đã xóa video, lịch sử xóa
+function openXoa(it) {
+  const photo = isPhoto(it);
+  dialog({title: `<span class="mono">${esc(it.code)}</span>`, body: `<div class="alert mb">${icon('trash')}<div>${photo ? 'Ảnh' : 'Video'} của đơn này <b>đã bị xóa</b>. Quét lại mã này sẽ ${photo ? 'chụp' : 'quay'} như đơn mới, không báo trùng.</div></div>
+    <dl class="kv"><dt>Người xóa</dt><dd><b>${esc(aiXoa(it))}</b></dd><dt>Xóa lúc</dt><dd>${fmtDateTime(it.xoa)}</dd>
+      <dt>${photo ? 'Giờ chụp' : 'Giờ quay'}</dt><dd>${fmtDateTime(it.start)}</dd>${photo ? '' : `<dt>Thời lượng</dt><dd>${fmtDur(it.seconds)}</dd>`}
+      <dt>Loại</dt><dd>${esc(typeLabel(it.type))}</dd><dt>${photo ? 'Người bàn giao' : 'Người đóng'}</dt><dd>${esc(it.staff || '-')}</dd>
+      ${it.branch ? `<dt>Chi nhánh</dt><dd>${esc(it.branch)}</dd>` : ''}${it.aliases ? `<dt>Mã khác</dt><dd class="mono">${esc(it.aliases)}</dd>` : ''}${it.note ? `<dt>Ghi chú</dt><dd>${esc(it.note)}</dd>` : ''}</dl>`});
+}
+function openGone(branch = '') {
+  let l = [], seq = 0;
+  const d = dialog({title: 'Video, ảnh đã xóa', size: 'mid', body: `<div class="input-group search mb">${icon('search')}<input class="input" data-q placeholder="Tìm mã đơn" autocomplete="off" enterkeyhint="search"></div>
+    <div class="list" data-l></div><div class="center mt"><button class="btn hide" data-more>Xem thêm</button></div><p class="hint mt-s">Chỉ chủ cửa hàng và quản lý chi nhánh thấy mục này. Video đã xóa không xem lại được. Danh sách lưu trong 1 năm.</p>`}), b = d.body;
+  const tai = async them => {
+    const my = ++seq, q = $('[data-q]', b).value.trim();
+    if (!them) { l = []; $('[data-l]', b).innerHTML = '<div class="empty small muted">Đang tải…</div>'; }
+    try {
+      const r = await call('goneLog', {q, offset: l.length, ...(branch ? {branch} : {})}, {timeout: 30000});
+      if (my !== seq) return;
+      l = l.concat(r.items);
+      $('[data-l]', b).innerHTML = l.length ? l.map((it, i) => `<div class="list-item" data-g="${i}" style="cursor:pointer"><div class="ico-box">${icon(isPhoto(it) ? 'image' : 'video')}</div><div class="grow" style="min-width:0">
+        <div class="mono ellipsis" style="font-weight:650">${esc(it.code)}</div>
+        <div class="small"><b>${esc(aiXoa(it))}</b> xóa lúc ${fmtDateTime(it.xoa)}</div>
+        <div class="xs faint">${esc(typeLabel(it.type))} · ${isPhoto(it) ? 'chụp' : 'quay'} ${fmtDateTime(it.start)}${it.staff ? ' · ' + esc(it.staff) : ''}${it.branch ? ' · ' + esc(it.branch) : ''}</div></div></div>`).join('') : `<div class="empty small muted">${q ? 'Không có mã này trong mục đã xóa' : 'Chưa xóa video, ảnh nào'}</div>`;
+      $$('[data-g]', b).forEach(x => x.onclick = () => openXoa(l[+x.dataset.g]));
+      $('[data-more]', b).classList.toggle('hide', !r.more);
+    } catch (e) { if (my === seq) $('[data-l]', b).innerHTML = `<div class="alert warn">${icon('wifi-off')}<div>${esc(e.message)}</div></div>`; }
+  };
+  $('[data-q]', b).addEventListener('input', debounce(() => tai(), 400));
+  $('[data-more]', b).onclick = () => tai(true);
+  tai();
+}
 // ------------------------------------------------ chi tiết đơn
 export function openDetail(it, onChange) {
   const dl = `https://drive.google.com/uc?export=download&id=${fileId(it)}`;
@@ -537,9 +573,10 @@ export function openDetail(it, onChange) {
     } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
   };
   if ($('[data-del]', b)) $('[data-del]', b).onclick = async () => {
-    if (!await confirmBox(`${flagsOf(it).length ? 'Đơn này <b>đang gắn cờ</b>. ' : ''}Xóa ${what} đơn <b>${esc(it.code)}</b>? Không khôi phục được từ ứng dụng.`, {danger: true, ok: 'Xóa'})) return;
+    if (!await confirmBox(`${flagsOf(it).length ? 'Đơn này <b>đang gắn cờ</b>. ' : ''}Xóa ${what} đơn <b>${esc(it.code)}</b>? Không khôi phục được từ ứng dụng.${hasFeature('gone') ? '<br><br>Đơn chuyển sang mục “Video đã xóa”. Quét lại mã này sẽ không báo trùng.' : ''}`, {danger: true, ok: 'Xóa'})) return;
     try {
       await call('remove', {id: it.id});
+      quen([it]);
       toast('Đã xóa ' + what);
       d.close();
       onChange?.(null);

@@ -7,6 +7,7 @@ import {call, passKey} from '../api.js';
 import {APP, session, settings, stations, saveStations, camLabel, deviceName, deviceId, isForced, isStaff, isManager, isOwner, canManage, hasFeature, canRecord, stationOn, setStationOn, QUALITY_PRESETS, SHOP_VIDEO, mbPerMin, accounts} from '../store.js';
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
 import {license, serverUrlOf, voHan} from '../license.js';
+import {SKINS, skin} from '../skin.js';
 import {canPay, openPay} from '../pay.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
@@ -28,6 +29,7 @@ const TABS = [
   ['ghihinh', 'video', 'Ghi hình'],
   ['quetma', 'scan', 'Quét mã'],
   ['nhan', 'flag', 'Nhãn cờ'],
+  ['giaodien', 'palette', 'Giao diện'],
   ['amthanh', 'bell', 'Âm thanh'],
   ['chiase', 'share', 'Chia sẻ & thiết bị'],
   ['gioithieu', 'help', 'Hỗ trợ'],
@@ -37,9 +39,9 @@ export function render(page) {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   // nhân viên: tự cài đặt máy của mình (camera, ghi hình, quét mã, âm thanh, thiết bị)
   // quản lý chi nhánh: như quản lý cửa hàng, trừ thông tin cửa hàng và chi nhánh
-  const allow = isStaff() ? ['taikhoan', 'ban', 'ghihinh', 'quetma', 'amthanh', 'chiase', 'gioithieu']
-    : isManager() ? ['taikhoan', 'nhanvien', 'ban', 'ghihinh', 'quetma', 'nhan', 'amthanh', 'chiase', 'gioithieu']
-      : ['cuahang', 'chinhanh', 'nhanvien', 'ban', 'ghihinh', 'quetma', 'nhan', 'amthanh', 'chiase', 'gioithieu'];
+  const allow = isStaff() ? ['taikhoan', 'ban', 'ghihinh', 'quetma', 'giaodien', 'amthanh', 'chiase', 'gioithieu']
+    : isManager() ? ['taikhoan', 'nhanvien', 'ban', 'ghihinh', 'quetma', 'nhan', 'giaodien', 'amthanh', 'chiase', 'gioithieu']
+      : ['cuahang', 'chinhanh', 'nhanvien', 'ban', 'ghihinh', 'quetma', 'nhan', 'giaodien', 'amthanh', 'chiase', 'gioithieu'];
   const tabs = TABS.filter(t => allow.includes(t[0]) && (t[0] !== 'chinhanh' || hasFeature('branches')) && (t[0] !== 'nhan' || multiFlags())
     && (canRecord() || !['ban', 'ghihinh'].includes(t[0])));
   let tab = tabs.find(t => t[0] === params.get('tab'))?.[0] || (isStaff() ? 'ban' : tabs[0][0]);
@@ -51,7 +53,7 @@ export function render(page) {
     tab = k;
     $$('[data-t]', page).forEach(b => b.classList.toggle('on', b.dataset.t === k));
     pane.innerHTML = '';
-    ({cuahang, taikhoan, chinhanh, nhanvien, ban, ghihinh, quetma, nhan, amthanh, chiase, gioithieu})[k](pane);
+    ({cuahang, taikhoan, chinhanh, nhanvien, ban, ghihinh, quetma, nhan, giaodien, amthanh, chiase, gioithieu})[k](pane);
     history.replaceState(null, '', `#/cai-dat?tab=${k}`);
   };
   $$('[data-t]', page).forEach(b => b.onclick = () => show(b.dataset.t));
@@ -1014,6 +1016,20 @@ function carrierEditor(box) {
   draw();
 }
 
+// ---------------------------------------------------------------- giao diện: mỗi tài khoản tự chọn
+const NEN = [['light', 'Sáng'], ['dark', 'Tối']];
+const KIEU = [['none', 'Thường', 'Không trang trí'], ['hong', 'Hồng đáng yêu', 'Hoa hồng, tim'], ['dao', 'Hoa đào', 'Hồng, đỏ'], ['mai', 'Hoa mai', 'Vàng, đỏ']];
+function giaodien(el) {
+  const dang = {theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', look: skin()?.id || 'none'};
+  const o = (k, ds) => ds.map(([v, t, h = '']) => {
+    const on = dang[k] === v, hoa = SKINS[v] ? `<img src="img/tet/hoa-${v}.svg" alt="">`.repeat(3) : '';
+    return `<button type="button" class="kieu ${on ? 'on' : ''}" data-chon="${k}" data-v="${v}" aria-pressed="${on}"><span class="mau mau-${v}" aria-hidden="true"><i class="m-dau"><i></i></i><i class="m-the"></i><i class="m-the"></i><i class="m-nut"></i>${hoa}</span><b>${t}</b>${h ? `<small>${h}</small>` : ''}</button>`;
+  }).join('');
+  el.innerHTML = `<div class="alert mb">${icon('user')}<div class="small">Bạn chọn cho <b>tài khoản của mình</b>. Tài khoản khác trong cửa hàng không bị đổi theo.</div></div>`
+    + card('Nền', `<div class="kieus">${o('theme', NEN)}</div>`) + card('Kiểu trang trí', `<div class="kieus">${o('look', KIEU)}</div>`);
+  $$('[data-chon]', el).forEach(b => b.onclick = () => { settings.set(b.dataset.chon, b.dataset.v); applyTheme(); giaodien(el); });
+}
+
 // ---------------------------------------------------------------- chia sẻ & thiết bị
 function chiase(el) {
   const s = session.get();
@@ -1029,7 +1045,6 @@ function chiase(el) {
         </div></div>`)) +
     card('Thiết bị này', `<div class="form">
       <div class="field"><label>Tên thiết bị</label><div class="row nowrap"><input class="input" id="dn" value="${esc(deviceName())}" maxlength="40"><button class="btn" id="saveDn">Lưu</button></div><div class="hint">Ghi kèm mỗi video để biết video quay từ máy nào</div></div>
-      ${sel('theme', 'Giao diện', [['light', 'Sáng'], ['dark', 'Tối'], ['auto', 'Tự động theo máy']])}
       </div>`) +
     card('Cài ứng dụng lên màn hình chính', installGuide());
   if ($('#qr', el)) try {
@@ -1044,7 +1059,6 @@ function chiase(el) {
     else { await copyText(`${text}\n${invite}`); toast('Đã sao chép lời mời'); }
   };
   $('#saveDn', el).onclick = () => { settings.set('deviceName', $('#dn', el).value.trim() || deviceName()); toast('Đã lưu'); document.getElementById('devName') && (document.getElementById('devName').textContent = settings.get('deviceName')); };
-  bindSettings(el, k => { if (k === 'theme') applyTheme(); });
   $('#install', el)?.addEventListener('click', async () => { if (await install()) chiase(el); });
 }
 

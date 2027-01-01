@@ -105,6 +105,8 @@ export async function pull() {
       writeMeta({acc: key, t: d.t, dirty: first && JSON.stringify(next.stations) !== JSON.stringify(d.prefs.stations), sharedT: 0});
     } else {
       // tài khoản chưa có cấu hình trên máy chủ: lấy cấu hình hiện tại của máy này làm cấu hình tài khoản
+      // (kiểu trang trí của người dùng trước trên máy này thì không lấy theo)
+      if (!first && 'look' in local) { const con = settings.raw(); delete con.look; settings.replace(con); changed = true; }
       if (Array.isArray(local.stations) && !isStaff()) settings.set('stations', mergeStations(null, local.stations), {silent: true});
       writeMeta({acc: key, t: Date.now(), dirty: true, sharedT: 0});
     }

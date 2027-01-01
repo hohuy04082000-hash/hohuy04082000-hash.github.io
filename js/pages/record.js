@@ -7,6 +7,7 @@ import {uploader} from '../uploader.js';
 import {settings, isStaff, isOwner, stations, setStationOn, camLabel, canPhoto, session} from '../store.js';
 import {license} from '../license.js';
 import {SAFE, handed} from '../handover.js';
+import {thanhLoa} from '../loa.js';
 
 const GUIDE = {
   idle: ['', 'Đưa tem vận đơn vào khung'],
@@ -22,9 +23,11 @@ export function render(page, {topRight, go}) {
       <button class="btn" id="addSt">${icon(isStaff() ? 'camera' : 'plus')}<span class="hide-m">Camera</span></button>
       <button class="btn pri" id="toggleAll"></button>
     </div>
+    <div id="loaBar"></div>
     <div class="stations" id="stations"></div>`;
   const wrap = $('#stations', page);
   const tiles = new Map();
+  const loa = thanhLoa($('#loaBar', page), () => rig.running ? (rig.active || rig.list[0])?.mode || 'video' : '');
 
   $('#addSt', page).onclick = () => go('cai-dat?tab=ban');
   $('#toggleAll', page).onclick = async e => {
@@ -316,6 +319,7 @@ export function render(page, {topRight, go}) {
       : rig.list.length === 1 ? `<b class="only-m ellipsis">${icon('user', 's')} ${esc(rig.list[0].cfg.staff || 'Quản lý')}</b>` : '';
     // điện thoại đang mở camera: dành chỗ cho hình, tạm ẩn thanh mời cài app
     document.body.classList.toggle('cam-live', rig.running && rig.list.length === 1);
+    loa();
     upMini();
     fit();
   }
@@ -348,7 +352,7 @@ export function render(page, {topRight, go}) {
     }
   }
   const ro = window.ResizeObserver ? new ResizeObserver(() => fit()) : null;
-  ['#licBar', '.rec-bar', '#top'].forEach(q => { const n = document.querySelector(q); if (n && ro) ro.observe(n); });
+  ['#licBar', '.rec-bar', '#loaBar', '#top'].forEach(q => { const n = document.querySelector(q); if (n && ro) ro.observe(n); });
   addEventListener('resize', fit);
   window.visualViewport?.addEventListener('resize', fit);
 

@@ -11,6 +11,7 @@ import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js'
 import {steady} from './lens.js';
 import {play, whenText, soundInterrupted} from './sound.js';
 import {snap, handed, photoInfo} from './handover.js';
+import {hoi} from './gone.js';
 
 const QUALITY = {
   '360': {w: 640, h: 360},
@@ -132,6 +133,7 @@ class IpSource {
   close() { this.closed = true; this.ctl?.abort(); this.frame?.close?.(); this.frame = null; }
 }
 
+const MODES = new Map(); // camera -> chế độ đang chọn trong lần mở app này
 /** Khóa ghi nhớ "đã làm": xét trùng riêng từng loại (đóng hàng, hàng hoàn, kiểm hàng, ảnh bàn giao) */
 const dupKey = (kind, code) => kind === 'dong' ? code : kind + '~' + code;
 const bare = k => k.replace(/^[a-z]+~/, '');
@@ -197,7 +199,7 @@ export class Station extends EventTarget {
     this.torchOn = false;
     this.paused = false;
     // chế độ: 'video' = quay đóng hàng, 'photo' = chụp ảnh bàn giao ĐVVC (nhớ theo từng camera trên máy này)
-    this.mode = localStorage.getItem('qd_mode_' + cfg.id) === 'photo' ? 'photo' : 'video';
+    this.mode = MODES.get(cfg.id) || 'video'; // mở app là quay; chỉ nhớ chế độ chụp trong lúc app còn đang mở
     this.ph = {status: 'idle'};
     this.shots = []; // ảnh vừa chụp: {code, at, thumb}
     this.block = null;  // đơn trùng đang bị chặn, chờ bấm cho phép: {code, others, at, kind, via, seenAt}
@@ -713,8 +715,19 @@ export class Station extends EventTarget {
     const did = b.kind === 'giao' ? 'chụp' : 'quay';
     play('dup', {say: `Đơn trùng. Đã ${did} lúc ${whenText(b.at)}`});
     navigator.vibrate?.([120, 80, 120, 80, 300]);
+    hoi(); // có thể video cũ vừa bị quản lý xóa ở máy khác
     this.emit('dup', this.block);
     this.emit('state');
+  }
+  /** Video / ảnh cũ của đơn đang bị báo trùng đã bị quản lý xóa: bỏ báo trùng, làm tiếp như đơn mới */
+  forget(items) {
+    const b = this.block;
+    if (!b || !items.some(i => (i.type || 'dong') === b.kind && +i.start === b.at)) return;
+    if (this.dupLocal([b.code, ...b.others], b.kind)) return; // mã này còn video khác
+    this.block = null;
+    this.emit('state');
+    this.emit('warn', `Video cũ của đơn ${b.code} đã bị xóa nên không tính là trùng.`);
+    if (b.via === 'manual' && (this.state === 'ready' || this.state === 'recording')) this.manual(b.code).catch(() => {}); // máy quét / nhập tay: làm luôn; camera thì tự đọc lại tem
   }
   /** Người dùng bấm "Cho phép" */
   async allowDup() {
@@ -743,7 +756,7 @@ export class Station extends EventTarget {
     if (m === this.mode) return;
     if (this.order) await this.closeOrder('stopped');
     this.mode = m;
-    localStorage.setItem('qd_mode_' + this.cfg.id, m);
+    MODES.set(this.cfg.id, m);
     this.ph = {status: 'idle'};
     this.offer = null; this.block = null; this.pass = null;
     this.emit('state');

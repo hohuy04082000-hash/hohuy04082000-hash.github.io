@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.4.10',
+  version: '5.5.1',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -115,6 +115,7 @@ const DEF = {
   keyboardScanner: true, // nhận máy quét cầm tay (USB/Bluetooth)
   helperUrl: 'http://127.0.0.1:8787',
   theme: 'light',        // mặc định sáng; người dùng tự đổi thì nhớ theo máy và theo tài khoản
+  look: 'none',         // kiểu trang trí tài khoản này tự bấm chọn: none | hong | dao | mai (xem skin.js)
   stations: null,        // [{id, name, enabled, source:{kind:'device'|'ip', ...}}]
 };
 
@@ -228,6 +229,7 @@ export const book = {
 export const recent = {
   list() { return book.get('recent_done', []); },
   add(it) { const l = this.list(); l.unshift(it); book.set('recent_done', l.slice(0, 50)); },
+  drop(ids) { const l = this.list(), k = l.filter(x => !ids.has(x.id)); if (k.length !== l.length) book.set('recent_done', k); },
 };
 
 // mã đã quay trên thiết bị này trong 60 ngày (để báo đơn trùng ngay, không cần mạng)
