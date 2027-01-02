@@ -4,7 +4,7 @@ import {uid} from './util.js';
 export const APP = {
   name: 'Ứng dụng quay và quản lý đơn',
   short: 'Quay Đơn',
-  version: '5.5.2',
+  version: '5.5.5',
   // Thông tin nhà cung cấp hiển thị ở mục Hỗ trợ (để trống thì ẩn)
   vendor: {name: '', phone: '', zalo: '', email: '', web: ''},
 };
@@ -108,6 +108,7 @@ const DEF = {
   defaultType: 'dong',
   confirmHits: 2,        // số lần đọc mã liên tiếp mới nhận
   minLen: 6,
+  scanNear: .16,         // mã phải to cỡ này trong hình mới nhận (xem sizeOf ở scanner.js): .16 = tem cách camera khoảng 30 cm | .1 = khoảng 50 cm | 0 = thấy là nhận
   ignoreProduct: true,   // bỏ qua mã vạch sản phẩm EAN/UPC
   recentMin: 10,         // mã của đơn vừa xong trong N phút: không tự quay, hỏi "Quay lại đơn này?"
   dupWarn: true,         // đơn trùng: báo động, không quay / chụp cho tới khi bấm cho phép

@@ -141,7 +141,7 @@ export function pendStart() {
   if (!ready()) return;
   if (sent()) soon();
   else if (!session.get().cloud && isStaff()) call('pushKey').catch(() => {}); // xác nhận sẵn, lúc tắt app báo được ngay
-  if (canPush() && Notification.permission === 'granted' && localStorage.getItem(PK) !== null && (localStorage.getItem(PK) !== sig() || (!session.get().cloud && Date.now() - (+localStorage.getItem('qd_push_t') || 0) > 12 * 36e5))) subscribe().catch(() => {});
+  if (canPush() && Notification.permission === 'granted' && localStorage.getItem(PK) !== null && (localStorage.getItem(PK) !== sig() || ((!session.get().cloud || isStaff()) && Date.now() - (+localStorage.getItem('qd_push_t') || 0) > 12 * 36e5))) subscribe().catch(() => {});
   items = []; draw(); pull();
   setTimeout(askBar, 6000); // sau thẻ mời cài app
 }
@@ -162,12 +162,13 @@ function askBar() {
   el.querySelector('[data-l]').onclick = () => { localStorage.setItem('qd_push_later', Date.now()); el.remove(); };
   slot.appendChild(el);
 }
+const khac = () => isStaff() ? '' : ' Tài khoản quản lý còn được báo khi máy khác còn đơn chưa tải.';
 /** Thẻ trong Cài đặt → Hỗ trợ */
 export function pushCard(box) {
   const st = pushState();
   if (!box || st === 'none') return;
-  const say = {on: 'Đang bật trên máy này. Lỡ tắt app khi còn đơn chưa tải lên, máy sẽ nhận thông báo nhắc mở lại.' + (isStaff() ? '' : ' Tài khoản quản lý còn được báo khi máy khác còn đơn chưa tải.'),
-    off: 'Bật để máy này được nhắc khi lỡ tắt app mà còn đơn chưa tải lên.' + (isStaff() ? '' : ' Tài khoản quản lý còn được báo khi máy khác còn đơn chưa tải.'),
+  const say = {on: 'Đang bật trên máy này. Lỡ tắt app khi còn đơn chưa tải lên, máy sẽ nhận thông báo nhắc mở lại.' + khac(),
+    off: 'Bật để máy này được nhắc khi lỡ tắt app mà còn đơn chưa tải lên.' + khac(),
     install: 'Trên iPhone: cài app ra màn hình chính rồi mở app từ đó thì mới nhận được thông báo (cần iOS 16.4 trở lên).',
     denied: 'Thông báo đang bị chặn. Vào Cài đặt của điện thoại → Thông báo → Quay Đơn (hoặc trình duyệt) → Cho phép.'}[st];
   box.innerHTML = `<div class="card mb"><div class="card-head"><h3>Nhắc đơn chưa tải lên</h3></div><div class="card-body"><p class="small muted">${say}</p>

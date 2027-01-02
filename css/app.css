@@ -258,8 +258,8 @@ select.input.sm { padding-right: 30px; background-position: right 8px center; }
 .tile-view { position: relative; background: #0b1020; aspect-ratio: 16 / 9; overflow: hidden; }
 .tile-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .tile-view .ph { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; color: #cbd5e1; text-align: center; padding: 20px; }
-.aim { position: absolute; left: 22%; right: 22%; top: 24%; bottom: 24%; border: 2px dashed rgba(255,255,255,.55); border-radius: 14px; pointer-events: none; transition: border-color .2s; }
-.tile.recording .aim { display: none; }
+.aim { position: absolute; left: 22%; right: 22%; top: 24%; bottom: 24%; /* trang Quay lấy số từ AIM trong carrier.js */ border: 2px dashed rgba(255,255,255,.55); border-radius: 14px; pointer-events: none; transition: border-color .2s; }
+.tile.recording .aim { border-color: rgba(255,255,255,.35); }
 .rec-chip { position: absolute; top: 12px; right: 12px; display: none; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px; background: var(--rec); color: #fff; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
 .tile.recording .rec-chip { display: inline-flex; }
 .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .35s; }
@@ -587,7 +587,6 @@ h1 { letter-spacing: -.02em; }
 
 /* lớp phủ nằm đúng trên ảnh camera */
 .vlayer { position: absolute; pointer-events: none; overflow: hidden; }
-.vlayer .aim { left: 22%; right: 22%; top: 24%; bottom: 24%; }
 .safe { position: absolute; border-radius: 16px; border: 1.5px dashed rgba(255,255,255,.4); box-shadow: 0 0 0 100vmax rgba(3, 6, 14, .38); transition: border-color .2s, box-shadow .25s; --sc: #fff; }
 .safe .c { position: absolute; width: 30px; height: 30px; border: 4px solid var(--sc); transition: border-color .2s; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
 .safe .tl { left: -3px; top: -3px; border-right: 0; border-bottom: 0; border-radius: 16px 0 0 0; }

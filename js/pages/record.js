@@ -1,5 +1,5 @@
 // Trang Quay đơn: mỗi camera có 2 chế độ — Quay video đóng hàng / Chụp ảnh bàn giao ĐVVC (thấy mã, chờ một nhịp rồi tự chụp)
-import {carrierPill, detectCarrier} from '../carrier.js';
+import {carrierPill, detectCarrier, AIM} from '../carrier.js';
 import {$, esc, fmtDur, fmtTimeS, fmtTime, fmtDate, TYPES} from '../util.js';
 import {icon, toast, promptBox, dialog} from '../ui.js';
 import {rig} from '../rig.js';
@@ -85,7 +85,7 @@ export function render(page, {topRight, go}) {
         <div class="tile-view">
           <div class="ph" data-ph></div>
           <div class="vlayer" data-layer>
-            <div class="aim" data-aim></div>
+            <div class="aim" data-aim style="left:${AIM.x * 100}%;right:${AIM.x * 100}%;top:${AIM.y * 100}%;bottom:${AIM.y * 100}%"></div>
             <div class="safe" data-safe style="left:${SAFE.x * 100}%;right:${SAFE.x * 100}%;top:${SAFE.y * 100}%;bottom:${SAFE.y * 100}%"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i></div>
             <div class="cbox" data-cbox></div>
           </div>
@@ -122,7 +122,7 @@ export function render(page, {topRight, go}) {
       el.querySelector('[data-end]').onclick = () => st.closeOrder('stopped');
       el.querySelector('[data-shoot]').onclick = async () => {
         if (st.state !== 'ready' && st.state !== 'recording') await rig.startOne(st);
-        const seen = st.seen?.length && Date.now() - st.seenAt < 2000 ? st.seen : null;
+        const seen = st.seen?.length && Date.now() - st.seenAt < 2000 ? st.seen : Date.now() - (st.farAt || 0) < 2000 ? st.farSeen : null; // bấm tay thì mã ở xa cũng dùng
         let code = seen ? seen[0] : null;
         if (!code) code = await promptBox(`Chụp bàn giao · ${camLabel(st.cfg)}`, {label: 'Mã vận đơn', placeholder: 'Gõ hoặc dùng máy quét', ok: 'Chụp', hint: 'Camera chưa đọc được mã: nhập mã để chụp ngay.'});
         if (code) st.capture(code, seen ? seen.slice(1) : [], 'button').catch(e => toast(e.message, 'bad'));
@@ -167,13 +167,14 @@ export function render(page, {topRight, go}) {
     const [lvl, txt] = GUIDE[P.status] || GUIDE.idle;
     safe.className = 'safe ' + (lvl || '') + (photo ? '' : ' hide');
     if (photo && on) {
+      const xa = P.status === 'idle' && Date.now() - (st.farAt || 0) < 1200;
       let html;
       if (P.status === 'done') {
         html = P.fresh && Date.now() - P.at < 4000
           ? `${icon('check', 's')}<span>Đã chụp <b class="mono">${esc(P.code)}</b></span>`
           : `${icon('check', 's')}<span><b class="mono">${esc(P.code)}</b> đã chụp lúc ${fmtTime(P.at)}</span><button class="btn sm" data-retake>${icon('refresh', 's')}Chụp lại</button>`;
-      } else html = `${icon(lvl ? 'check' : 'focus', 's')}<span>${txt}</span>`;
-      const key = P.status + '|' + (P.code || '') + '|' + (P.fresh && Date.now() - P.at < 4000);
+      } else html = `${icon(lvl ? 'check' : 'focus', 's')}<span>${xa ? farTip(st) : txt}</span>`;
+      const key = (xa ? st.farWhy : P.status) + '|' + (P.code || '') + '|' + (P.fresh && Date.now() - P.at < 4000);
       if (g.dataset.key !== key) {
         g.dataset.key = key;
         g.className = 'guide ' + (lvl || '') + (st.block ? ' hide' : '');
@@ -293,6 +294,7 @@ export function render(page, {topRight, go}) {
     box.querySelector('[data-dupok]').onclick = () => st.allowDup().catch(e => toast(e.message, 'bad'));
     box.querySelector('[data-dupno]').onclick = () => st.dismissDup();
   }
+  const farTip = st => st.farWhy === 'xong' ? 'Đã quay xong: ' + st.farSeen.join(', ') : st.farWhy === 'khung' ? 'Đưa tem vào trong khung' : 'Đưa tem lại gần camera hơn';
   function tickTile(st, el) {
     renderOffer(st, el);
     renderDup(st, el);
@@ -300,7 +302,8 @@ export function render(page, {topRight, go}) {
     const seen = el.querySelector('[data-seen]');
     const show = st.mode !== 'photo' && st.seen?.length && Date.now() - st.seenAt < 1500 && !st.order && !st.block;
     seen.classList.toggle('hide', !show);
-    if (show) seen.textContent = 'Thấy mã: ' + st.seen.join(', ');
+    if (show) seen.textContent = (st.justDone(st.seen) ? 'Đã quay xong: ' : 'Thấy mã: ') + st.seen.join(', ');
+    else if (st.mode !== 'photo' && Date.now() - (st.farAt || 0) < 1200 && !st.order && !st.block && !st.offer) { seen.classList.remove('hide'); seen.textContent = farTip(st); }
     if (st.mode === 'photo') renderPhoto(st, el);
   }
 

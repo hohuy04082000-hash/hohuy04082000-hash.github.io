@@ -13,9 +13,17 @@ function boxOf(p, w, h) {
     return [Math.min(...xs) / w, Math.min(...ys) / h, Math.max(...xs) / w, Math.max(...ys) / h];
   } catch { return null; }
 }
+// mã to cỡ nào trong hình: bề dài của mã so với cạnh dài khung hình, không phụ thuộc mã nằm nghiêng hay máy cầm dọc.
+// Mã QR trên tem nhỏ hơn mã vạch hơn 2 lần nên quy về cùng một thước: số càng lớn là tem càng gần
+function sizeOf(r, w, h) {
+  try {
+    const p = r.position, d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    return Math.max(d(p.topLeft, p.topRight), d(p.topLeft, p.bottomLeft)) / Math.max(w, h) * (/QR|Matrix|Aztec/i.test(r.format) ? 2.6 : 1.2);
+  } catch { return null; }
+}
 self.onmessage = async e => {
   const {id, bitmap, data, w, h, formats, minLen} = e.data;
-  let out = [], boxes = [];
+  let out = [], boxes = [], sizes = [];
   try {
     await ready;
     let img;
@@ -29,9 +37,9 @@ self.onmessage = async e => {
     const res = await ZXingWASM.readBarcodes(img, {formats, tryHarder: true, maxNumberOfSymbols: 4});
     for (const r of res) {
       const t = (r.text || '').trim();
-      if (t.length >= minLen && t.length <= 80 && !/\s/.test(t) && !out.includes(t)) { out.push(t); boxes.push(boxOf(r.position, w, h)); }
+      if (t.length >= minLen && t.length <= 80 && !/\s/.test(t) && !out.includes(t)) { out.push(t); boxes.push(boxOf(r.position, w, h)); sizes.push(sizeOf(r, w, h)); }
     }
-  } catch { out = []; boxes = []; }
-  self.postMessage({id, codes: out, boxes});
+  } catch { out = []; boxes = []; sizes = []; }
+  self.postMessage({id, codes: out, boxes, sizes});
 };
 self.postMessage({hello: true, offscreen: typeof OffscreenCanvas !== 'undefined'});

@@ -25,6 +25,14 @@ function boxOf(p, w, h) {
     return [Math.min(...xs) / w, Math.min(...ys) / h, Math.max(...xs) / w, Math.max(...ys) / h];
   } catch { return null; }
 }
+// mã to cỡ nào trong hình: bề dài của mã so với cạnh dài khung hình, không phụ thuộc mã nằm nghiêng hay máy cầm dọc.
+// Mã QR trên tem nhỏ hơn mã vạch hơn 2 lần nên quy về cùng một thước: số càng lớn là tem càng gần
+function sizeOf(r, w, h) {
+  try {
+    const p = r.position, d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    return Math.max(d(p.topLeft, p.topRight), d(p.topLeft, p.bottomLeft)) / Math.max(w, h) * (/QR|Matrix|Aztec/i.test(r.format) ? 2.6 : 1.2);
+  } catch { return null; }
+}
 
 const cv = document.createElement('canvas');
 const cx = cv.getContext('2d', {willReadFrequently: true});
@@ -40,7 +48,7 @@ function startWorker() {
       const d = e.data;
       if (d.hello) { wOk = true; wOff = !!d.offscreen; return; }
       const f = wWait.get(d.id);
-      if (f) { wWait.delete(d.id); const c = d.codes || []; c.boxes = d.boxes || []; f(c); }
+      if (f) { wWait.delete(d.id); const c = d.codes || []; c.boxes = d.boxes || []; c.sizes = d.sizes || []; f(c); }
     };
     worker.onerror = () => { wOk = false; worker?.terminate(); worker = null; wWait.forEach(f => f(null)); wWait.clear(); };
   } catch { worker = null; }
@@ -57,7 +65,7 @@ function viaWorker(msg, transfer) {
   });
 }
 
-/** source: video / canvas / ImageBitmap. Trả về danh sách mã đọc được; codes.boxes[i] = vị trí mã thứ i (tỉ lệ 0..1: trái, trên, phải, dưới) */
+/** source: video / canvas / ImageBitmap. Trả về danh sách mã đọc được; codes.boxes[i] = vị trí mã thứ i (tỉ lệ 0..1: trái, trên, phải, dưới), codes.sizes[i] = độ lớn (xem sizeOf) */
 // Đọc ở độ phân giải gốc (tối đa 1920): thu nhỏ khung hình làm vạch mã mảnh bị nhòe, nhất là camera IP góc rộng
 export async function decode(source, w, h, maxSide = 1920) {
   if (!w || !h) return [];
@@ -85,10 +93,10 @@ export async function decode(source, w, h, maxSide = 1920) {
     await initScanner();
     const res = await window.ZXingWASM.readBarcodes(img, {formats, tryHarder: true, maxNumberOfSymbols: 4});
     const out = [];
-    out.boxes = [];
+    out.boxes = []; out.sizes = [];
     for (const r of res) {
       const t = (r.text || '').trim();
-      if (t.length >= s.minLen && t.length <= 80 && !/\s/.test(t) && !out.includes(t)) { out.push(t); out.boxes.push(boxOf(r.position, cv.width, cv.height)); }
+      if (t.length >= s.minLen && t.length <= 80 && !/\s/.test(t) && !out.includes(t)) { out.push(t); out.boxes.push(boxOf(r.position, cv.width, cv.height)); out.sizes.push(sizeOf(r, cv.width, cv.height)); }
     }
     return out;
   } catch { return []; }
