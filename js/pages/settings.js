@@ -8,7 +8,7 @@ import {APP, session, settings, stations, saveStations, camLabel, deviceName, de
 import {flagLabels, saveFlagLabels, colorFor, multiFlags} from '../labels.js';
 import {license, serverUrlOf, voHan} from '../license.js';
 import {SKINS, skin} from '../skin.js';
-import {canPay, openPay} from '../pay.js';
+import {canPay, openPay, gbTxt} from '../pay.js';
 import {rig} from '../rig.js';
 import {uploader} from '../uploader.js';
 import {logout, applyTheme} from '../main.js';
@@ -96,14 +96,26 @@ function limitBar(key, ic, label, used, max, fmt) {
   const fill = used / max, red = fill >= NEAR;
   return planBar(key, ic, label, `<b>${fmt(used)}</b> / ${fmt(max)}`, fill, red, fill >= 1 ? 'Đã dùng hết. Video mới được giữ trên máy tới khi nâng gói hoặc sang tháng mới' : `${red ? 'Sắp hết, còn' : 'Còn'} ${fmt(max - used)} trong tháng này`);
 }
-function dateBar(l) {
-  const label = 'Ngày đến hạn';
+function dateBar(l, memNote) {
+  const label = memNote ? 'Hạn của bộ nhớ đã mua' : 'Ngày đến hạn';
   if (!l.expires) return planBar('han', 'clock', label, '<b>Không thời hạn</b>', null, false, 'Gói không có ngày hết hạn');
   const left = l.expires - Date.now(), days = Math.ceil(left / 864e5), over = left <= 0, red = over || days <= NEAR_DAYS;
   return planBar('han', 'clock', label, `<b>${new Date(l.expires).toLocaleDateString('vi-VN')}</b>`, over ? 1 : Math.max(0.02, 1 - left / (DAYS_BAR * 864e5)), red,
-    over ? 'Đã hết hạn, gia hạn để quay đơn mới' : `${red ? 'Sắp đến hạn, còn' : 'Còn'} ${days} ngày`);
+    over ? (memNote ? 'Vừa hết hạn, mua tiếp để giữ chỗ' : 'Đã hết hạn, gia hạn để quay đơn mới') : `${red ? 'Sắp đến hạn, còn' : 'Còn'} ${days} ngày${memNote ? '. ' + memNote : ''}`);
+}
+/** Cửa hàng chỉ trả tiền bộ nhớ */
+function memBox(l, m) {
+  const u = l.usage, cap = m.gb * 1e9, used = m.used || 0, fill = cap > 0 ? used / cap : 1, day = t => new Date(t).toLocaleDateString('vi-VN');
+  const note = m.stop ? 'Đã đầy. Video mới nằm trên máy, tự tải lên khi có chỗ' : m.full ? `Đã đầy. Vẫn tải lên được tới ${day(m.graceEnd)}` : `${fill >= NEAR ? 'Sắp đầy, còn' : 'Còn'} ${fmtBytes(Math.max(0, cap - used))}`;
+  const [txt, k] = license.blocked ? STATE_TXT[license.state] || ['—', ''] : ['Đang hoạt động', 'ok'];
+  return `<div class="row nowrap"><div class="ico-box">${icon('cloud')}</div><div class="grow"><b>${esc(l.planName || 'Bộ nhớ')}</b> <span class="pill ${k}">${txt}</span></div></div>
+    ${m.unl ? planBar('gb', 'cloud', 'Bộ nhớ đang dùng', `<b>${fmtBytes(used)}</b>`, null, false, 'Không giới hạn bộ nhớ') : planBar('gb', 'cloud', 'Bộ nhớ đang dùng', `<b>${fmtBytes(used)}</b> / ${gbTxt(m.gb)}`, fill, fill >= NEAR, note)}
+    ${m.until ? dateBar({expires: m.until}, `Hết hạn thì về mức miễn phí ${gbTxt(Math.max(m.free, m.own || 0))}`) : m.lapsed ? '<div class="hint">Bộ nhớ đã mua hết hạn, đang dùng mức miễn phí.</div>' : ''}
+    ${planBar('video', 'video', 'Số video đã ghi tháng này', `<b>${u ? num(u.n) : '—'}</b>`, null, false, 'Không giới hạn số video')}
+    <div class="hint">Chỉ tính video và ảnh <b>đang lưu</b>. Video tự xóa khi hết hạn lưu, hoặc bạn xóa bớt, thì có lại chỗ trống. Số này cập nhật trong khoảng 30 phút.</div>`;
 }
 function planBox() {
+  if (license.mem) return memBox(license.lic, license.mem);
   const l = license.lic, [txt, k] = STATE_TXT[license.state] || ['—', ''], u = l?.usage;
   return `<div class="row nowrap"><div class="ico-box">${icon('shield')}</div><div class="grow"><b>${esc(l?.planName || 'Gói')}</b> <span class="pill ${k}">${txt}</span></div></div>
     ${l ? limitBar('gb', 'cloud', 'Dung lượng đã dùng', u ? u.bytes : null, l.features?.maxGB * 1e9, fmtBytes)
@@ -129,16 +141,17 @@ function licenseCard(s) {
   if (!license.enabled) return '';
   const l = license.lic;
   const f = k2 => license.feature(k2);
-  return card('Bản quyền', `
+  const m = license.mem;
+  return card(m ? 'Bộ nhớ' : 'Bản quyền', `
     <div data-planbox>${planBox()}</div>
     <div class="list">
-      <div class="list-item"><div class="ico-box">${icon('grid')}</div><div class="grow small">
+      <div class="list-item"><div class="ico-box">${icon('grid')}</div><div class="grow small">${m ? '<b>Mọi tính năng miễn phí</b><div class="muted">Không giới hạn số video, camera, thiết bị, nhân viên. Chỉ tính tiền bộ nhớ.</div></div></div>' : `
         ${voHan(f('maxStations')) ? '<b>Không giới hạn</b> camera' : `Tối đa <b>${esc(f('maxStations'))}</b> camera mỗi thiết bị`} · ${voHan(f('maxDevices')) ? '<b>không giới hạn</b> thiết bị' : `<b>${esc(f('maxDevices'))}</b> thiết bị`}
-        <div class="muted">${[['ipCamera', 'Camera IP'], ['dashboard', 'Tổng quan'], ['export', 'Xuất Excel'], ['share', 'Chia sẻ link'], ['audio', 'Ghi âm']].map(([x, t]) => `${f(x) ? '✓' : '✗'} ${t}`).join(' · ')}</div></div></div>
+        <div class="muted">${[['ipCamera', 'Camera IP'], ['dashboard', 'Tổng quan'], ['export', 'Xuất Excel'], ['share', 'Chia sẻ link'], ['audio', 'Ghi âm']].map(([x, t]) => `${f(x) ? '✓' : '✗'} ${t}`).join(' · ')}</div></div></div>`}
       <div class="list-item"><div class="ico-box">${icon('store')}</div><div class="grow small"><b>Mã cửa hàng</b><div class="muted mono">${esc(s.shopId || '—')}</div></div><button class="btn sm" id="copyId">${icon('copy', 's')}Sao chép</button></div>
     </div>
     ${!s.hosted && serverUrlOf() ? scriptBox(s, l) : ''}
-    <div class="row mt">${canPay() && !isStaff() ? `<button class="btn pri sm" id="payBtn">${icon('qr', 's')}Gia hạn / nâng cấp gói</button>` : ''}${canManageDevices() ? `<button class="btn sm" id="devBtn">${icon('phone', 's')}Thiết bị</button>` : ''}<button class="btn sm" id="reLic">${icon('refresh', 's')}Kiểm tra lại bản quyền</button></div>`);
+    <div class="row mt">${canPay() && !isStaff() ? `<button class="btn pri sm" id="payBtn">${icon('qr', 's')}${m ? 'Mua bộ nhớ' : 'Gia hạn / nâng cấp gói'}</button>` : ''}${canManageDevices() ? `<button class="btn sm" id="devBtn">${icon('phone', 's')}Thiết bị</button>` : ''}<button class="btn sm" id="reLic">${icon('refresh', 's')}${m ? 'Cập nhật số liệu' : 'Kiểm tra lại bản quyền'}</button></div>`);
 }
 function scriptBox(s, l) {
   const latest = Number(l?.latestScriptVersion) || 0, cur = Number(s.scriptVersion) || 0;
@@ -201,7 +214,7 @@ function cuahang(el) {
         ${s.sheetUrl ? `<a class="btn" href="${esc(s.sheetUrl)}" target="_blank" rel="noopener">${icon('table')}Google Sheet dữ liệu</a>` : ''}
       </div>
       <div class="field mt"><label>Thời gian lưu video</label>
-        <div class="list-item" style="padding:4px 0"><div class="ico-box">${icon('clock')}</div><div class="grow"><b id="keepTxt">${keepText(s)}</b><div class="small muted">Do nhà cung cấp đặt</div></div></div>
+        <div class="list-item" style="padding:4px 0"><div class="ico-box">${icon('clock')}</div><div class="grow"><b id="keepTxt">${keepText(s)}</b><div class="small muted" id="keepBy">${s.keepPick ? KEEP_NOTE : 'Do nhà cung cấp đặt'}</div></div>${s.cloud && isOwner() ? `<button class="btn" id="keepEdit" ${s.keepPick ? '' : 'hidden'}>Đổi</button>` : ''}</div>
         <div class="hint">Quá hạn thì video và ảnh tự xóa. Đơn <b>gắn cờ</b> luôn được giữ lại; đơn chỉ đánh dấu sao vẫn bị xóa khi đến hạn.</div></div>`) +
     card('Bảo mật', `
       <div class="list">
@@ -231,8 +244,10 @@ function cuahang(el) {
     } catch (ex) { toast(ex.message, 'bad'); setBusy(btn, false); }
   });
   call('settings', {}).then(d => {
-    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, keepDays: d.keepDays, ...(d.hosted ? {drive: d.drive, ownerEmail: d.ownerEmail, ...(d.owner ? {owner: d.owner} : {})} : {})});
+    session.patch({folderUrl: d.folderUrl, sheetUrl: d.sheetUrl, retentionMonths: d.retentionMonths, keepDays: d.keepDays, keepPick: d.keepPick || null, ...(d.hosted ? {drive: d.drive, ownerEmail: d.ownerEmail, ...(d.owner ? {owner: d.owner} : {})} : {})});
     if ($('#keepTxt', el)) $('#keepTxt', el).textContent = keepText(session.get());
+    if ($('#keepEdit', el)) $('#keepEdit', el).hidden = !d.keepPick;
+    if (d.cloud && $('#keepBy', el)) $('#keepBy', el).textContent = d.keepPick ? KEEP_NOTE : 'Do nhà cung cấp đặt';
     if (d.hosted && $('#driveSt', el)) $('#driveSt', el).innerHTML = driveStatus(d);
     if (d.owner && $('#ownerBox', el)) $('#ownerBox', el).innerHTML = ownerView(session.get());
     if (d.driveError) { const b = $('#storage', el); if (b) b.innerHTML = ''; return; }
@@ -243,11 +258,32 @@ function cuahang(el) {
       : ''; // dung lượng Google Drive chỉ quản trị xem
   }).catch(ex => { const b = $('#storage', el); if (b) b.innerHTML = `<div class="small" style="color:var(--bad)">${esc(ex.message)}</div>`; });
   $('#chPw', el).onclick = () => changePassword();
+  $('#keepEdit', el)?.addEventListener('click', () => editKeep(el));
   $('#editOwner', el)?.addEventListener('click', () => editOwner(() => cuahang(el)));
   $('#chMail', el)?.addEventListener('click', () => editOwner(() => cuahang(el), true));
   $('#logout', el).onclick = async () => {
     if (await confirmBox('Đăng xuất cửa hàng trên thiết bị này?', {ok: 'Đăng xuất'})) logout();
   };
+}
+
+const KEEP_NOTE = 'Lưu càng lâu càng tốn bộ nhớ';
+/** Chủ cửa hàng chọn số ngày lưu video. Rút ngắn là video cũ bị xóa thật nên phải hỏi lại cho rõ */
+function editKeep(el) {
+  const s = session.get(), [lo, hi] = s.keepPick || [15, 90], cur = s.keepDays || 0;
+  const days = [...new Set([15, 30, 45, 60, 90].filter(x => x >= lo && x <= hi).concat(cur >= lo && cur <= hi ? cur : []))].sort((a, b) => a - b);
+  const d = dialog({title: 'Thời gian lưu video', body: `<div class="field"><label>Lưu video trong</label><select class="input" id="kd">${days.includes(cur) ? '' : `<option value="" selected>${cur ? cur + ' ngày' : 'Giữ mãi'} (đang dùng)</option>`}${days.map(x => `<option value="${x}" ${x === cur ? 'selected' : ''}>${x} ngày</option>`).join('')}</select>
+      <div class="hint">${KEEP_NOTE}. Đơn gắn cờ luôn được giữ lại.</div></div>`,
+    actions: [{label: 'Hủy'}, {label: 'Lưu', kind: 'pri', onClick: async () => {
+      const v = Number($('#kd', d.body).value);
+      if (!v || v === cur) return;
+      if ((!cur || v < cur) && !await confirmBox(`Chỉ lưu <b>${v} ngày</b>? Video và ảnh cũ hơn ${v} ngày <b>sẽ bị xóa và không lấy lại được</b>, trừ đơn gắn cờ.`, {ok: `Chỉ lưu ${v} ngày`, danger: true})) return false;
+      try {
+        const r = await call('settings', {keepDays: v});
+        session.patch({keepDays: r.keepDays, retentionMonths: r.retentionMonths, keepPick: r.keepPick || null});
+        if ($('#keepTxt', el)) $('#keepTxt', el).textContent = keepText(session.get());
+        toast(`Đã đổi: lưu ${r.keepDays} ngày`);
+      } catch (ex) { toast(ex.message, 'bad'); return false; }
+    }}]});
 }
 
 const savedOwner = s => accounts.list().find(a => (a.role || 'owner') === (s.role || 'owner') && (s.hosted ? a.shopId === s.shopId : a.url === s.url)
@@ -868,7 +904,7 @@ function shopVideo(el) {
   }
   box.innerHTML = `<div class="qgrid">${Object.entries(SHOP_VIDEO).map(([v, p]) => `<button type="button" class="qopt ${cur === v ? 'on' : ''}" data-video="${v}">
       <b>${v}p · ${p.label}</b><span class="xs muted">${p.hint}</span><span class="qmb">~${mbPerMin(p.bitrate).toFixed(0)} MB/phút</span></button>`).join('')}</div>
-    <p class="hint mt-s">Áp dụng cho <b>mọi máy của cửa hàng</b>, máy khác tự nhận trong khoảng 30 phút hoặc khi mở lại app. Máy đang bật camera thì tắt camera rồi bật lại. Video càng nét càng tốn dung lượng của gói.</p>`;
+    <p class="hint mt-s">Áp dụng cho <b>mọi máy của cửa hàng</b>, máy khác tự nhận trong khoảng 30 phút hoặc khi mở lại app. Máy đang bật camera thì tắt camera rồi bật lại. Video càng nét càng tốn bộ nhớ.</p>`;
   $$('[data-video]', box).forEach(b => b.onclick = async () => {
     const v = b.dataset.video;
     if (v === String(settings.get('quality'))) return;

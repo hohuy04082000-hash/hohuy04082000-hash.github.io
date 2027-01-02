@@ -13,7 +13,7 @@ export async function openDevices() {
   const me = deviceId();
   const draw = r => {
     const used = r.devices.filter(x => x.counted).length;
-    d.body.innerHTML = `<p class="small muted">${voHan(r.max) ? 'Gói hiện tại <b>không giới hạn</b> số thiết bị' : `Gói hiện tại cho tối đa <b>${esc(r.max)}</b> thiết bị`} (đang tính <b>${used}</b>).
+    d.body.innerHTML = `<p class="small muted">${voHan(r.max) ? '<b>Không giới hạn</b> số thiết bị' : `Gói hiện tại cho tối đa <b>${esc(r.max)}</b> thiết bị`} (đang tính <b>${used}</b>).
       Gỡ máy không còn dùng để nhường chỗ cho máy mới. Máy bị gỡ cần đăng nhập lại nếu muốn dùng tiếp.<br>
       Lưu ý: trên iPhone, mở bằng Safari và mở app đã cài lên màn hình chính được tính là 2 thiết bị.</p>
       <div class="list mt-s">${r.devices.map(x => `<div class="row" style="padding:10px 0;border-bottom:1px solid var(--line);gap:10px;flex-wrap:nowrap">

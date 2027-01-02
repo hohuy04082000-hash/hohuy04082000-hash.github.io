@@ -62,7 +62,7 @@ function login(box, onDone, {url = '', message = ''} = {}) {
       <button class="btn pri lg block" type="submit">${icon('lock')}Đăng nhập</button>
     </form>
     ${cloudUrlOf() ? `<p class="small muted center mt">Chưa có tài khoản?</p>
-      <button class="btn lg block mt-s" type="button" id="signup">${icon('plus')}Đăng ký dùng thử miễn phí</button>
+      <button class="btn lg block mt-s" type="button" id="signup">${icon('plus')}Đăng ký miễn phí</button>
       <p class="small faint mt-s center">Không cần email. Chỉ cần tên cửa hàng, số điện thoại và mật khẩu.</p>`
     : `<p class="small faint mt center">Chưa có tài khoản cửa hàng? Liên hệ nhà cung cấp để được cấp.</p>`}`;
   $('#signup', box)?.addEventListener('click', () => signup(onDone));
@@ -161,7 +161,7 @@ function signup(onDone) {
         <div class="hint">Đây là <b>tên đăng nhập</b> của cửa hàng (không phân biệt hoa thường, có dấu hay không).</div></div>
       <div class="field"><label>Tên chủ shop</label><input class="input" name="owner" required maxlength="60" placeholder="Họ tên"></div>
       <div class="field"><label>Số điện thoại</label><input class="input" name="phone" type="tel" required maxlength="20" inputmode="tel" placeholder="09xx xxx xxx">
-        <div class="hint">Để nhà cung cấp hỗ trợ và gia hạn cho bạn.</div></div>
+        <div class="hint">Để nhà cung cấp hỗ trợ khi bạn cần.</div></div>
       <div class="field"><label>Mật khẩu quản lý</label><input class="input" name="pw" type="password" required minlength="6" autocomplete="new-password"></div>
       <div class="field"><label>Nhập lại mật khẩu</label><input class="input" name="pw2" type="password" required minlength="6" autocomplete="new-password"></div>
       <div class="hint">Video được lưu an toàn trên kho Google Drive của nhà cung cấp, không tốn bộ nhớ điện thoại.</div>

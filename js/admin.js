@@ -27,6 +27,10 @@ const QUOTA_FEATURES = {
 const PLAN_LIMITS = {trial: {maxOrders: 2000, maxGB: 20}, basic: {maxOrders: 5000, maxGB: 50}, pro: {maxOrders: 30000, maxGB: 300}, unlimited: {maxOrders: 50000, maxGB: 500}};
 const withQuota = f => ({...(f || {}), ...QUOTA_FEATURES});
 let CFG = null; // cấu hình chung đang tải
+let MEM = null; // bảng giá bộ nhớ (chỉ máy chủ đám mây có); null = máy chủ chưa hỗ trợ
+const gbTxt = gb => Number(gb).toLocaleString('vi-VN') + ' GB';
+const gbNum = b => { const v = (b || 0) / 1e9; return v.toLocaleString('vi-VN', {maximumFractionDigits: v < 10 ? 2 : 1}) + ' GB'; };
+const memAll = () => MEM?.mode === 'all';
 let SRV_VER = 0;
 const NEED_SRV = 14; // phiên bản mã máy chủ mà bản ứng dụng này cần
 // Mã máy chủ KHÔNG để công khai trên web: web chỉ có bản mã hóa (Server.gs.enc), máy chủ đã cài đưa khóa giải mã cho quản trị.
@@ -84,7 +88,8 @@ async function api(action, body = {}, opt = {}) {
       (c.newest || []).forEach(x => CLOUD_IDS.add(x.id)); (c.expiring || []).forEach(x => CLOUD_IDS.add(x.id));
       const o = {...g, stores: c.stores || []};
       sumKeys.forEach(k => { o[k] = (g[k] || 0) + (c[k] || 0); });
-      o.expiring = [...(g.expiring || []), ...(c.expiring || [])].sort((x, y) => x.expires - y.expires).slice(0, 10);
+      o.expiring = [...(g.expiring || []), ...(c.expiring || [])].sort((x, y) => (x.endsAt || x.expires) - (y.endsAt || y.expires)).slice(0, 10);
+      Object.assign(o, {memMode: c.memMode || '', paid: c.paid || 0, nearFull: c.nearFull || 0});
       o.newest = [...(g.newest || []), ...(c.newest || [])].sort((x, y) => y.created - x.created).slice(0, 8);
       return o;
     }
@@ -223,10 +228,10 @@ function authScreen(msg, {edit = false} = {}) {
     <section class="auth-hero">
       <div class="brand" style="padding:0">${LOGO}<div><div class="brand-name">Quay & Quản lý đơn</div><div class="brand-sub" style="color:#bfdbfe">Bảng quản trị nhà cung cấp</div></div></div>
       <h1>Quản lý mọi cửa hàng dùng ứng dụng của bạn.</h1>
-      <p>Kích hoạt, gia hạn, khóa tài khoản. Cấp tính năng theo gói. Đổi cấu hình và gửi thông báo tới ứng dụng của khách từ xa.</p>
+      <p>Kích hoạt, khóa tài khoản, đặt giá bộ nhớ. Đổi cấu hình và gửi thông báo tới ứng dụng của khách từ xa.</p>
       <ul class="feat">
         <li>${icon('store')}<div><b>Danh sách cửa hàng</b><br><span style="opacity:.85">Tự ghi nhận khi khách cài đặt, xem thiết bị và số đơn</span></div></li>
-        <li>${icon('shield')}<div><b>Bản quyền & gói</b><br><span style="opacity:.85">Dùng thử, gia hạn, khóa, giới hạn số camera và thiết bị</span></div></li>
+        <li>${icon('shield')}<div><b>Bộ nhớ & giá</b><br><span style="opacity:.85">Giá từng mức, số GB miễn phí, mức dùng của từng cửa hàng</span></div></li>
         <li>${icon('sliders')}<div><b>Cấu hình từ xa</b><br><span style="opacity:.85">Ép cài đặt, thông báo, bắt buộc cập nhật phiên bản</span></div></li>
       </ul>
     </section>
@@ -310,7 +315,7 @@ const ROUTES = {
   'tong-quan': {title: 'Tổng quan', icon: 'chart', render: pOverview},
   'bao-cao': {title: 'Báo cáo', icon: 'bell', render: pReport, cloud: true},
   'cua-hang': {title: 'Cửa hàng', icon: 'store', render: pShops},
-  'goi': {title: 'Gói & tính năng', icon: 'package', render: pPlans},
+  'goi': {title: 'Bộ nhớ & giá', icon: 'package', render: pGia},
   'cau-hinh': {title: 'Cấu hình chung', icon: 'sliders', render: pConfig},
   'thanh-toan': {title: 'Thanh toán', icon: 'qr', render: pPay, cloud: true},
   'kho': {title: 'Kho lưu trữ', icon: 'drive', render: pStores, cloud: true},
@@ -321,7 +326,7 @@ const ROUTES = {
 
 function shell() {
   const nav = Object.entries(ROUTES).filter(([, r]) => !r.cloud || CLOUD).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title}</span></a>`).join('');
-  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'bao-cao' && k !== 'tro-ly' && k !== 'kho' && k !== 'goi' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.split(' ')[0] === 'Gói' ? 'Gói' : r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
+  const navM = Object.entries(ROUTES).filter(([k, r]) => k !== 'nhat-ky' && k !== 'bao-cao' && k !== 'tro-ly' && k !== 'kho' && k !== 'goi' && (!r.cloud || CLOUD)).map(([k, r]) => `<a href="#/${k}" data-r="${k}">${icon(r.icon)}<span>${r.title.replace('Cấu hình chung', 'Cấu hình')}</span></a>`).join('');
   root.innerHTML = `<div class="app">
     <aside class="side">
       <div class="brand">${LOGO}<div><div class="brand-name">Quản trị</div><div class="brand-sub">Nhà cung cấp · ${esc(APP.short)}</div></div></div>
@@ -379,17 +384,17 @@ async function pOverview(page, top) {
       page.innerHTML = `
         ${o.cloudError ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">Không kết nối được máy chủ đám mây: ${esc(o.cloudError)}</div></div>` : ''}
         ${CLOUD ? '<div id="repBox"></div>' : storeAlerts(o.stores)}
-        <div class="row mb adm-quick">${[CLOUD && ['bao-cao', 'bell', 'Báo cáo hàng ngày'], ['goi', 'package', 'Gói & giá'], CLOUD && ['thanh-toan', 'qr', 'Thanh toán'], CLOUD && ['kho', 'drive', 'Kho lưu trữ'], CLOUD && ['tro-ly', 'chat', 'Khách cần gọi'], ['nhat-ky', 'file', 'Nhật ký']].filter(Boolean).map(([h, i, t]) => `<a class="btn sm" href="#/${h}">${icon(i, 's')}${t}</a>`).join('')}</div>
+        <div class="row mb adm-quick">${[CLOUD && ['bao-cao', 'bell', 'Báo cáo hàng ngày'], ['goi', 'package', 'Bộ nhớ & giá'], CLOUD && ['thanh-toan', 'qr', 'Thanh toán'], CLOUD && ['kho', 'drive', 'Kho lưu trữ'], CLOUD && ['tro-ly', 'chat', 'Khách cần gọi'], ['nhat-ky', 'file', 'Nhật ký']].filter(Boolean).map(([h, i, t]) => `<a class="btn sm" href="#/${h}">${icon(i, 's')}${t}</a>`).join('')}</div>
         ${o.pending ? `<div class="alert mb">${icon('clock')}<div class="grow"><b>${o.pending} cửa hàng đang chờ duyệt.</b> <a href="#/cua-hang?st=pending">Xem và kích hoạt</a></div></div>` : ''}
         ${o.outdatedScript ? `<div class="alert warn mb">${icon('alert')}<div class="grow small">${o.outdatedScript} cửa hàng đang dùng mã Google cũ. Ứng dụng của họ sẽ hiện hướng dẫn cập nhật.</div></div>` : ''}
         <div class="grid grid-4 mb">
           ${kpi('store', 'Tổng cửa hàng', fmtNum(o.total), `+${o.newThisMonth} trong tháng này`, '#/cua-hang')}
-          ${kpi('shield', 'Đang dùng (trả phí)', fmtNum(o.active), `${o.trial} đang dùng thử`, '#/cua-hang?st=active')}
-          ${kpi('alert', 'Hết hạn / bị khóa', fmtNum((o.expired || 0) + (o.locked || 0)), `${o.expiring.length} sắp hết hạn trong 7 ngày`, '#/cua-hang?st=expired')}
+          ${o.memMode === 'all' ? kpi('shield', 'Đang mua bộ nhớ', fmtNum(o.paid), `${o.nearFull} sắp đầy bộ nhớ`, '#/cua-hang') : kpi('shield', 'Đang dùng (trả phí)', fmtNum(o.active), `${o.trial} đang dùng thử`, '#/cua-hang?st=active')}
+          ${kpi('alert', o.memMode === 'all' ? 'Bị khóa' : 'Hết hạn / bị khóa', fmtNum((o.expired || 0) + (o.locked || 0)), `${o.expiring.length} ${o.memMode === 'all' ? 'sắp hết hạn bộ nhớ' : 'sắp hết hạn'} trong 7 ngày`, `#/cua-hang?st=${o.memMode === 'all' ? 'locked' : 'expired'}`)}
           ${kpi('wifi', 'Hoạt động 24 giờ', fmtNum(o.online24h), `${fmtNum(o.devices)} thiết bị · ${fmtNum(o.ordersMonth)} đơn tháng này`)}
         </div>
         <div class="grid grid-11">
-          ${card('Sắp hết hạn', o.expiring.length ? miniList(o.expiring, s => `<span class="pill ${s.daysLeft <= 2 ? 'bad' : 'warn'}">${daysTxt(s.daysLeft)}</span>`) : '<p class="small muted">Không có cửa hàng nào sắp hết hạn.</p>')}
+          ${card(o.memMode === 'all' ? 'Bộ nhớ đã mua sắp hết hạn' : 'Sắp hết hạn', o.expiring.length ? miniList(o.expiring, s => `<span class="pill ${s.daysLeft <= 2 ? 'bad' : 'warn'}">${daysTxt(s.daysLeft)}</span>`) : '<p class="small muted">Không có cửa hàng nào sắp hết hạn.</p>')}
           ${card('Mới đăng ký', o.newest.length ? miniList(o.newest, s => `${pill(s.effStatus)}<div class="xs faint mt-s">${relDay(s.created)}</div>`) : '<p class="small muted">Chưa có cửa hàng nào. Khi khách cài đặt ứng dụng, cửa hàng sẽ tự xuất hiện ở đây.</p>')}
         </div>`;
       $$('[data-shop]', page).forEach(el => el.onclick = () => openShop(el.dataset.shop, () => load()));
@@ -426,25 +431,25 @@ async function pShops(page, top) {
   function draw() {
     $$('#ft [data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === st));
     const stOk = (s, k) => !k || (k === 'old' ? s.kind !== 'cloud' : s.effStatus === k);
-    FILTERS.forEach(([k]) => { const el = $(`[data-n="${k}"]`); if (el) el.textContent = shops.filter(s => stOk(s, k)).length; });
+    FILTERS.forEach(([k]) => { const el = $(`[data-n="${k}"]`); if (!el) return; const n = shops.filter(s => stOk(s, k)).length; el.textContent = n; el.parentElement.classList.toggle('hide', memAll() && !n && k !== st && ['trial', 'expired'].includes(k)); });
     const list = shops.filter(s => stOk(s, st) &&
       (!q || [s.name, s.email, s.id, s.note, s.contact, s.phone, s.owner?.name].join(' ').toLowerCase().includes(q)));
     const res = $('#res');
     if (!res) return;
     if (!list.length) { res.innerHTML = `<div class="card empty">${icon('store', 'xl')}<h3>${shops.length ? 'Không có cửa hàng phù hợp' : 'Chưa có cửa hàng nào'}</h3><p>${shops.length ? 'Thử bỏ bộ lọc hoặc từ khóa.' : 'Bấm <b>Tạo cửa hàng</b> để cấp tài khoản cho khách.'}</p></div>`; return; }
     res.innerHTML = `<div class="card adm-table shop-table"><table class="table"><thead><tr>
-      <th>Cửa hàng</th><th>Gói</th><th>Trạng thái</th><th>Hạn dùng</th><th class="num">Thiết bị</th><th class="num">Đơn tháng</th><th>Hoạt động</th></tr></thead><tbody>
+      <th>Cửa hàng</th><th>${memAll() ? 'Bộ nhớ' : 'Gói'}</th><th>Trạng thái</th><th>Hạn dùng</th><th class="num">Thiết bị</th><th class="num">Đơn tháng</th><th>Hoạt động</th></tr></thead><tbody>
       ${list.map(s => `<tr data-shop="${esc(s.id)}">
         <td><div class="row nowrap" style="gap:10px"><div class="avatar">${esc(initialsOf(s.name))}</div><div style="min-width:0"><b>${esc(s.name || 'Chưa đặt tên')}</b> ${s.kind === 'cloud' || !CLOUD ? '' : '<span class="pill warn">Loại cũ</span>'}<div class="xs faint">${esc(s.email || (s.kind === 'cloud' ? [s.owner?.name, s.phone].filter(Boolean).join(' · ') : '') || s.id.slice(0, 8))}</div></div></div></td>
-        <td>${esc(s.planName || s.plan)}</td><td>${pill(s.effStatus)}</td>
-        <td><div class="small">${s.expires ? fmtDate(s.expires) : '—'}</div><div class="xs ${s.daysLeft != null && s.daysLeft <= 7 ? '' : 'faint'}" style="${s.daysLeft != null && s.daysLeft <= 7 ? 'color:var(--bad)' : ''}">${daysTxt(s.daysLeft)}</div></td>
+        <td>${esc(s.planName || s.plan)}${s.stored == null ? '' : `<div class="xs ${s.mem && !s.mem.unl && s.stored >= s.mem.gb * 8e8 ? '' : 'faint'}" ${s.mem && !s.mem.unl && s.stored >= s.mem.gb * 8e8 ? 'style="color:var(--bad)"' : ''}>đang lưu ${gbNum(s.stored)}</div>`}</td><td>${pill(s.effStatus)}</td>
+        <td><div class="small">${(s.endsAt ?? s.expires) ? fmtDate(s.endsAt ?? s.expires) : '—'}</div><div class="xs ${s.daysLeft != null && s.daysLeft <= 7 ? '' : 'faint'}" style="${s.daysLeft != null && s.daysLeft <= 7 ? 'color:var(--bad)' : ''}">${daysTxt(s.daysLeft)}</div></td>
         <td class="num">${s.devices}</td><td class="num">${fmtNum(s.month)}</td><td class="small muted">${seenTxt(s.seen)}</td></tr>`).join('')}
       </tbody></table></div>`;
     $$('[data-shop]', res).forEach(tr => tr.onclick = () => openShop(tr.dataset.shop, () => load()));
   }
   async function load(btn) {
     setBusy(btn, true);
-    try { const d = await api('shops'); shops = d.shops; draw(); if (d.cloudError) toast('Máy chủ đám mây: ' + d.cloudError, 'bad', 5000); }
+    try { const [d] = await Promise.all([api('shops'), ensureConfig().catch(() => null)]); shops = d.shops; draw(); if (d.cloudError) toast('Máy chủ đám mây: ' + d.cloudError, 'bad', 5000); }
     catch (e) { $('#res').innerHTML = `<div class="card empty">${icon('alert', 'xl')}<h3>Không tải được</h3><p>${esc(e.message)}</p></div>`; }
     finally { setBusy(btn, false); }
   }
@@ -453,10 +458,33 @@ async function pShops(page, top) {
 }
 
 async function ensureConfig() {
-  if (!CFG) { const d = await api('configGet'); CFG = d.config; FEATURES = withQuota(d.features || FEATURES); }
+  if (!CFG) {
+    const [d, c] = await Promise.all([api('configGet'), CLOUD ? cloudApi('configSync', {}).catch(() => null) : null]);
+    CFG = d.config; FEATURES = withQuota(d.features || FEATURES); MEM = c?.config?.mem || null;
+  }
   return CFG;
 }
 
+/** Ô bộ nhớ trong trang một cửa hàng (thay cho ô Bản quyền khi tính tiền theo bộ nhớ) */
+function memShop(s, M) {
+  const opts = [['free', `Miễn phí ${gbTxt(MEM.freeGB)}`], ...MEM.tiers.map(t => ['gb:' + t.gb, `${gbTxt(t.gb)} · ${money(t.price)}/tháng`])];
+  const cur = s.plan === 'trial' && s.expires ? 'free' : s.plan; // đang dùng thử theo cách cũ: nay là mức miễn phí
+  if (!opts.some(o => o[0] === cur)) opts.push([s.plan, /^gb:/.test(s.plan) ? `${gbTxt(s.plan.slice(3))} (không còn bán)` : `Gói cũ: ${CFG.plans[s.plan]?.name || s.plan}${s.expires ? '' : ' · không giới hạn'}`]);
+  const st = s.status === 'trial' ? 'active' : s.status;
+  return `<div class="form">
+    ${usageBar('Đang lưu', s.stored || 0, M.unl ? 0 : M.gb * 1e9, gbNum)}
+    <div class="grid grid-2">
+      <div class="field"><label>Mức bộ nhớ</label><select class="input" id="plan">${opts.map(([k, t]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      <div class="field"><label>Trạng thái</label><select class="input" id="status">${[['active', 'Đang dùng'], ['locked', 'Khóa'], ['pending', 'Chờ duyệt']].map(([k, t]) => `<option value="${k}" ${k === st ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label>Hạn của bộ nhớ đã mua</label><div class="row nowrap"><input class="input" type="date" id="expires" value="${cur === 'free' ? '' : dateInput(s.expires)}"><button class="btn sm" id="noExp" title="Không thời hạn">∞</button></div>
+      <div class="hint">Mức miễn phí không có hạn. Với mức đã mua, để trống = dùng mãi. Hết hạn thì về mức miễn phí, app vẫn quay bình thường.</div></div>
+    <div class="row">${[30, 90, 180, 365].map(n => `<button class="btn sm" data-ext="${n}">${icon('plus', 's')}${n === 365 ? '1 năm' : n + ' ngày'}</button>`).join('')}</div>
+    <div class="field"><label>Cấp riêng cho cửa hàng này (GB)</label><input class="input" type="number" min="0" step="1" inputmode="numeric" id="memOwn" value="${s.features?.memGB ?? ''}" placeholder="Để trống: theo mức ở trên">
+      <div class="hint">Tặng thêm chỗ, không có hạn. Ghi <b>0</b> = không giới hạn bộ nhớ.</div></div>
+    <div class="row"><button class="btn pri" id="saveMem">${icon('check')}Lưu bộ nhớ</button>
+      ${s.status === 'locked' ? `<button class="btn" id="unlock">${icon('lock')}Mở khóa</button>` : `<button class="btn danger" id="lock">${icon('lock')}Khóa ngay</button>`}</div></div>`;
+}
 async function openShop(id, onChange) {
   const d = dialog({title: 'Cửa hàng', size: 'wide', body: `<div class="center" style="padding:40px"><span class="spin"></span></div>`});
   let data;
@@ -466,13 +494,13 @@ async function openShop(id, onChange) {
 
   function draw() {
     const s = data.shop, L = s.license, devs = data.devices;
-    const plan = CFG.plans[s.plan] || {features: {}};
+    const plan = CFG.plans[s.plan] || {features: {}}, M = MEM && s.mem ? s.mem : null; // M: cửa hàng tính theo bộ nhớ
     d.el.querySelector('.dialog-head h2').innerHTML = `${esc(s.name || 'Chưa đặt tên')} ${pill(L.status)}`;
     d.body.innerHTML = `${CLOUD && s.kind !== 'cloud' ? `<div class="alert warn mb">${icon('info')}<div class="grow small"><b>Cửa hàng loại cũ.</b> Khi chủ cửa hàng mở app bản mới, đơn hàng, chi nhánh, nhân viên tự chuyển sang loại mới, tên và mật khẩu giữ nguyên. Video cũ được chép dần sang kho của bạn.
         <div class="mt-s"><button class="btn sm" id="okMove">Cho phép chuyển</button> <span class="muted">chỉ cần bấm nếu cửa hàng đã mở app mà chưa chuyển</span></div></div></div>` : ''}
     <div class="grid grid-2 adm-detail">
       <div>
-        ${card('Bản quyền', `
+        ${M ? card('Bộ nhớ', memShop(s, M)) : card('Bản quyền', `
           <div class="form">
             <div class="grid grid-2">
               <div class="field"><label>Gói</label><select class="input" id="plan">${Object.entries(CFG.plans).map(([k, p]) => `<option value="${esc(k)}" ${k === s.plan ? 'selected' : ''}>${esc(p.name)} · ${money(p.price)}</option>`).join('')}</select></div>
@@ -491,8 +519,8 @@ async function openShop(id, onChange) {
           </div>`)}
         ${card('Số ngày lưu video', `<div class="field"><label>Lưu video và ảnh trong (ngày)</label>
             <div class="row nowrap"><input class="input" type="number" inputmode="numeric" id="keepDays" min="1" max="3650" value="${keepOwnOf(s) || ''}" placeholder="${s.kind === 'cloud' ? `Mặc định ${s.keepDefault || 90} ngày` : 'Giữ mãi'}"><button class="btn" id="saveKeep">${icon('check')}Lưu</button></div>
-            <div class="hint">Để trống = ${s.kind === 'cloud' ? `theo mặc định chung (${s.keepDefault || 90} ngày)` : 'giữ mãi, không tự xóa'}. Quá hạn thì tự xóa; đơn <b>gắn cờ</b> luôn được giữ, đơn đánh dấu sao vẫn xóa. Cửa hàng chỉ xem, không đổi được.</div></div>`)}
-        ${card('Tính năng riêng cho cửa hàng này', `<p class="small muted">Để "Theo gói" thì dùng tính năng của gói <b>${esc(plan.name || s.plan)}</b>. Chọn giá trị khác để ghi đè riêng.</p>
+            <div class="hint">Để trống = ${s.kind === 'cloud' ? `theo mặc định chung (${s.keepDefault || 90} ngày)` : 'giữ mãi, không tự xóa'}. Quá hạn thì tự xóa; đơn <b>gắn cờ</b> luôn được giữ, đơn đánh dấu sao vẫn xóa. ${M ? 'Chủ cửa hàng tự chọn được từ 15 đến 90 ngày.' : 'Cửa hàng chỉ xem, không đổi được.'}</div></div>`)}
+        ${M ? '' : card('Tính năng riêng cho cửa hàng này', `<p class="small muted">Để "Theo gói" thì dùng tính năng của gói <b>${esc(plan.name || s.plan)}</b>. Chọn giá trị khác để ghi đè riêng.</p>
           <div id="feat">${featureEditor(s.features, {base: {...(PLAN_LIMITS[s.plan] || {maxOrders: 0, maxGB: 0}), ...plan.features}})}</div>
           <button class="btn mt" id="saveFeat">${icon('check')}Lưu tính năng</button>`)}
         ${card('Cấu hình ép buộc riêng', `<p class="small muted">Áp dụng cho mọi thiết bị của cửa hàng này, ghi đè cấu hình chung. Nhân viên không đổi được.</p>
@@ -515,7 +543,7 @@ async function openShop(id, onChange) {
             <div class="field"><label>SĐT quản lý</label><input class="input" id="ownerPhone" type="tel" value="${esc(s.owner?.phone || '')}" maxlength="30"></div></div>
             ${s.kind === 'cloud' ? '' : `<div class="field"><label>Email Google Drive lưu video</label><input class="input" id="email" type="email" value="${esc(s.email)}" placeholder="vd: cuahang@gmail.com" autocapitalize="off"><div class="hint">Đổi email thì Drive cũ bị ngắt, video mới lưu vào Drive của email mới sau khi chủ email kết nối. Video cũ vẫn nằm ở Drive cũ. Nhân viên, đơn hàng và cài đặt giữ nguyên.</div></div>`}` : ''}
           <div class="field"><label>Liên hệ khách (SĐT, Zalo…)</label><input class="input" id="contact" value="${esc(s.contact)}" maxlength="200"></div>
-          <div class="field"><label>Ghi chú nội bộ</label><textarea class="input" id="note" maxlength="1000" placeholder="Chỉ bạn thấy. Ví dụ: đã chuyển khoản 12/2, gói 1 năm">${esc(s.note)}</textarea></div>
+          <div class="field"><label>Ghi chú nội bộ</label><textarea class="input" id="note" maxlength="1000" placeholder="Chỉ bạn thấy. Ví dụ: đã chuyển khoản 12/2, mua 1 năm">${esc(s.note)}</textarea></div>
           <button class="btn" id="saveInfo">${icon('check')}Lưu thông tin</button>
         </div>`)}
         ${s.kind === 'hosted' || s.kind === 'cloud' ? card(s.kind === 'cloud' ? 'Tài khoản' : 'Tài khoản & Google Drive', `<div class="list">
@@ -552,11 +580,18 @@ async function openShop(id, onChange) {
       try { await cloudApi('oldReg', {shops: [s], allow: s.id}); toast('Đã cho phép. Bảo chủ cửa hàng mở lại app'); } catch (ex) { toast(ex.message, 'bad'); } finally { setBusy(btn, false); }
     });
     $('#noExp', b).onclick = () => { $('#expires', b).value = ''; };
-    $('#saveLic', b).onclick = e => {
+    $('#saveMem', b)?.addEventListener('click', e => {
+      const v = $('#expires', b).value, own = $('#memOwn', b).value.trim(), pl = $('#plan', b).value;
+      if (own && !(+own >= 0 && +own <= 1e5)) return toast('Số GB cấp riêng không hợp lệ', 'bad');
+      const {memGB, ...rest} = s.features || {};
+      upd(e.currentTarget, {plan: pl, status: $('#status', b).value, expires: v && pl !== 'free' ? new Date(v + 'T23:59:59').getTime() : 0, features: own === '' ? rest : {...rest, memGB: +own}}, 'Đã lưu bộ nhớ');
+    });
+    $('#saveLic', b)?.addEventListener('click', e => {
       const v = $('#expires', b).value;
       upd(e.currentTarget, {plan: $('#plan', b).value, status: $('#status', b).value, expires: v ? new Date(v + 'T23:59:59').getTime() : 0}, 'Đã lưu bản quyền');
-    };
-    $$('[data-ext]', b).forEach(x => x.onclick = e => run(e.currentTarget, () => api('shopExtend', {shopId: id, days: +x.dataset.ext, plan: $('#plan', b).value}), `Đã gia hạn ${x.dataset.ext} ngày`));
+    });
+    $$('[data-ext]', b).forEach(x => x.onclick = e => M && $('#plan', b).value === 'free' ? toast('Chọn mức bộ nhớ trước rồi mới cộng ngày', 'warn', 4000)
+      : M && !s.expires && $('#plan', b).value === s.plan ? toast('Mức này đang dùng mãi, không cần cộng ngày', 'warn', 4000) : run(e.currentTarget, () => api('shopExtend', {shopId: id, days: +x.dataset.ext, plan: $('#plan', b).value}), `Đã gia hạn ${x.dataset.ext} ngày`));
     $('#lock', b)?.addEventListener('click', async e => {
       if (!await confirmBox(`Khóa <b>${esc(s.name)}</b>? Mọi thiết bị của cửa hàng sẽ không dùng được ứng dụng (trong tối đa 30 phút). Video trên Drive của họ không bị ảnh hưởng.`, {danger: true, ok: 'Khóa'})) return;
       upd(e.target.closest('button'), {status: 'locked'}, 'Đã khóa cửa hàng');
@@ -569,7 +604,7 @@ async function openShop(id, onChange) {
       if (next && (!old || next < old) && !await confirmBox(`Đổi thời gian lưu của <b>${esc(s.name)}</b> còn <b>${next} ngày</b>? Video và ảnh cũ hơn ${next} ngày sẽ <b>bị xóa</b>, trừ đơn gắn cờ.`, {danger: true, ok: 'Đổi'})) return;
       upd(btn, {keepDays: d || 0}, 'Đã lưu số ngày lưu video');
     };
-    $('#saveFeat', b).onclick = e => upd(e.currentTarget, {features: readFeatureEditor($('#feat', b))}, 'Đã lưu tính năng');
+    $('#saveFeat', b)?.addEventListener('click', e => upd(e.currentTarget, {features: {...readFeatureEditor($('#feat', b)), ...(s.features?.memGB != null ? {memGB: s.features.memGB} : {})}}, 'Đã lưu tính năng'));
     $('#saveCfg', b).onclick = e => upd(e.currentTarget, {config: {...readConfigEditor($('#cfg', b)), ...(s.config?.keepDays != null ? {keepDays: s.config.keepDays} : {}), ...(s.config?.skin ? {skin: s.config.skin} : {}), ...(s.config?.ban ? {ban: s.config.ban} : {})}}, 'Đã lưu cấu hình');
     $('#saveInfo', b).onclick = async e => {
       const btn = e.currentTarget;
@@ -652,16 +687,16 @@ const appBase = () => location.origin + location.pathname.replace(/[^/]*$/, '');
 const connectUrl = c => appBase() + 'ket-noi.html?c=' + c;
 
 function createShop(onDone) {
-  const plans = CFG?.plans ? Object.entries(CFG.plans) : [];
+  const plans = memAll() ? [['free', {name: 'Miễn phí ' + gbTxt(MEM.freeGB)}], ...MEM.tiers.map(t => ['gb:' + t.gb, {name: gbTxt(t.gb)}])] : CFG?.plans ? Object.entries(CFG.plans) : [];
   const d = dialog({
     title: 'Tạo cửa hàng mới',
     body: `<form class="form" id="cs" autocomplete="off">
       <div class="field"><label>Tên cửa hàng</label><input class="input" name="name" required minlength="2" maxlength="80" placeholder="vd: Shop Mẹ Bắp"><div class="hint">Đây là <b>tài khoản đăng nhập</b> của cửa hàng. Không trùng với cửa hàng khác.</div></div>
       <div class="grid grid-2">
         <div class="field"><label>Mật khẩu quản lý</label><input class="input" name="pw" type="text" required minlength="6" autocomplete="off" autocapitalize="off"></div>
-        <div class="field"><label>Gói</label><select class="input" name="plan">${plans.map(([k, p]) => `<option value="${esc(k)}" ${k === CFG.defaultPlan ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>${memAll() ? 'Bộ nhớ' : 'Gói'}</label><select class="input" name="plan">${plans.map(([k, p]) => `<option value="${esc(k)}" ${k === (memAll() ? 'free' : CFG.defaultPlan) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       </div>
-      <div class="field"><label>Thời hạn</label><select class="input" name="days">${[[0, 'Theo số ngày dùng thử'], [30, '30 ngày'], [90, '90 ngày'], [180, '180 ngày'], [365, '1 năm']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
+      <div class="field"><label>Thời hạn${memAll() ? ' của bộ nhớ đã mua' : ''}</label><select class="input" name="days">${[...(memAll() ? [] : [[0, 'Theo số ngày dùng thử']]), [30, '30 ngày'], [90, '90 ngày'], [180, '180 ngày'], [365, '1 năm']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
       <div class="grid grid-2">
         <div class="field"><label>Người quản lý</label><input class="input" name="ownerName" maxlength="60" placeholder="Họ tên"></div>
         <div class="field"><label>SĐT quản lý</label><input class="input" name="ownerPhone" type="tel" maxlength="30"></div>
@@ -726,11 +761,57 @@ async function oauthCard(box) {
   try { draw(await api('oauthGet')); } catch (e) { box.innerHTML = ''; }
 }
 
-// ================================================================ gói & tính năng
-async function pPlans(page, top) {
-  refreshBtn(top, async () => { CFG = null; await pPlans(page, top); });
+// ================================================================ bộ nhớ & giá
+const MEM_MODE = {off: ['Chưa áp dụng', 'Vẫn bán theo gói như trước.'], thu: ['Chỉ cửa hàng dùng thử bản mới', 'Những cửa hàng bạn đã bật ở Cấu hình → Bản dùng thử.'], all: ['Mọi cửa hàng', 'Mở hết tính năng cho tất cả, chỉ tính tiền bộ nhớ.']};
+async function pGia(page, top) {
+  const again = async () => { CFG = null; await pGia(page, top); };
+  refreshBtn(top, again);
   page.innerHTML = skeleton(4);
   await ensureConfig();
+  if (!MEM) {
+    page.innerHTML = `${CLOUD ? `<div class="alert warn mb">${icon('alert')}<div class="small grow">Chưa đọc được bảng giá bộ nhớ: máy chủ chưa có bản mới, hoặc đang mất mạng.</div></div>` : ''}<div id="goiCu"></div>`;
+    return pPlans($('#goiCu', page));
+  }
+  page.innerHTML = `<div id="memBox"></div>
+    <details class="card" ${memAll() ? '' : 'open'}><summary style="padding:16px;cursor:pointer;font-weight:650">Các gói cũ ${memAll() ? '(không còn bán, chỉ giữ cho cửa hàng đã mua tới hết hạn)' : '(đang bán)'}</summary><div class="card-body" id="goiCu"></div></details>`;
+  memEditor($('#memBox', page), again);
+  await pPlans($('#goiCu', page));
+}
+function memEditor(box, again) {
+  let tiers = MEM.tiers.map(t => ({...t}));
+  const row = (t, i) => `<div class="row nowrap mb" data-tier="${i}"><input class="input" type="number" min="1" step="1" inputmode="numeric" data-gb value="${t.gb || ''}" aria-label="Số GB" style="flex:0 0 84px;width:84px;padding-left:10px;padding-right:4px"><span class="small muted">GB</span>
+    <input class="input" type="number" min="1000" step="1000" inputmode="numeric" data-price value="${t.price || ''}" aria-label="Giá mỗi tháng" style="flex:1 1 90px;min-width:90px;padding-left:10px;padding-right:4px"><span class="small muted nowrap">đ</span><button class="btn icon sm ghost" data-xoa="${i}" title="Bỏ mức này">${icon('trash', 's')}</button></div>`;
+  const read = () => { tiers = $$('[data-tier]', box).map(r => ({gb: +$('[data-gb]', r).value, price: +$('[data-price]', r).value})); };
+  const draw = () => {
+    $('#tiers', box).innerHTML = tiers.map(row).join('');
+    $$('[data-xoa]', box).forEach(b => b.onclick = () => { read(); tiers.splice(+b.dataset.xoa, 1); draw(); });
+  };
+  box.innerHTML = card('Giá bộ nhớ', `<div class="form">
+      <p class="small muted" style="margin:0">Mọi tính năng miễn phí, không giới hạn. Khách chỉ trả tiền cho chỗ chứa video. Sửa ở đây thì app, trợ lý và báo cáo tự theo.</p>
+      <div class="field"><label>Các mức đang bán (GB và giá mỗi tháng)</label><div id="tiers"></div><button class="btn sm" id="addTier">${icon('plus', 's')}Thêm mức</button>
+        <div class="hint">Sửa giá hay bỏ một mức không ảnh hưởng khách đã mua: họ giữ đúng số GB tới hết hạn. Giảm giá khi trả trước đặt ở mục <a href="#/thanh-toan">Thanh toán</a>.</div></div>
+      <div class="grid grid-2">
+        <div class="field"><label>Miễn phí mỗi cửa hàng (GB)</label><input class="input" type="number" min="0" step="1" inputmode="numeric" id="mFree" value="${MEM.freeGB}"><div class="hint">Áp dụng ngay cho mọi cửa hàng, cả cửa hàng cũ.</div></div>
+        <div class="field"><label>Đầy rồi vẫn cho tải lên thêm (ngày)</label><input class="input" type="number" min="0" max="60" step="1" inputmode="numeric" id="mGrace" value="${MEM.graceDays}"><div class="hint">Hết số ngày này thì video mới nằm trên máy khách, có chỗ thì tự tải lên.</div></div>
+      </div>
+      <div class="field"><label>Áp dụng cho</label><select class="input" id="mMode">${Object.entries(MEM_MODE).map(([k, [t]]) => `<option value="${k}" ${k === MEM.mode ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="hint" id="mModeTxt"></div></div>
+      <div class="row"><button class="btn pri lg" id="memSave">${icon('check')}Lưu</button></div></div>`);
+  const mode = $('#mMode', box), say = () => { $('#mModeTxt', box).textContent = MEM_MODE[mode.value][1]; };
+  mode.onchange = say; say(); draw();
+  $('#addTier', box).onclick = () => { read(); tiers.push({gb: 0, price: 0}); draw(); };
+  $('#memSave', box).onclick = async e => {
+    const btn = e.currentTarget, v = mode.value, free = $('#mFree', box).value.trim(), grace = $('#mGrace', box).value.trim();
+    read();
+    if (!tiers.length || tiers.some(t => !(t.gb > 0 && t.price > 0))) return toast('Nhập đủ số GB và giá của từng mức', 'bad', 4000);
+    if (free === '' || grace === '') return toast('Nhập số GB miễn phí và số ngày', 'bad', 4000);
+    if (v !== MEM.mode && !await confirmBox(v === 'all' ? `Chuyển <b>mọi cửa hàng</b> sang chỉ tính tiền bộ nhớ? Mỗi cửa hàng có ${gbTxt(free)} miễn phí, mở hết tính năng. Gói không có ngày hết hạn giữ bộ nhớ không giới hạn; gói đã trả tiền giữ nguyên tới hết hạn.` : v === 'thu' ? 'Chỉ cửa hàng được bật bản dùng thử mới chuyển sang tính theo bộ nhớ. Cửa hàng khác không đổi. Tiếp tục?' : 'Quay lại bán theo gói? Cửa hàng đã đăng ký hoặc đã mua theo bộ nhớ vẫn giữ cách tính bộ nhớ.', {ok: 'Áp dụng', danger: v === 'all'})) return;
+    if (+free < MEM.freeGB && !await confirmBox(`Giảm phần miễn phí từ ${gbTxt(MEM.freeGB)} còn <b>${gbTxt(free)}</b>? Cửa hàng đang lưu nhiều hơn sẽ thấy báo đầy. Không video nào bị xóa vì việc này.`, {ok: 'Giảm', danger: true})) return;
+    setBusy(btn, true);
+    try { await cloudApi('configSync', {config: {mem: {mode: v, freeGB: +free, graceDays: +grace, tiers}}}); toast('Đã lưu giá bộ nhớ'); await again(); }
+    catch (ex) { toast(ex.message, 'bad', 6000); setBusy(btn, false); }
+  };
+}
+async function pPlans(page) {
   let plans = JSON.parse(JSON.stringify(CFG.plans));
   // gói chưa đặt hạn mức tháng: hiện con số mặc định đang áp dụng
   Object.entries(plans).forEach(([k, p]) => { p.features = p.features || {}; Object.keys(QUOTA_FEATURES).forEach(q => { if (p.features[q] == null) p.features[q] = PLAN_LIMITS[k]?.[q] ?? 0; }); });
@@ -894,13 +975,14 @@ async function pConfig(page, top) {
     <div>
       ${card('Khách hàng mới', `<div class="form">
         <div class="grid grid-2">
-          <div class="field"><label>Số ngày dùng thử</label><input class="input" type="number" min="0" max="365" id="trialDays" value="${c.trialDays}"></div>
-          <div class="field"><label>Gói khi đăng ký</label><select class="input" id="defaultPlan">${Object.entries(c.plans).map(([k, p]) => `<option value="${esc(k)}" ${k === c.defaultPlan ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+          ${memAll() ? `<div class="alert" style="grid-column:1/-1">${icon('info')}<div class="small">Đang chỉ tính tiền bộ nhớ: cửa hàng mới được miễn phí ${gbTxt(MEM.freeGB)}, không có ngày dùng thử. Sửa ở <a href="#/goi">Bộ nhớ & giá</a>.</div></div>` : ''}
+          <div class="field ${memAll() ? 'hide' : ''}"><label>Số ngày dùng thử</label><input class="input" type="number" min="0" max="365" id="trialDays" value="${c.trialDays}"></div>
+          <div class="field ${memAll() ? 'hide' : ''}"><label>Gói khi đăng ký</label><select class="input" id="defaultPlan">${Object.entries(c.plans).map(([k, p]) => `<option value="${esc(k)}" ${k === c.defaultPlan ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
         </div>
-        <label class="switch"><div><div style="font-weight:600">Tự động cho dùng thử</div><div class="hint">Tắt: cửa hàng mới phải chờ bạn duyệt mới dùng được</div></div><input type="checkbox" id="autoApprove" ${c.autoApprove ? 'checked' : ''}></label>
+        <label class="switch"><div><div style="font-weight:600">Tự duyệt cửa hàng mới</div><div class="hint">Tắt: cửa hàng mới phải chờ bạn duyệt mới dùng được</div></div><input type="checkbox" id="autoApprove" ${c.autoApprove ? 'checked' : ''}></label>
       </div>`)}
-      ${card('Khi hết hạn và mất mạng', `<div class="form">
-        <div class="field"><label>Khi hết hạn</label><select class="input" id="expiredMode">
+      ${card(memAll() ? 'Khi mất mạng' : 'Khi hết hạn và mất mạng', `<div class="form">
+        <div class="field ${memAll() ? 'hide' : ''}"><label>Khi hết hạn</label><select class="input" id="expiredMode">
           <option value="readonly" ${c.expiredMode === 'readonly' ? 'selected' : ''}>Chỉ xem, tìm video cũ · không quay mới (khuyên dùng)</option>
           <option value="lock" ${c.expiredMode === 'lock' ? 'selected' : ''}>Khóa toàn bộ ứng dụng</option></select></div>
         <div class="field"><label>Cho dùng khi không kết nối được máy chủ quản lý</label><select class="input" id="offlineGraceDays">${[1, 3, 7, 14, 30].map(n => `<option value="${n}" ${+c.offlineGraceDays === n ? 'selected' : ''}>${n} ngày</option>`).join('')}</select>
@@ -969,7 +1051,7 @@ async function cloudCard(box) {
   box.innerHTML = card('Khách tự đăng ký (máy chủ đám mây)', `<div class="form">
     <label class="switch"><div><div style="font-weight:600">Cho khách tự đăng ký</div><div class="hint">Khách bấm <b>Đăng ký cửa hàng mới</b> trên app, không cần email. Video lưu vào <a href="#/kho">kho lưu trữ</a> của bạn.</div></div><input type="checkbox" id="cSign" ${c.cloudSignup !== false ? 'checked' : ''}></label>
     <div class="field"><label>Số ngày lưu video (mặc định chung)</label><input class="input" type="number" inputmode="numeric" id="cKeep" min="1" max="3650" value="${keep0}">
-      <div class="hint">Áp dụng cho mọi cửa hàng chưa đặt riêng (đặt riêng trong từng cửa hàng). Video cũ hơn bị xóa hẳn khỏi kho, trừ đơn gắn cờ. Cửa hàng không tự đổi được.</div></div>
+      <div class="hint">Áp dụng cho mọi cửa hàng chưa đặt riêng (đặt riêng trong từng cửa hàng). Video cũ hơn bị xóa hẳn khỏi kho, trừ đơn gắn cờ. ${c.mem && c.mem.mode !== 'off' ? 'Cửa hàng tính theo bộ nhớ tự chọn được từ 15 đến 90 ngày.' : 'Cửa hàng không tự đổi được.'}</div></div>
     <button class="btn" id="cSave">${icon('check')}Lưu</button></div>`);
   $('#cSave', box).onclick = async e => {
     const btn = e.currentTarget, d = +$('#cKeep', box).value;
@@ -1114,7 +1196,7 @@ async function pPay(page, top) {
       const p = cf.pay, hook = CLOUD.replace(/\/?$/, '/') + 'sepay';
       const ready = p.on && p.bin && p.acc && p.accName;
       page.innerHTML = `
-        ${!ready ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Chưa bật thanh toán trong ứng dụng.</b> Nhập tài khoản ngân hàng nhận tiền bên dưới rồi bật lên: khách sẽ thấy nút <b>Gia hạn ngay</b>, quét mã QR là chuyển khoản được.</div></div>` : ''}
+        ${!ready ? `<div class="alert warn mb">${icon('alert')}<div class="grow small"><b>Chưa bật thanh toán trong ứng dụng.</b> Nhập tài khoản ngân hàng nhận tiền bên dưới rồi bật lên: khách sẽ thấy nút mua ngay trong app, quét mã QR là chuyển khoản được.</div></div>` : ''}
         ${d.unmatched ? `<div class="alert bad mb">${icon('alert')}<div class="grow small">Có <b>${d.unmatched}</b> khoản tiền vào cần xử lý (khách ghi sai nội dung, hoặc chuyển thừa cho mã đã trả: gán sang mã khác hoặc hoàn tiền cho khách). Xem ở mục <b>Tiền vào tài khoản</b> bên dưới.</div></div>` : ''}
         <div class="grid grid-4 mb">
           <div class="card kpi"><div class="label small muted">${icon('chart', 's')}Doanh thu tháng này</div><div class="val">${money(d.month.total)}</div><div class="sub">${d.month.count} lượt thanh toán</div></div>
@@ -1129,10 +1211,10 @@ async function pPay(page, top) {
           </div>
           <div class="field"><label>Tên chủ tài khoản</label><input class="input" id="pName" value="${esc(p.accName)}" placeholder="VD: NGUYEN VAN A"><div class="hint">Viết đúng như trên thẻ ngân hàng (không dấu). Khách sẽ thấy tên này khi chuyển khoản.</div></div>
           <div class="field"><label>Giảm giá khi trả trước (%)</label><div class="grid grid-3">${[3, 6, 12].map(m => `<div><div class="xs muted">${m} tháng</div><input class="input" type="number" min="0" max="50" data-disc="${m}" value="${esc((p.disc || {})[m] || 0)}"></div>`).join('')}</div>
-            <div class="hint">Giá mỗi tháng lấy theo mục <a href="#/goi">Gói & tính năng</a>. VD giá 199.000đ, 12 tháng giảm 15% → khách trả 2.029.800đ, làm tròn 2.030.000đ.</div></div>
-          <label class="switch"><div><div style="font-weight:600">Cho khách tự thanh toán trong ứng dụng</div><div class="hint">Áp dụng cho cửa hàng tự đăng ký (☁ Đám mây). Cửa hàng khác gia hạn tay như trước.</div></div><input type="checkbox" id="pOn" ${p.on ? 'checked' : ''}></label>
+            <div class="hint">Giá mỗi tháng lấy theo mục <a href="#/goi">Bộ nhớ & giá</a>. VD giá 199.000đ, 12 tháng giảm 15% → khách trả 2.029.800đ, làm tròn 2.030.000đ.</div></div>
+          <label class="switch"><div><div style="font-weight:600">Cho khách tự thanh toán trong ứng dụng</div><div class="hint">Áp dụng cho cửa hàng tự đăng ký (☁ Đám mây). Cửa hàng loại cũ thì bạn gia hạn tay.</div></div><input type="checkbox" id="pOn" ${p.on ? 'checked' : ''}></label>
           <div class="row"><button class="btn pri" id="pSave">${icon('check')}Lưu</button></div></div>`)}
-        ${card('Tự động xác nhận tiền về (SePay)', `<p class="small muted">Chưa nối thì khách vẫn quét QR chuyển khoản được, nhưng bạn phải tự bấm <b>Xác nhận</b> ở danh sách bên dưới. Nối <b>SePay</b> (dịch vụ báo biến động số dư, có gói miễn phí) thì tiền về là cửa hàng <b>tự gia hạn</b> trong vài giây, kể cả lúc bạn đang ngủ.</p>
+        ${card('Tự động xác nhận tiền về (SePay)', `<p class="small muted">Chưa nối thì khách vẫn quét QR chuyển khoản được, nhưng bạn phải tự bấm <b>Xác nhận</b> ở danh sách bên dưới. Nối <b>SePay</b> (dịch vụ báo biến động số dư, có gói miễn phí) thì tiền về là cửa hàng <b>tự được cộng</b> trong vài giây, kể cả lúc bạn đang ngủ.</p>
           ${p.hookKey && cf.fail && cf.fail.t > (cf.last || 0) ? `<div class="alert bad mt">${icon('alert')}<div class="small"><b>SePay đã gọi lúc ${fmtDateTime(cf.fail.t)} nhưng bị từ chối:</b> ${{nokey: 'SePay chưa gửi API Key. Trong webhook của SePay chọn Kiểu chứng thực = <b>API Key</b> và dán khóa bên dưới.', scheme: 'Kiểu chứng thực chưa đúng. Chọn <b>API Key</b> (không chọn OAuth 2.0).', wrong: 'API Key không khớp. Chép lại khóa bên dưới, dán đè vào SePay (không thừa dấu cách).'}[cf.fail.why] || ''}</div></div>` : ''}
           ${p.hookKey ? `<div class="field mt"><label>Địa chỉ nhận (URL webhook)</label><div class="row nowrap"><input class="input mono" readonly value="${esc(hook)}"><button class="btn" data-cpv="${esc(hook)}">${icon('copy')}Chép</button></div></div>
             <div class="field"><label>API Key</label><div class="row nowrap"><input class="input mono" readonly value="${esc(p.hookKey)}"><button class="btn" data-cpv="${esc(p.hookKey)}">${icon('copy')}Chép</button></div><div class="hint">Giữ bí mật. Lộ thì bấm <b>Đổi khóa</b> rồi cập nhật lại bên SePay.</div></div>
@@ -1177,12 +1259,12 @@ async function pPay(page, top) {
       });
       $$('[data-ok]', page).forEach(b => b.onclick = async () => {
         const x = d.payments.find(y => y.code === b.dataset.ok);
-        if (!await confirmBox(`Xác nhận đã nhận <b>${money(x.amount)}</b> của <b>${esc(x.shopName)}</b> (nội dung ${esc(x.code)})? Cửa hàng sẽ được gia hạn ${x.months} tháng gói ${esc(x.planName)}.`, {ok: 'Đã nhận tiền'})) return;
+        if (!await confirmBox(`Xác nhận đã nhận <b>${money(x.amount)}</b> của <b>${esc(x.shopName)}</b> (nội dung ${esc(x.code)})? Cửa hàng sẽ được cộng ${x.months} tháng: ${esc(x.planName)}.`, {ok: 'Đã nhận tiền'})) return;
         setBusy(b, true);
         try { const r = await cloudApi('payConfirm', {code: x.code}); toast('Đã gia hạn đến ' + fmtDate(r.until)); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); setBusy(b, false); }
       });
       $$('[data-cancel]', page).forEach(b => b.onclick = async () => {
-        if (!await confirmBox('Hủy mã thanh toán này? (Khách chuyển tiền với mã này trong 30 ngày vẫn được tự gia hạn)', {ok: 'Hủy mã'})) return;
+        if (!await confirmBox('Hủy mã thanh toán này? (Khách chuyển tiền với mã này trong 30 ngày vẫn được tự cộng)', {ok: 'Hủy mã'})) return;
         try { await cloudApi('payCancel', {code: b.dataset.cancel}); await load(); } catch (ex) { toast(ex.message, 'bad', 5000); }
       });
       $$('[data-assign]', page).forEach(b => b.onclick = async () => {
@@ -1242,7 +1324,7 @@ async function pBot(page, top) {
       ${card('Trợ lý tự trả lời', `<label class="switch"><div><div style="font-weight:600">Bật trợ lý</div><div class="hint">Hiện nút Hỏi trợ lý ở trang đăng nhập và trong app.</div></div><input type="checkbox" id="bOn" ${d.on ? 'checked' : ''}></label>
         <p class="small muted mt-s">${d.ai ? `Hôm nay đã dùng <b>${d.dung}%</b> lượt AI miễn phí. Hết lượt thì ô nhập câu hỏi tự khóa, khách chỉ chọn được câu có sẵn, không phát sinh tiền. 7 giờ sáng tự mở lại.` : 'AI chưa bật trên máy chủ, trợ lý đang dùng câu trả lời soạn sẵn.'}</p>
         <div class="field mt"><label>Dạy thêm cho trợ lý</label><textarea class="input" id="bThem" rows="5" maxlength="4000" style="height:auto;padding:10px 14px" placeholder="VD: Giờ hỗ trợ 8h–21h. Khách ở Cần Thơ có người đến cài tận nơi.">${esc(d.them)}</textarea>
-          <div class="hint">Viết như dặn nhân viên. Giá gói và ngày dùng thử trợ lý tự lấy, không cần ghi. Khách có thể đọc được nội dung này, đừng ghi điều bí mật.</div></div>
+          <div class="hint">Viết như dặn nhân viên. Giá và số GB miễn phí trợ lý tự lấy, không cần ghi. Khách có thể đọc được nội dung này, đừng ghi điều bí mật.</div></div>
         <button class="btn pri" id="bLuu">Lưu</button>`)}
       ${card('Câu trợ lý phải chuyển cho người', d.hoi.length ? `<div class="list">${d.hoi.map(h => `<div class="list-item"><div class="grow small"><b>${esc(h.q)}</b><div class="xs faint">${fmtDateTime(h.t)}</div></div></div>`).join('')}</div>` : '<p class="small muted">Chưa có. Câu khó hoặc khiếu nại sẽ hiện ở đây để bạn xem và dạy thêm.</p>')}</div>`;
     const lam = async (body, btn, xong) => { try { const r = await cloudApi('botAdmin', body); if (xong) toast(xong); if (page.isConnected) ve(r); } catch (e) { toast(e.message, 'bad'); if (btn?.isConnected && btn.type === 'checkbox') btn.checked = !btn.checked; } };

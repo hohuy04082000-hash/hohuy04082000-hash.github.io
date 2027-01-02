@@ -133,6 +133,8 @@ class License extends EventTarget {
     const l = this.lic, a = l?.vendor?.ann;
     return a?.until && a.text === l.message ? a.until - Date.now() : null;
   }
+  /** Cửa hàng chỉ trả tiền bộ nhớ: {unl, gb, free, paid, own, until, lapsed, used, full, graceEnd, stop, sell}; null = còn tính theo gói cũ */
+  get mem() { return this.lic?.mem || null; }
   get vendor() {
     const v = this.lic?.vendor;
     return v && Object.entries(v).some(([k, x]) => !['ann', 'skin', 'skinAdm'].includes(k) && x) ? v : APP.vendor;

@@ -95,19 +95,22 @@ export async function pendLogout() {
   if (localStorage.getItem(PK)) localStorage.setItem(PK, ''); // lần đăng nhập sau tự đăng ký lại
 }
 
-// ---------------------------------------------------------------- quản lý: máy nào còn đơn chưa tải
-let items = [], seen = '';
-async function pull() {
-  if (!ready() || isStaff() || document.hidden || !navigator.onLine) return;
+// ---------------------------------------------------------------- máy nào còn đơn chưa tải: chủ, quản lý; nhân viên thấy của chi nhánh mình để nhắc nhau
+let items = [], seen = '', pullAt = 0;
+async function pull(e) {
+  if (!ready() || document.hidden || !navigator.onLine) return;
+  if (isStaff() && e && !e.detail?.force && Date.now() - pullAt < (lost().length ? 50e3 : 5 * 60e3)) return; // nhiều máy nhân viên: hỏi thưa cho nhẹ máy chủ; đang có máy sót thì hỏi mỗi phút để dòng báo mau mất
+  pullAt = Date.now();
   try { items = (await call('pendList', {}, {timeout: 20000})).items; } catch { return; }
   draw();
 }
 /** Máy đã tắt app mà còn đơn; máy đang mở app thì vẫn đang tải, không cần báo */
-const lost = () => ready() && !isStaff() ? items.filter(x => x.shut && x.dev !== deviceId()) : [];
+const lost = () => ready() ? items.filter(x => x.shut && x.dev !== deviceId()) : [];
 export function pendBar() {
   const l = lost();
   if (!l.length) return '';
   const n = l.reduce((a, x) => a + x.n, 0);
+  if (isStaff()) return `Máy của ${l.slice(0, 3).map(x => `<b>${esc(x.who)}</b> còn <b>${x.n} đơn</b>`).join(', ')}${l.length > 3 ? ` và ${l.length - 3} máy khác` : ''} chưa tải lên mà app đã tắt. Nhắc giúp để mở lại app nhé.`;
   return `<b>${l.length === 1 ? 'Máy của ' + esc(l[0].who) : l.length + ' máy'}</b> còn <b>${n} đơn chưa tải lên</b> mà app đã tắt. <a href="#/tong-quan"><b>Xem</b></a>`;
 }
 export function pendCard() {
@@ -162,7 +165,7 @@ function askBar() {
   el.querySelector('[data-l]').onclick = () => { localStorage.setItem('qd_push_later', Date.now()); el.remove(); };
   slot.appendChild(el);
 }
-const khac = () => isStaff() ? '' : ' Tài khoản quản lý còn được báo khi máy khác còn đơn chưa tải.';
+const khac = () => isStaff() ? ' Người cùng chi nhánh còn đơn chưa tải thì máy này cũng được báo để nhắc nhau.' : ' Tài khoản quản lý còn được báo khi máy khác còn đơn chưa tải.';
 /** Thẻ trong Cài đặt → Hỗ trợ */
 export function pushCard(box) {
   const st = pushState();

@@ -1,5 +1,5 @@
 // Khung ứng dụng: đăng nhập, menu, chuyển trang, cập nhật phiên bản
-import {$, $$, esc, initials, isMobile, fmtNum} from './util.js';
+import {$, $$, esc, initials, isMobile, fmtNum, fmtBytes} from './util.js';
 import {icon, toast, setBusy} from './ui.js';
 import {APP, session, settings, isStaff, isManager, isOwner, accounts, canRecord} from './store.js';
 import * as sync from './sync.js';
@@ -10,7 +10,7 @@ import {recoverParts} from './station.js';
 import {license, loadAppConfig, serverUrlOf, voHan} from './license.js';
 import {keepAwake} from './awake.js';
 import {installBar} from './install.js';
-import {canPay, openPay} from './pay.js';
+import {canPay, openPay, gbTxt} from './pay.js';
 import {initChat} from './chat.js';
 import {pendStart, pendBar, pendLogout, events as pendEvents} from './pending.js';
 import {contactButton} from './contact.js';
@@ -90,6 +90,18 @@ export function vendorButtons(v = license.vendor) {
     v.web && `<a class="btn" href="${esc(v.web)}" target="_blank" rel="noopener">${icon('external')}Website</a>`].filter(Boolean).join('');
 }
 
+/** Cửa hàng trả tiền theo bộ nhớ: báo trước ở 80% và 95%, báo khi đầy, báo khi phần đã mua sắp hết hạn */
+function memMsgs(m, msgs) {
+  if (m.unl) return;
+  const buy = isStaff() ? ' Báo quản lý cửa hàng để mua thêm bộ nhớ.' : canPay() ? ' <a href="#" data-pay><b>Mua thêm bộ nhớ</b></a>' + (isOwner() ? ' hoặc xóa bớt video cũ.' : '.') : ' Liên hệ nhà cung cấp để có thêm bộ nhớ, hoặc xóa bớt video cũ.';
+  const has = `<b>${fmtBytes(m.used || 0)}/${gbTxt(m.gb)}</b>`, p = m.gb > 0 ? (m.used || 0) / (m.gb * 1e9) : 1, day = t => new Date(t).toLocaleDateString('vi-VN');
+  const why = m.lapsed ? 'Bộ nhớ đã mua hết hạn. ' : '';
+  if (m.full && (m.stop || Date.now() >= m.graceEnd)) msgs.push(['bad', `${why}Bộ nhớ đã đầy: ${has}. Vẫn quay bình thường, nhưng video mới <b>nằm trên máy này</b> và tự tải lên khi có chỗ. Đừng xóa app.${buy}`]);
+  else if (m.full) msgs.push(['bad', `${why}Bộ nhớ đã đầy: ${has}. Video vẫn tải lên được tới <b>${day(m.graceEnd)}</b>, sau đó video mới nằm trên máy chờ có chỗ.${buy}`]);
+  else if (p >= 0.8) msgs.push([p >= 0.95 ? 'bad' : 'warn', `${why}${p >= 0.95 ? 'Bộ nhớ gần đầy' : 'Bộ nhớ sắp đầy'}: ${has}.${buy}`]);
+  const d = m.until ? Math.ceil((m.until - Date.now()) / 864e5) : null;
+  if (d != null && d <= 7) msgs.push(['warn', d > 0 ? `Bộ nhớ đã mua còn <b>${d} ngày</b>. Hết hạn thì về mức miễn phí ${gbTxt(Math.max(m.free, m.own || 0))}, video đang lưu không bị xóa vì hết hạn.${isStaff() ? ' Báo quản lý cửa hàng để mua tiếp.' : canPay() ? ' <a href="#" data-pay><b>Mua tiếp</b></a>' : ''}` : `Bộ nhớ đã mua vừa hết hạn.${buy}`]);
+}
 let annTimer = null;
 function renderLicense() {
   // thông báo có hẹn giờ: đúng giờ thì tự ẩn, không cần tải lại trang
@@ -133,14 +145,15 @@ function renderLicense() {
   const bar = document.getElementById('licBar');
   if (!bar) return;
   const msgs = [];
-  const dl = license.daysLeft;
+  const dl = license.daysLeft, mem = license.mem;
   const pay = canPay() ? (isStaff() ? ' Báo quản lý cửa hàng để gia hạn.' : ' <a href="#" data-pay><b>Gia hạn ngay</b></a> bằng chuyển khoản QR, tự kích hoạt.') : '';
   const soon = dl != null && dl <= 3;
   if (st === 'trial') msgs.push([soon ? 'warn' : 'info', `Dùng thử${dl != null ? ` còn <b>${Math.max(0, dl)} ngày</b>` : ''}${soon ? '. Hết hạn vẫn xem được video cũ nhưng <b>không quay được đơn mới</b>.' : voHan(license.feature('maxDevices')) ? '.' : ' · tối đa ' + esc(l?.features?.maxDevices ?? '') + ' thiết bị.'}` + (pay ? (soon || isStaff() ? pay.replace('Gia hạn ngay', 'Mua gói') : ' <a href="#" data-pay><b>Mua gói</b></a>') : ' Liên hệ nhà cung cấp để mua bản quyền.')]);
   if (st === 'expired') msgs.push(['bad', 'Đã hết hạn sử dụng. Bạn vẫn xem và tìm được video cũ nhưng <b>không quay được đơn mới</b>.' + (pay || ' Liên hệ nhà cung cấp để gia hạn.')]);
   if (st === 'active' && dl != null && dl <= 7) msgs.push(['warn', `Bản quyền sắp hết hạn: còn <b>${Math.max(0, dl)} ngày</b>.` + pay]);
+  if (mem && !license.blocked) memMsgs(mem, msgs);
   const u = l?.usage, fq = l?.features || {};
-  if (u && st !== 'expired') {
+  if (!mem && u && st !== 'expired') {
     const parts = [];
     if (fq.maxOrders > 0 && u.n >= fq.maxOrders * 0.8) parts.push(`<b>${u.n.toLocaleString('vi-VN')}/${fq.maxOrders.toLocaleString('vi-VN')} đơn</b>`);
     if (fq.maxGB > 0 && u.bytes / 1e9 >= fq.maxGB * 0.8) parts.push(`<b>${(u.bytes / 1e9).toFixed(1)}/${fq.maxGB} GB</b>`);
@@ -158,10 +171,14 @@ function renderLicense() {
   bar.innerHTML = msgs.map(([k, m]) => `<div class="alert ${k}" style="margin:8px 28px 0;border-radius:12px">${icon(k === 'info' ? 'info' : 'alert')}<div class="grow small">${m}</div></div>`).join('');
   bar.querySelectorAll('[data-pay]').forEach(x => x.onclick = e => { e.preventDefault(); openPay(); });
 }
-const licSigOf = () => JSON.stringify([license.state, license.lic?.features, {...license.lic?.config, skin: 0, ban: 0}]); // đổi giao diện không được làm khởi động lại camera đang quay
+const licSigOf = () => JSON.stringify([license.state, {...license.lic?.features, maxGB: 0, maxOrders: 0}, {...license.lic?.config, skin: 0, ban: 0}]); // đổi giao diện hay mua thêm bộ nhớ không được làm khởi động lại camera đang quay
 let licSig = licSigOf();
+let memStop = false;
 license.addEventListener('change', () => {
   renderLicense();
+  const stop = !!license.mem?.stop;
+  if (memStop && !stop) uploader.kick(true); // vừa có thêm chỗ: tải ngay, không chờ lượt thử sau
+  memStop = stop;
   if (license.lic) datKenh(license.lic.config?.ban === 'thu' ? 'thu' : ''); // cửa hàng được dùng bản mới trước
   const sig = licSigOf();
   if (sig === licSig) return;
