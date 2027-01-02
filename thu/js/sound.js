@@ -148,6 +148,14 @@ export function speak(text, delayMs = 0) {
   }, delayMs);
 }
 
+/** Câu nhắc nhẹ, chỉ đọc chứ không kêu chuông. Đang đọc câu khác (báo trùng…) thì thôi, không chen ngang */
+export function tell(name, text) {
+  if (!settings.get('voice') || window.speechSynthesis?.speaking) return false;
+  dispatchEvent(new CustomEvent('qd-sound', {detail: name}));
+  speak(text);
+  return true;
+}
+
 /** "đã quay lúc 9 giờ 5 phút" (hôm nay) / "... ngày 3 tháng 12" */
 export function whenText(ms) {
   const d = new Date(ms), now = new Date();

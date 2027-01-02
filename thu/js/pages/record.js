@@ -294,7 +294,7 @@ export function render(page, {topRight, go}) {
     box.querySelector('[data-dupok]').onclick = () => st.allowDup().catch(e => toast(e.message, 'bad'));
     box.querySelector('[data-dupno]').onclick = () => st.dismissDup();
   }
-  const farTip = st => st.farWhy === 'khung' ? 'Đưa tem vào trong khung' : 'Đưa tem lại gần camera hơn';
+  const farTip = st => st.farWhy === 'xong' ? 'Đã quay xong: ' + st.farSeen.join(', ') : st.farWhy === 'khung' ? 'Đưa tem vào trong khung' : 'Đưa tem lại gần camera hơn';
   function tickTile(st, el) {
     renderOffer(st, el);
     renderDup(st, el);

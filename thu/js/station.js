@@ -9,7 +9,7 @@ import {LiveUp} from './live.js';
 import {parts, queue} from './db.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
 import {steady} from './lens.js';
-import {play, whenText, soundInterrupted} from './sound.js';
+import {play, tell, whenText, soundInterrupted} from './sound.js';
 import {snap, handed, photoInfo, SAFE} from './handover.js';
 import {hoi} from './gone.js';
 
@@ -359,13 +359,30 @@ export class Station extends EventTarget {
   async onCodes(codes, now) {
     codes = shipOnly(codes); // đường dẫn, mã hàng hóa…: không mở đơn, không cắt đơn đang quay
     const far = this.farOf(codes, now), gan = codes.filter(c => !far.has(c));
-    if (gan.length) { this.seen = gan; this.seenAt = now; this.emit('seen'); } else if (codes.length) { this.farSeen = [...codes]; this.farAt = now; this.farWhy = codes.some(c => !far.small.has(c)) ? 'khung' : 'xa'; this.emit('seen'); }
+    if (gan.length) { this.seen = gan; this.seenAt = now; this.emit('seen'); } else if (codes.length) { this.farSeen = [...codes]; this.farAt = now; this.farWhy = this.justDone(codes) ? 'xong' : codes.some(c => !far.small.has(c)) ? 'khung' : 'xa'; this.emit('seen'); this.tip(codes, Date.now()); }
     if (this.mode === 'photo') return this.photoScan(codes, far);
     const hit = this.feed(codes, Date.now(), far);
     if (hit?.dupAt) this.blockDup({code: hit.code, others: hit.others, at: hit.dupAt, kind: this.type, via: 'camera'});
     else if (hit) await this.switchTo(hit.code, hit.others, 'camera');
   }
 
+  /** Đang chờ mà tem cứ ở xa / ngoài khung: đọc nhắc. Mỗi tem nhắc tối đa 2 lần, cách nhau ít nhất 8 giây; tem đi khỏi 10 giây mới tính lại */
+  tip(codes, now) {
+    if (this.order || this.block || this.farWhy === 'xong' || (this.offer && now < this.offer.until) || (this.mode === 'photo' && this.ph.status !== 'idle') || now - (this.seenAt || 0) < 1500) return;
+    const T = this.tipT ||= {};
+    for (const c in T) if (now - T[c].seen > 10000) delete T[c];
+    let hot = false;
+    for (const c of codes) {
+      const t = T[c] ||= {from: now, seen: now, n: 0};
+      if (now - t.seen > 1500) t.from = now;
+      t.seen = now;
+      if (now - t.from >= 1500 && t.n < 2) hot = true; // đang đưa dần lại gần thì chưa nhắc
+    }
+    if (!hot || now - (this.tipAt || 0) < 8000) return;
+    if (!tell(this.farWhy === 'khung' ? 'khung' : 'gan', this.farWhy === 'khung' ? 'Đưa tem vào trong khung' : 'Đưa tem lại gần hơn')) return;
+    this.tipAt = now;
+    codes.forEach(c => { T[c].n++; });
+  }
   feed(codes, now, far = new Set()) {
     const small = far.small || far; // ở xa; mã ở gần mà ngoài khung thì vẫn được gộp vào đơn của chính tem đó
     const s = settings.all();
@@ -679,7 +696,7 @@ export class Station extends EventTarget {
     return false;
   }
   /** Các mã đang thấy đều là của đơn vừa quay xong? (chỉ để hiện chữ) */
-  justDone(codes) { return codes.every(c => Date.now() - (this.rest[dupKey(this.type, c)] || 0) < REST); }
+  justDone(codes) { return codes.every(c => Date.now() - (this.rest[dupKey(this.mode === 'photo' ? 'giao' : this.type, c)] || 0) < REST); }
   /** Máy này đã quay / chụp một trong các mã này chưa? Trả về thời điểm, 0 = chưa */
   dupLocal(codes, kind) {
     if (!settings.get('dupWarn')) return 0;

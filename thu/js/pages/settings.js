@@ -977,7 +977,7 @@ function amthanh(el) {
   el.innerHTML = card('Âm thanh', `
       <div class="form">${sel('soundVol', 'Âm lượng', [['low', 'Nhỏ'], ['mid', 'Vừa'], ['high', 'Lớn (kho ồn)']])}</div>
       ${groups.map(([k, t, h]) => sw(k, t, h)).join('')}
-      ${sw('voice', 'Đọc cảnh báo bằng giọng nói', hasVoice() ? 'Ví dụ: "Đơn trùng. Đã quay lúc 9 giờ 5 phút". Chỉ đọc khi có cảnh báo, không đọc mỗi đơn.' : 'Máy này chưa có giọng đọc tiếng Việt nên chỉ phát âm báo.')}
+      ${sw('voice', 'Đọc cảnh báo bằng giọng nói', hasVoice() ? 'Ví dụ: "Đơn trùng. Đã quay lúc 9 giờ 5 phút". Cũng nhắc khi tem ở xa hoặc ngoài khung. Không đọc mỗi đơn.' : 'Máy này chưa có giọng đọc tiếng Việt nên chỉ phát âm báo.')}
       ${sw('vibrate', 'Rung khi nhận mã (điện thoại Android)')}`) +
     card('Nghe thử', `<div class="list">${SOUND_LIST.map(s => `
       <div class="list-item"><div class="ico-box">${icon(s.cat === 'beep' ? 'bell' : 'alert')}</div><div class="grow"><b>${esc(s.label)}</b>
