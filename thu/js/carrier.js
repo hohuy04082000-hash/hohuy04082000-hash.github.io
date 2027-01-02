@@ -113,6 +113,10 @@ const gap = (a, b) => Math.hypot(mid(a)[0] - mid(b)[0], mid(a)[1] - mid(b)[1]);
 const off = b => gap(b, [.5, .5, .5, .5]);
 /** Tem nằm trong khung ngắm (không phải nằm ngoài rìa hình)? Không biết vị trí thì coi như có */
 export const inAim = b => !b || mid(b).every(v => v > .15 && v < .85);
+/** Khung nét đứt lúc quay: chừa mỗi bên bấy nhiêu phần của hình. Khung vẽ trên màn hình và chỗ nhận mã dùng chung số này */
+export const AIM = {x: .22, y: .24};
+/** Tâm của mã nằm trong khung k (le > 0: nới ra, < 0: thu vào)? Không biết vị trí thì coi như có */
+export const inFrame = (b, k, le = 0) => !b || [k.x, k.y].every((m, i) => mid(b)[i] > m - le && mid(b)[i] < 1 - m + le);
 /** Tem đã được nhấc lên / đưa sang chỗ khác? */
 export const moved = (a, b) => !!a && !!b && (gap(a, b) > .12 || Math.max(b[2] - b[0], b[3] - b[1]) > 1.4 * Math.max(a[2] - a[0], a[3] - a[1]));
 /** Trong các tem cùng loại đang thấy, có tem nào nằm giữa khung hình hơn mã này? */

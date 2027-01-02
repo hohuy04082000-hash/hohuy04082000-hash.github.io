@@ -957,7 +957,7 @@ function quetma(el) {
       ${sw('keyboardScanner', 'Dùng máy quét mã cầm tay', 'Máy quét USB hoặc Bluetooth. Quét ở trang Quay là bắt đầu đơn, ở trang khác là tìm đơn.')}
       <div class="form mt">
         ${sel('confirmHits', 'Độ chắc chắn khi đọc mã bằng camera', [[1, 'Nhanh · đọc 1 lần là nhận'], [2, 'Khuyên dùng · đọc 2 lần liên tiếp'], [3, 'Chắc chắn · đọc 3 lần liên tiếp']])}
-        ${sel('scanNear', 'Khoảng cách đọc mã', [[.16, 'Gần · đưa tem lại gần camera mới nhận (khuyên dùng)'], [.1, 'Vừa · cách khoảng 50 cm'], [0, 'Xa · thấy mã ở đâu cũng nhận']], 'Để Gần thì tem nằm trên bàn, trên kệ phía sau không tự quay. Camera gắn cố định trên cao thì chọn Vừa hoặc Xa. Camera IP luôn nhận mã ở xa.')}
+        ${sel('scanNear', 'Khoảng cách đọc mã', [[.16, 'Gần · đưa tem lại gần camera mới nhận (khuyên dùng)'], [.1, 'Vừa · cách khoảng 50 cm'], [0, 'Xa · mã nhỏ trong khung cũng nhận']], 'Để Gần thì tem nằm trên bàn, trên kệ phía sau không tự quay. Camera gắn cố định trên cao thì chọn Vừa hoặc Xa. Camera IP luôn nhận mã ở xa.')}
         ${sel('minLen', 'Độ dài mã tối thiểu', [[4, '4 ký tự'], [6, '6 ký tự (khuyên dùng)'], [8, '8 ký tự'], [10, '10 ký tự']], 'Mã ngắn hơn sẽ bị bỏ qua')}
         ${sel('recentMin', 'Tem của đơn vừa đóng trong', [[0, 'Tắt · quay lại ngay khi thấy'], [2, '2 phút'], [5, '5 phút'], [10, '10 phút'], [30, '30 phút'], [60, '60 phút']], 'Tem cũ còn nằm trên bàn thì không báo động, chỉ hiện nút <b>Quay lại đơn này</b>.')}
         ${sel('aliasSec', 'Gộp các mã trên cùng một tem trong', [[3, '3 giây đầu'], [6, '6 giây đầu'], [10, '10 giây đầu']], 'Tem có cả mã vạch lẫn QR được tính là một đơn; tìm bằng mã nào cũng ra')}

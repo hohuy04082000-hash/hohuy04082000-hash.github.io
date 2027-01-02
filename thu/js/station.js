@@ -3,14 +3,14 @@ import {license} from './license.js';
 import {settings, recentCodes, doneCodes, deviceName, session, camLabel, bookTag, isManager} from './store.js';
 import {call} from './api.js';
 import {decode} from './scanner.js';
-import {shipOnly, sameKind, clash, onLabel, labelOf, outAimed, inAim, moved} from './carrier.js';
+import {shipOnly, sameKind, clash, onLabel, labelOf, outAimed, inAim, inFrame, AIM, moved} from './carrier.js';
 import {uploader, shopTag} from './uploader.js';
 import {LiveUp} from './live.js';
 import {parts, queue} from './db.js';
 import {fmtClock, fmtTime, fmtDate, safeName, sleep, typeLabel} from './util.js';
 import {steady} from './lens.js';
 import {play, whenText, soundInterrupted} from './sound.js';
-import {snap, handed, photoInfo} from './handover.js';
+import {snap, handed, photoInfo, SAFE} from './handover.js';
 import {hoi} from './gone.js';
 
 const QUALITY = {
@@ -136,6 +136,7 @@ class IpSource {
 const MODES = new Map(); // camera -> chế độ đang chọn trong lần mở app này
 /** Khóa ghi nhớ "đã làm": xét trùng riêng từng loại (đóng hàng, hàng hoàn, kiểm hàng, ảnh bàn giao) */
 const dupKey = (kind, code) => kind === 'dong' ? code : kind + '~' + code;
+const REST = 15000; // tem đơn vừa xong phải rời camera lâu chừng này mới tính là đã cất đi
 const bare = k => k.replace(/^[a-z]+~/, '');
 const aliasOf = it => String(it.aliases || '').split(/\s+/).filter(Boolean);
 
@@ -339,22 +340,26 @@ export class Station extends EventTarget {
     if (this.block) this.block.seenAt = shift(this.block.seenAt);
     if (this.ph?.armed) { this.ph.armed = null; this.phSet('idle'); }
   }
-  /** Mã còn ở xa camera (nhỏ trong hình): chỉ theo dõi, không tự mở đơn, không báo trùng, không tự chụp.
-   *  Lọc trên kết quả đã đọc, không đụng gì tới camera. Camera IP gắn trên cao nên không lọc. Không đo được thì coi như gần */
+  /** Mã còn ở xa camera (nhỏ trong hình) hoặc nằm ngoài khung: chỉ theo dõi, không tự mở đơn, không báo trùng, không tự chụp.
+   *  Trả về cả hai loại; .small = riêng các mã ở xa. Lọc trên kết quả đã đọc, không đụng gì tới camera.
+   *  Camera IP gắn cố định trên cao nên không lọc. Không đo được thì coi như gần, trong khung */
   farOf(codes, now) {
-    const min = this.cfg.source?.kind === 'ip' ? 0 : +settings.get('scanNear') || 0, out = new Set(), was = this.farT ||= {};
-    for (const c in was) if (now - was[c] > 3000) delete was[c];
+    const ip = this.cfg.source?.kind === 'ip', min = ip ? 0 : +settings.get('scanNear') || 0, out = new Set(), was = this.farT ||= {}, ngoai = this.outT ||= {};
+    const khung = this.mode === 'photo' ? SAFE : AIM;
+    out.small = new Set();
+    for (const m of [was, ngoai]) for (const c in m) if (now - m[c] > 3000) delete m[c];
     codes.forEach((c, i) => {
       const z = codes.sizes?.[i];
       // vừa ở xa thì phải gần hẳn mới nhận: tem nằm ngay mức giới hạn không lúc nhận lúc không
-      if (min && z != null && z < (was[c] ? min * 1.08 : min)) { out.add(c); was[c] = now; } else delete was[c];
+      if (min && z != null && z < (was[c] ? min * 1.08 : min)) { out.add(c); out.small.add(c); was[c] = now; } else delete was[c];
+      if (!ip && !inFrame(codes.boxes?.[i], khung, ngoai[c] ? -.02 : .02)) { out.add(c); ngoai[c] = now; } else delete ngoai[c];
     });
     return out;
   }
   async onCodes(codes, now) {
     codes = shipOnly(codes); // đường dẫn, mã hàng hóa…: không mở đơn, không cắt đơn đang quay
     const far = this.farOf(codes, now), gan = codes.filter(c => !far.has(c));
-    if (gan.length) { this.seen = gan; this.seenAt = now; this.emit('seen'); } else if (codes.length) { this.farSeen = [...codes]; this.farAt = now; this.emit('seen'); }
+    if (gan.length) { this.seen = gan; this.seenAt = now; this.emit('seen'); } else if (codes.length) { this.farSeen = [...codes]; this.farAt = now; this.farWhy = codes.some(c => !far.small.has(c)) ? 'khung' : 'xa'; this.emit('seen'); }
     if (this.mode === 'photo') return this.photoScan(codes, far);
     const hit = this.feed(codes, Date.now(), far);
     if (hit?.dupAt) this.blockDup({code: hit.code, others: hit.others, at: hit.dupAt, kind: this.type, via: 'camera'});
@@ -362,10 +367,11 @@ export class Station extends EventTarget {
   }
 
   feed(codes, now, far = new Set()) {
+    const small = far.small || far; // ở xa; mã ở gần mà ngoài khung thì vẫn được gộp vào đơn của chính tem đó
     const s = settings.all();
     const cur = this.order, boxes = codes.boxes || [];
     if (cur && (!cur.seenAt || codes.some(c => cur.codes.has(c)))) cur.seenAt = now;
-    if (cur) for (const c of codes) if (cur.codes.has(c) && !far.has(c)) { cur.z = codes.sizes?.[codes.indexOf(c)] || 0; cur.zAt = now; }
+    if (cur) for (const c of codes) if (cur.codes.has(c) && !small.has(c)) { cur.z = codes.sizes?.[codes.indexOf(c)] || 0; cur.zAt = now; }
     const recent = recentCodes.get();
     const lying = new Set(codes.filter(c => this.resting(this.type, c, now)));
     const held = this.held(codes, now); // tem đang bị báo trùng, chờ cho phép
@@ -374,16 +380,17 @@ export class Station extends EventTarget {
       const other = cur && clash(cur.codes, code); // cùng loại với mã của đơn đang quay: chắc chắn là gói khác
       if (cur && !other && now - cur.start < s.aliasSec * 1000) {
         if (lying.has(code) && cur.via !== 'redo') continue; // mã của đơn vừa xong còn nằm trên bàn
-        if (far.has(code) && !this.sameTem(codes, [...cur.codes], far, code, now - (cur.zAt || 0) < 2000 ? cur.z : 0)) continue; // mã ở phía sau: không gộp vào đơn
+        if (small.has(code) && !this.sameTem(codes, [...cur.codes], small, code, now - (cur.zAt || 0) < 2000 ? cur.z : 0)) continue; // mã ở phía sau: không gộp vào đơn
         if (onLabel(codes, [...cur.codes], code)) { cur.codes.add(code); delete cur.near?.[code]; } // mã khác trên cùng tem
         else (cur.near ||= {})[code] = {t: now, box: boxes[codes.indexOf(code)]};
         continue;
       }
-      if (held.has(code) || far.has(code)) continue;
+      if (held.has(code)) continue;
+      if (far.has(code)) { if (cur && !small.has(code)) this.beside(cur, codes, code, now, now - cur.start < s.aliasSec * 1000); continue; } // tem chồng cạnh, ngoài khung: chỉ ghi nhớ
+      if (lying.has(code)) continue; // tem đơn vừa xong còn trước camera: im lặng, không hỏi, không báo trùng
       const near = recent[code] && now - recent[code] < s.recentMin * 60000;
-      // tem đơn vừa xong còn nằm trên bàn, hoặc lướt qua khi đang quay đơn khác: chỉ hỏi nhẹ, không báo động
-      if (near && (cur || lying.has(code) || !s.dupWarn)) { this.offerRedo(code, recent[code], now); continue; }
-      if (lying.has(code)) continue;
+      // tem đơn cũ lướt qua khi đang quay đơn khác: chỉ hỏi nhẹ, không báo động
+      if (near && (cur || !s.dupWarn)) { this.offerRedo(code, recent[code], now); continue; }
       if (cur && this.beside(cur, codes, code, now, now - cur.start < s.aliasSec * 1000)) continue;
       const h = this.hits[code];
       const n = h && now - h.t < 1800 ? h.n + 1 : 1;
@@ -392,7 +399,7 @@ export class Station extends EventTarget {
         if (cur && now - cur.start < 1600) continue; // đơn trước phải đủ dài mới lưu được: chờ thêm chút rồi mới chuyển
         if (outAimed(codes, code, codes.filter(c => !far.has(c) && !lying.has(c) && !held.has(c) && !(cur && (cur.near?.[c] || cur.codes.has(c) || recent[c]))))) continue; // hai tem trong hình: lấy tem ở giữa
         this.hits = {};
-        const others = labelOf(codes, code).filter(c => !lying.has(c) && (!far.has(c) || this.sameTem(codes, [code], far, c)));
+        const others = labelOf(codes, code).filter(c => !lying.has(c) && (!far.has(c) || this.sameTem(codes, [code], small, c)));
         return {code, others, dupAt: this.dupLocal([code, ...others], this.type)};
       }
     }
@@ -663,14 +670,16 @@ export class Station extends EventTarget {
   }
 
   // ---------------------------------------------------------------- đơn trùng: báo động, không quay / chụp cho tới khi được cho phép
-  /** Tem này nằm yên trước camera từ lúc xong đơn (chưa rời đi quá 5 giây)? */
+  /** Tem này nằm yên trước camera từ lúc xong đơn (chưa rời đi quá REST giây; tay che, tem nhòe một lúc vẫn tính là còn đó)? */
   resting(kind, code, now) {
     const k = dupKey(kind, code), t = this.rest[k];
     if (!t) return false;
-    if (now - t < 5000) { this.rest[k] = now; return true; }
+    if (now - t < REST) { this.rest[k] = now; return true; }
     delete this.rest[k];
     return false;
   }
+  /** Các mã đang thấy đều là của đơn vừa quay xong? (chỉ để hiện chữ) */
+  justDone(codes) { return codes.every(c => Date.now() - (this.rest[dupKey(this.type, c)] || 0) < REST); }
   /** Máy này đã quay / chụp một trong các mã này chưa? Trả về thời điểm, 0 = chưa */
   dupLocal(codes, kind) {
     if (!settings.get('dupWarn')) return 0;
@@ -812,7 +821,7 @@ export class Station extends EventTarget {
     if (!codes.length) return this.phSet('idle');
     const pass = this.pass && now < this.pass.until && codes.includes(this.pass.code) ? this.pass.code : '';
     const main = pass || gan.find(c => !outAimed(codes, c, gan)) || gan[0]; // hai tem trong hình: lấy tem ở giữa
-    const kem = () => labelOf(codes, main).filter(c => !far.has(c) || this.sameTem(codes, [main], far, c));
+    const kem = () => labelOf(codes, main).filter(c => !far.has(c) || this.sameTem(codes, [main], far.small || far, c));
     if (!pass) {
       // vừa chụp xong (hoặc vừa bấm Bỏ qua), gói hàng còn nằm trước camera: im lặng
       const lying = codes.filter(c => this.resting('giao', c, now));
